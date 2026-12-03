@@ -266,7 +266,25 @@ def merge(base: Config, override: Config) -> Config:
 
 
 def effective(raw: Config, folder: Optional[os.PathLike | str] = None) -> Config:
-    """Return defaults ⊕ global ⊕ folder settings for *folder* (if given)."""
+    """Return the settings in effect: defaults, then global, then *folder* settings.
+
+    Each level is merged into the one before it (see `merge`): a
+    scalar replaces the earlier value and a list is added to the earlier
+    list.
+
+    Parameters
+    ----------
+    raw
+        The configuration as read from the file (see `load_raw`).
+    folder
+        The folder whose own settings are applied last.  If None, only the
+        defaults and the global settings are used.
+
+    Returns
+    -------
+    :
+        The complete configuration, with every key present.
+    """
     cfg = merge(DEFAULTS, raw)
     if folder is not None:
         ftable = raw.get("folders", {}).get(folder_key(folder))

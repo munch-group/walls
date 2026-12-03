@@ -9,7 +9,9 @@ walls.launch.Launch(
     rcfile,
     rcfile_text,
     image,
+    private_pid=False,
     path_mounts=list(),
+    path_entries=list(),
     warnings=list(),
 )
 ```

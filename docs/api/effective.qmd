@@ -4,4 +4,24 @@
 walls.config.effective(raw, folder=None)
 ```
 
-Return defaults ⊕ global ⊕ folder settings for *folder* (if given).
+Return the settings in effect: defaults, then global, then *folder* settings.
+
+Each level is merged into the one before it (see `merge`): a
+scalar replaces the earlier value and a list is added to the earlier
+list.
+
+## Parameters {.doc-section .doc-section-parameters}
+
+<code>[**raw**]{.parameter-name} [:]{.parameter-annotation-sep} [[Config](`walls.config.Config`)]{.parameter-annotation}</code>
+
+:   The configuration as read from the file (see `load_raw`).
+
+<code>[**folder**]{.parameter-name} [:]{.parameter-annotation-sep} [[Optional](`typing.Optional`)\[[os](`os`).[PathLike](`os.PathLike`) \| [str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [None]{.parameter-default}</code>
+
+:   The folder whose own settings are applied last.  If None, only the defaults and the global settings are used.
+
+## Returns {.doc-section .doc-section-returns}
+
+<code>[]{.parameter-name} [:]{.parameter-annotation-sep} [[Config](`walls.config.Config`)]{.parameter-annotation}</code>
+
+:   The complete configuration, with every key present.

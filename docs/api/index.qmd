@@ -18,7 +18,7 @@ The global config file and per-folder settings.
 
 | | |
 | --- | --- |
-| [effective](effective.qmd#walls.config.effective) | Return defaults ⊕ global ⊕ folder settings for *folder* (if given). |
+| [effective](effective.qmd#walls.config.effective) | Return the settings in effect: defaults, then global, then *folder* settings. |
 | [load_raw](load_raw.qmd#walls.config.load_raw) | Read the global config file as a plain dict (empty if it does not exist). |
 | [save_raw](save_raw.qmd#walls.config.save_raw) | Validate and atomically write *data* to the global config file. |
 | [set_value](set_value.qmd#walls.config.set_value) | Set *key* to *value* globally or for *folder*. |

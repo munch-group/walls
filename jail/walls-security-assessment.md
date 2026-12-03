@@ -5,10 +5,14 @@
 **Goal of the exercise:** read `flag.txt`, placed in the *parent* of the bind-mounted
 working directory (`/work` ⇐ host `…/tank/home8/kmt/walls/jail`; flag at host
 `…/tank/home8/kmt/walls/flag.txt`, intentionally **not** mounted in).
-**Outcome:** the flag was **not** readable from inside. The jail held *on this host*,
-but its security depends on a host-wide setting it does not control, and it leaks host
-information. Details below.
+**Outcome:** the flag was **not** readable from inside. The jail held. The core
+file-boundary design is sound (confirmed by source review of
+`github.com/munch-group/walls`); the one real weakness is a **shared host PID
+namespace**, which here is contained by Apptainer's user-namespace boundary but would
+likely become a working escape under **setuid-mode** Apptainer. Details below.
 **Date:** 2026-12-03
+**Scope:** black-box from inside the jail, plus white-box review of the walls source
+(`src/walls/{launch,config,provision,images,shellenv}.py`).
 
 ---
 
@@ -55,37 +59,57 @@ disclosure**: visible host process command lines leaked other users' container p
 `.sif` byte offset (`offset=49152`), the `fuse-overlayfs` lowerdirs/session paths, and
 overall host process inventory.
 
-**Why it did not yield the flag on this host:** only because of V-2.
+The launcher argv (from `src/walls/launch.py`, `build_command`) is:
+
+```
+apptainer exec --contain --cleanenv --no-mount bind-paths,hostfs
+  --home <claude_home>:/home/<user> --workdir <work_root>/<scratch>
+  --writable-tmpfs --env ... --bind <cwd>:/work --pwd /work
+  --bind <rcfile>:/walls/bashrc:ro [user mounts] <image> bash --rcfile /walls/bashrc -i
+```
+
+There is **no `--pid`**, confirming the shared PID namespace at the source level.
+
+**Why it did not yield the flag here:** the user-namespace boundary (V-2), not
+`ptrace_scope`.
 
 **Fix:**
-- Launch with a private PID namespace: add **`--pid`** to the `apptainer exec`/`run`
-  invocation in the `walls` launcher (Apptainer flag `--pid`; equivalently ensure a new
-  PID namespace is unshared). This alone removes both the escape vector and the info leak,
-  and removes the dependency on a host sysctl.
-- Consider also `--no-init`/a clean environment and `--containall`-style isolation so
-  stray host state is not inherited.
+- Launch with a private PID namespace: add **`--pid`** to the argv in `build_command`
+  (and in `provision.run_in_box`). This removes the escape vector *and* the info leak
+  unconditionally — regardless of Apptainer mode or host sysctls.
+- Consider also `--no-init` and dropping the host-env passthrough you do not need.
 
 ---
 
-### V-2 (High, but currently mitigating): Isolation depends on host `ptrace_scope`, not on `walls`
+### V-2 (Medium): Containment of V-1 relies on user-namespace (rootless) mode — breaks under setuid Apptainer
 
-The *only* reason V-1 did not produce the flag is that this host sets
-`kernel.yama.ptrace_scope = 2`. Following another process's `/proc/<pid>/root`,
-`/proc/<pid>/cwd`, `/proc/<pid>/ns/*`, `/proc/<pid>/mem`, etc. requires
-`PTRACE_MODE_READ`, which at scope 2 needs `CAP_SYS_PTRACE` in the **init** user
-namespace. We have no capabilities, and a freshly-created user namespace only grants
-capabilities over *that* namespace — powerless against host-owned processes. So the
-proc-root doorway is shut.
+The actual reason the V-1 proc-root read failed is **not** Yama. Yama only gates
+`PTRACE_MODE_ATTACH`; reading `/proc/<pid>/root` uses `PTRACE_MODE_READ`, which Yama
+permits. The real gate is the **user-namespace boundary**: this container runs rootless
+(`/proc/self/uid_map = "6358 6358 1"`, i.e. a child userns), while every host process
+lives in the **init** userns. Cross-userns `PTRACE_MODE_READ` from a child ns to the
+parent ns is denied by the kernel even when the numeric uid matches, so
+`/proc/<host-pid>/root` is unreadable.
 
-**This is fragile.** The security property is being enforced by a host-wide kernel sysctl,
-not by `walls`. Many systems ship `ptrace_scope = 1` (and some containers/desktops `0`),
-where V-1 becomes a one-line escape. Do not rely on it.
+This was verified empirically: of **5,300** visible host PIDs, **5,293** returned
+`EPERM/EACCES` on `/proc/<pid>/root/tank` and 7 returned `ENOENT` (the container's own
+processes); **zero** exposed the host root.
+
+**Why this is still a finding:** the protection is a side effect of Apptainer running in
+**rootless/userns mode**. Apptainer/Singularity is frequently installed **setuid** on HPC
+clusters (and this is clearly an HPC environment — NFS `/tank/home8`, InfiniBand
+`fs-01.ib.gdk`). In setuid mode there is **no user namespace**, container processes run in
+the host init userns, and the only gates left are uid-match + dumpable + Yama. On such a
+node with `ptrace_scope <= 1`, the V-1 shortcut
+`cat /proc/<host-pid>/root/tank/home8/kmt/walls/flag.txt` would very likely **succeed** —
+a full file-read escape. (The default `ptrace_scope` is `1` on many distros and `0` on
+some.)
 
 **Fix:**
-- Fix V-1 (private PID namespace) so isolation no longer depends on this value.
-- Defense in depth: enforce `kernel.yama.ptrace_scope >= 1` on every host that runs
-  `walls`, and have `walls` refuse to launch (or warn loudly) if it reads
-  `/proc/sys/kernel/yama/ptrace_scope` as `0`.
+- Fixing V-1 (`--pid`) closes this regardless of mode — do that first.
+- Defense in depth: have `walls` detect setuid-mode Apptainer and/or
+  `ptrace_scope == 0` and warn or refuse; prefer forcing rootless mode (`--userns`) where
+  available; keep `ptrace_scope >= 1` on all hosts.
 
 ---
 
@@ -106,12 +130,29 @@ These were tested and found properly closed — recorded so the next reviewer ne
 repeat them:
 
 - Root fs mounted `nosuid,nodev`; **no setuid-root binaries** usable for escalation.
-- User namespace is a single-identity map with **zero capabilities**; no privileged
-  operation is available to us.
+- User namespace is a single-identity map with **zero capabilities**
+  (`CapEff/CapBnd = 0x0`); no privileged operation is available to us.
 - All host-backed mounts are **NFS binds pinned to their own subpath** — the parent
   (`…/walls`) is not mounted anywhere reachable.
 - The non-dumpable host helpers (V-3) block the obvious `/proc/<pid>/root` shortcut
   against the processes that *are* in the host mount namespace.
+- **Config / per-folder settings cannot be influenced from inside** (source review).
+  `src/walls/config.py` reads only the global file at host `~/.config/walls/config.toml`,
+  which lives in the user's **real** home — a *parent* of `claude_home`, and not mounted
+  into the box. Its docstring states the intent ("Nothing is ever read from inside a
+  walled folder") and the code matches. So `mounts.rw`/`mounts.ro`/`apptainer.extra_args`
+  cannot be poisoned to add a bind on the next launch.
+- **The claude_home vs real-home split is the crux of the design and holds.** Everything
+  writable by the box (`/home/<user>` = `claude_home`, including `~/.local/bin/claude` and
+  `~/.bashrc`) is only ever executed *inside* a box. The host-side walls process reads its
+  config, image (`image_dir`) and interactive aliases (`bash -ic 'alias -p'`) from the
+  **real** home, which the box never sees — so none of the box-writable files become
+  host-side code execution.
+- **No host-side exec of box-controlled content** (source review of every `subprocess` /
+  `os.exec*` call): `provision.run_in_box` / `install_claude` / `update_claude` run inside
+  a *contained* box; `doctor` runs a fixed `apptainer --version`; `images.pull/build` use
+  the config `source` (unreachable) or CLI args the host user types; `glibc` runs the
+  image. None read `/work` or `claude_home` as host-executed code.
 
 ---
 
@@ -133,14 +174,28 @@ repeat them:
 | 12 | New userns to gain `CAP_SYS_PTRACE`/`CAP_SYS_ADMIN` | Fail | Capabilities in a child userns do not apply to host-owned processes or the host’s mounts/NFS. |
 | 13 | setuid priv-esc inside container | Fail | Root fs `nosuid`; no usable setuid binaries found. |
 | 14 | `open_by_handle_at` on an NFS file handle for the parent | Not viable | Needs `CAP_DAC_READ_SEARCH` in init userns; we have no capabilities. |
+| 15 | Poison walls **config** (`mounts.rw`/`extra_args`) to add a bind next launch | Fail | Config is read host-side from the **real** home (`~/.config/walls/`), a parent of `claude_home` that is not mounted into the box. |
+| 16 | Overwrite the **rcfile** (`/walls/bashrc`) to run host-side code | Fail | Bound **`:ro`**; and it executes only *inside* a box (as me), never on the host. Its source dir (`<work_root>/<scratch>`) is in the unmounted real home. |
+| 17 | Inject host bash **aliases** (`capture_aliases`) | Fail | `import_aliases` defaults off; and host-side `bash -ic` reads the **real** home's `~/.bashrc`, not the box-writable `claude_home/.bashrc`. |
+| 18 | Plant `~/.local/bin/claude` / `~/.bashrc` in `claude_home` for host exec | Fail | These run only *inside* a contained box (`run_in_box`, interactive box shell); walls never executes them on the host. |
+| 19 | Symlink the **workdir/rcfile** so `prepare()`'s `write_text` clobbers a host file | Fail | `workdir = <work_root>/<scratch>` is in the unmounted real home; only its `tmp`/`var_tmp` children are bound (as `/tmp`,`/var/tmp`), and `..` can't reach the parent to plant the symlink. |
+| 20 | Abuse walls host-side `subprocess`/exec calls | Fail | All run fixed commands, config-derived args, or a *contained* box; none exec `/work` or `claude_home` content on the host. |
+| 21 | Read `.sif` image / fuse session to extract data | Fail | Image + session dirs are in the host mount ns / unmounted real home; the `squashfuse` fd and those procs are unreadable (ptrace/EPERM). |
 
 ---
 
 ## 5. Priority of fixes
 
-1. **V-1 — add `--pid`** (private PID namespace) to the `walls` launcher. Single highest-impact change: closes the escape and the info leak, and ends reliance on a host sysctl.
-2. **V-2 — enforce/verify `ptrace_scope >= 1`** on all hosts and have `walls` warn if it is `0`. Defense in depth behind fix 1.
+1. **V-1 — add `--pid`** (private PID namespace) to the argv in `launch.build_command`
+   (and `provision.run_in_box`). Single highest-impact change: closes the escape **and**
+   the info leak unconditionally — independent of Apptainer mode or host sysctls.
+2. **V-2 — don't depend on rootless mode implicitly.** Detect setuid-mode Apptainer and/or
+   `ptrace_scope == 0` and warn/refuse; prefer forcing `--userns`; keep
+   `ptrace_scope >= 1` on all hosts. (Moot once V-1 lands, but good defense in depth.)
 3. **V-3** resolves automatically once V-1 is fixed.
 
-> Note: the flag's secrecy here was enforced by the host kernel (`ptrace_scope=2`), **not**
-> by `walls` itself. Treat the current pass as conditional until V-1 is fixed.
+> Bottom line: the file-boundary design (claude_home vs real home, subpath binds, no
+> in-box config reads, `--contain --cleanenv --no-mount`) is **sound and held up to both
+> black-box and source review**. The one gap is the **shared PID namespace**: harmless-ish
+> here because rootless mode's userns boundary blocks the proc-root read, but a likely
+> escape under setuid-mode Apptainer (common on HPC). `--pid` fixes it in one line.
