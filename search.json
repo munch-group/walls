@@ -15,7 +15,7 @@
     "href": "api/Launch.html",
     "title": "Launch",
     "section": "",
-    "text": "walls.launch.Launch(\n    argv,\n    box,\n    cwd,\n    workdir,\n    rcfile,\n    rcfile_text,\n    image,\n    path_mounts=list(),\n    warnings=list(),\n)\nEverything needed to start a box: the argv plus files to write first.\n\n\n\n\n\nName\nDescription\n\n\n\n\nshell_command\nThe argv as a copy-pasteable shell command.\n\n\n\n\n\nwalls.launch.Launch.shell_command()\nThe argv as a copy-pasteable shell command.",
+    "text": "walls.launch.Launch(\n    argv,\n    box,\n    cwd,\n    workdir,\n    rcfile,\n    rcfile_text,\n    image,\n    private_pid=False,\n    path_mounts=list(),\n    path_entries=list(),\n    warnings=list(),\n)\nEverything needed to start a box: the argv plus files to write first.\n\n\n\n\n\nName\nDescription\n\n\n\n\nshell_command\nThe argv as a copy-pasteable shell command.\n\n\n\n\n\nwalls.launch.Launch.shell_command()\nThe argv as a copy-pasteable shell command.",
     "crumbs": [
       "Launching boxes",
       "Launch"
@@ -37,7 +37,7 @@
     "href": "api/index.html",
     "title": "Function reference",
     "section": "",
-    "text": "Building the Apptainer command that walls in a folder.\n\n\n\nbuild_command\nBuild (without side effects) the command that starts a box in cwd.\n\n\nLaunch\nEverything needed to start a box: the argv plus files to write first.\n\n\nexecute\nPrepare and replace the current process with the box.\n\n\n\n\n\n\nThe global config file and per-folder settings.\n\n\n\neffective\nReturn defaults ⊕ global ⊕ folder settings for folder (if given).\n\n\nload_raw\nRead the global config file as a plain dict (empty if it does not exist).\n\n\nsave_raw\nValidate and atomically write data to the global config file.\n\n\nset_value\nSet key to value globally or for folder.\n\n\nunset_value\nRemove key (reverting to the inherited value). Returns True if removed.\n\n\n\n\n\n\nHost aliases, host PATH mounts and the box rcfile.\n\n\n\ncapture_aliases\nReturn the alias definitions of the user’s interactive bash.\n\n\nhost_path_mounts\nWork out what to mount read-only so host PATH entries work in a box.\n\n\nrender_rcfile\nReturn the bash rcfile used inside a box.",
+    "text": "Building the Apptainer command that walls in a folder.\n\n\n\nbuild_command\nBuild (without side effects) the command that starts a box in cwd.\n\n\nLaunch\nEverything needed to start a box: the argv plus files to write first.\n\n\nexecute\nPrepare and replace the current process with the box.\n\n\n\n\n\n\nThe global config file and per-folder settings.\n\n\n\neffective\nReturn the settings in effect: defaults, then global, then folder settings.\n\n\nload_raw\nRead the global config file as a plain dict (empty if it does not exist).\n\n\nsave_raw\nValidate and atomically write data to the global config file.\n\n\nset_value\nSet key to value globally or for folder.\n\n\nunset_value\nRemove key (reverting to the inherited value). Returns True if removed.\n\n\n\n\n\n\nHost aliases, host PATH mounts and the box rcfile.\n\n\n\ncapture_aliases\nReturn the alias definitions of the user’s interactive bash.\n\n\nhost_path_mounts\nWork out what to mount read-only so host PATH entries work in a box.\n\n\nrender_rcfile\nReturn the bash rcfile used inside a box.",
     "crumbs": [
       "Function reference"
     ]
@@ -57,7 +57,7 @@
     "href": "api/index.html#configuration",
     "title": "Function reference",
     "section": "",
-    "text": "The global config file and per-folder settings.\n\n\n\neffective\nReturn defaults ⊕ global ⊕ folder settings for folder (if given).\n\n\nload_raw\nRead the global config file as a plain dict (empty if it does not exist).\n\n\nsave_raw\nValidate and atomically write data to the global config file.\n\n\nset_value\nSet key to value globally or for folder.\n\n\nunset_value\nRemove key (reverting to the inherited value). Returns True if removed.",
+    "text": "The global config file and per-folder settings.\n\n\n\neffective\nReturn the settings in effect: defaults, then global, then folder settings.\n\n\nload_raw\nRead the global config file as a plain dict (empty if it does not exist).\n\n\nsave_raw\nValidate and atomically write data to the global config file.\n\n\nset_value\nSet key to value globally or for folder.\n\n\nunset_value\nRemove key (reverting to the inherited value). Returns True if removed.",
     "crumbs": [
       "Function reference"
     ]
@@ -226,7 +226,29 @@
     "href": "api/effective.html",
     "title": "effective",
     "section": "",
-    "text": "effective\nwalls.config.effective(raw, folder=None)\nReturn defaults ⊕ global ⊕ folder settings for folder (if given).",
+    "text": "walls.config.effective(raw, folder=None)\nReturn the settings in effect: defaults, then global, then folder settings.\nEach level is merged into the one before it (see merge): a scalar replaces the earlier value and a list is added to the earlier list.\n\n\n\nraw : Config\n\nThe configuration as read from the file (see load_raw).\n\nfolder : Optional[os.PathLike | str] = None\n\nThe folder whose own settings are applied last. If None, only the defaults and the global settings are used.\n\n\n\n\n\n\n : Config\n\nThe complete configuration, with every key present.",
+    "crumbs": [
+      "Configuration",
+      "effective"
+    ]
+  },
+  {
+    "objectID": "api/effective.html#parameters",
+    "href": "api/effective.html#parameters",
+    "title": "effective",
+    "section": "",
+    "text": "raw : Config\n\nThe configuration as read from the file (see load_raw).\n\nfolder : Optional[os.PathLike | str] = None\n\nThe folder whose own settings are applied last. If None, only the defaults and the global settings are used.",
+    "crumbs": [
+      "Configuration",
+      "effective"
+    ]
+  },
+  {
+    "objectID": "api/effective.html#returns",
+    "href": "api/effective.html#returns",
+    "title": "effective",
+    "section": "",
+    "text": ": Config\n\nThe complete configuration, with every key present.",
     "crumbs": [
       "Configuration",
       "effective"
