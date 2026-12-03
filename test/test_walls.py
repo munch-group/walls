@@ -146,7 +146,8 @@ def test_host_path_mounts(tmp_path):
 def test_host_path_never_widens_to_top_level(tmp_path):
     mounts, _ = host_path_mounts("/opt/bin:/usr/local/bin", ["/usr/*"], str(tmp_path))
     assert mounts == (["/opt/bin"] if os.path.isdir("/opt/bin") else [])
-    assert host_path_mounts("/bin", [], str(tmp_path))[0] == ["/bin"]
+    # /bin is a symlink to /usr/bin on merged-/usr systems; mounts are real paths
+    assert host_path_mounts("/bin", [], str(tmp_path))[0] == [os.path.realpath("/bin")]
 
 
 def test_dedup_nested():
@@ -253,6 +254,11 @@ def test_shadows_home(tmp_path):
     assert "would hide" in _shadows_home(Path("/home/u/.local"), "/home/u", ch)
     assert "would cover" in _shadows_home(Path("/home"), "/home/u", ch)
     assert _shadows_home(Path("/home/u/miniforge3"), "/home/u", ch) is None
+    # the runtime leaves an empty mount point behind; that must not block the next launch
+    (ch / "miniforge3").mkdir()
+    assert _shadows_home(Path("/home/u/miniforge3"), "/home/u", ch) is None
+    (ch / "notes").write_text("x")
+    assert "would hide" in _shadows_home(Path("/home/u/notes"), "/home/u", ch)
     assert _shadows_home(Path("/opt/x"), "/home/u", ch) is None
 
 
@@ -315,3 +321,119 @@ def test_cli_help_lists_subcommands():
     r = CliRunner().invoke(walls, ["--help"])
     for sub in ("run", "setup", "image", "config", "claude", "doctor"):
         assert sub in r.output
+
+
+def test_claude_installed_resolves_box_home_link(tmp_path):
+    from walls.provision import claude_binary, claude_installed
+
+    cfg = C.effective({"paths": {"claude_home": str(tmp_path / "ch")}})
+    assert not claude_installed(cfg, user="someone")
+    link = claude_binary(cfg)
+    link.parent.mkdir(parents=True)
+    # the installer links to a path that only exists inside the box
+    link.symlink_to("/home/someone/.local/share/claude/versions/1.2.3")
+    assert not link.exists()
+    assert not claude_installed(cfg, user="someone")  # target missing in claude home
+    target = tmp_path / "ch" / ".local" / "share" / "claude" / "versions" / "1.2.3"
+    target.parent.mkdir(parents=True)
+    target.write_text("")
+    assert claude_installed(cfg, user="someone")
+    assert not claude_installed(cfg, user="other")  # link points outside the box home
+
+
+# --------------------------------------------------------------------------
+# glibc compatibility of host programs
+# --------------------------------------------------------------------------
+
+def _glibc_program():
+    """A glibc-linked program on this machine, or skip the test."""
+    import sys
+
+    from walls import glibc as G
+
+    for cand in (os.path.realpath(sys.executable), "/bin/sh", "/bin/ls"):
+        if G.required_glibc(cand):
+            return os.path.realpath(cand)
+    pytest.skip("no glibc-linked program found")
+
+
+def test_glibc_versions():
+    from walls import glibc as G
+
+    assert G.parse_version("glibc 2.34") == (2, 34)
+    assert G.parse_version("musl") is None
+    assert G.format_version((2, 9)) == "2.9"
+    assert (2, 9) < (2, 34)  # compared as numbers, not as text
+
+
+def test_required_glibc(tmp_path):
+    from walls import glibc as G
+
+    script = tmp_path / "script"
+    script.write_text("#!/bin/sh\necho GLIBC_9.99\n")
+    assert G.required_glibc(script) is None
+    assert G.required_glibc(tmp_path / "missing") is None
+    truncated = tmp_path / "truncated"
+    truncated.write_bytes(b"\x7fELF\x02\x01\x01" + b"\0" * 20)
+    assert G.required_glibc(truncated) is None
+    need = G.required_glibc(_glibc_program())
+    assert need is not None and (2, 0) <= need < (3, 0)
+
+
+def test_programs_needing_newer(tmp_path):
+    from walls import glibc as G
+
+    prog = _glibc_program()
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "tool").symlink_to(prog)
+    (bindir / "again").symlink_to(prog)  # same file: looked at once
+    (bindir / "script").write_text("#!/bin/sh\n")
+    (bindir / "script").chmod(0o755)
+    dirs = [str(bindir), str(tmp_path / "missing")]
+    assert G.programs_needing_newer(dirs, (99, 0)) == (1, [])
+    checked, too_new = G.programs_needing_newer(dirs, (2, 0))
+    assert checked == 1
+    assert too_new == [(str(bindir / "again"), G.required_glibc(prog))]
+    assert "1 program(s)" in G.describe(too_new, (2, 0))
+
+
+def test_launch_warning():
+    from walls import glibc as G
+
+    assert G.launch_warning((2, 34), (2, 39)) is None
+    assert G.launch_warning((2, 34), (2, 34)) is None
+    assert G.launch_warning(None, (2, 34)) is None
+    assert G.launch_warning((2, 34), None) is None
+    msg = G.launch_warning((2, 39), (2, 34))
+    assert "2.39" in msg and "2.34" in msg
+
+
+def test_image_glibc_is_cached(tmp_path, monkeypatch):
+    from walls import glibc as G
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    image = tmp_path / "img.sif"
+    image.write_text("x")
+    count = tmp_path / "count"
+    fake = tmp_path / "apptainer"
+    fake.write_text(f"#!/bin/sh\necho run >> {count}\necho 'glibc 2.31'\n")
+    fake.chmod(0o755)
+
+    assert G.image_glibc(image) is None  # not cached and nothing to ask with
+    assert G.image_glibc(tmp_path / "missing.sif", str(fake)) is None
+    assert G.image_glibc(image, str(fake)) == (2, 31)
+    assert G.image_glibc(image, str(fake)) == (2, 31)
+    assert G.image_glibc(image) == (2, 31)
+    assert count.read_text().count("run") == 1
+
+    image.write_text("changed image")  # a new image file is asked again
+    assert G.image_glibc(image, str(fake)) == (2, 31)
+    assert count.read_text().count("run") == 2
+
+    # an image without glibc is remembered as such
+    fake.write_text("#!/bin/sh\nexit 1\n")
+    other = tmp_path / "musl.sif"
+    other.write_text("y")
+    assert G.image_glibc(other, str(fake)) is None
+    assert str(other) in G.cache_file().read_text()

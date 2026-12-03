@@ -107,7 +107,9 @@ List settings (such as `mounts.ro`) from different levels are combined rather th
 
 **Aliases.** With `shell.import_aliases`, walls reads the aliases that `bash -ic 'alias -p'` reports on the host. They are defined in the box after `~/claude-home/.bashrc` has been sourced. An alias that refers to a host path only works if that path is mounted.
 
-**Host PATH.** For a `PATH` entry ending in `/bin`, walls mounts the parent prefix so that the rest of the installation is available too: a conda env's `bin/python` needs the env's `lib/`. The parent is not used if it is `/`, a top-level folder, or your home folder. Host entries are appended after the box's own `PATH`, so the image's tools win. An entry is skipped with a warning if mounting it would hide something in the box home, e.g. `~/.local`, where Claude Code is installed. Host binaries linked against a newer glibc than the image's may not run in the box.
+**Host PATH.** For a `PATH` entry ending in `/bin`, walls mounts the parent prefix so that the rest of the installation is available too: a conda env's `bin/python` needs the env's `lib/`. The parent is not used if it is `/`, a top-level folder, or your home folder. Host entries are appended after the box's own `PATH`, so the image's tools win. An entry is skipped with a warning if mounting it would hide something in the box home, e.g. `~/.local`, where Claude Code is installed. An empty folder in the box home does not count: the container runtime leaves one behind as the mount point.
+
+**glibc.** A host program runs in the box only if the image's glibc is at least as new as the one the program was built for. When a box starts with host `PATH` mounts, walls warns if this machine's glibc is newer than the image's. `walls doctor` goes further and lists each mounted host program that needs a newer glibc than the image has. The image's glibc version is read once per image file and remembered in `~/.cache/walls/image-glibc.json`. Only glibc is checked: a host program can still fail in the box because a shared library it needs is not mounted.
 
 ## How it works
 

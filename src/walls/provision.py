@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import getpass
 import os
 import subprocess
 from pathlib import Path
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from . import config as C
+from . import glibc as G
 from .launch import LaunchError, build_command, find_apptainer, image_path, prepare
 
 #: Official Claude Code installer, run inside a box with HOME = the claude home.
@@ -41,6 +43,35 @@ def claude_binary(cfg: C.Config) -> Path:
     return C.expand(cfg["paths"]["claude_home"]) / ".local" / "bin" / "claude"
 
 
+def claude_installed(cfg: C.Config, user: Optional[str] = None) -> bool:
+    """Whether Claude Code is installed in the claude home.
+
+    The installer makes ``~/.local/bin/claude`` a symlink to an absolute path
+    under the box home (``/home/$USER/.local/share/claude/versions/<v>``).
+    That target exists only inside a box, where the claude home is mounted as
+    the box home, so the link is resolved against the claude home here.
+
+    Parameters
+    ----------
+    cfg
+        The effective configuration.
+    user
+        The user name that the box home is derived from (default: the
+        current user).
+    """
+    link = claude_binary(cfg)
+    if link.exists():
+        return True
+    if not link.is_symlink():
+        return False
+    claude_home = C.expand(cfg["paths"]["claude_home"])
+    box_home = f"/home/{user or getpass.getuser()}"
+    target = os.path.normpath(os.path.join(str(link.parent), os.readlink(str(link))))
+    if target != box_home and not target.startswith(box_home + os.sep):
+        return False
+    return (claude_home / os.path.relpath(target, box_home)).exists()
+
+
 def run_in_box(cfg: C.Config, script: str) -> int:
     """Run a bash *script* in a throw-away box and return its exit code.
 
@@ -68,9 +99,29 @@ def update_claude(cfg: C.Config) -> int:
     return run_in_box(cfg, "~/.local/bin/claude update")
 
 
-def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[bool, str]]:
-    """Run health checks and return ``(ok, message)`` pairs."""
-    out: List[Tuple[bool, str]] = []
+def _glibc_check(cfg: C.Config, image: Path, path_entries: List[str]) -> Tuple[Optional[bool], str]:
+    """Check the host ``PATH`` programs available in a box against the image's glibc."""
+    try:
+        have = G.image_glibc(image, find_apptainer(cfg))
+    except LaunchError:
+        have = None
+    if have is None:
+        return None, ("host PATH: could not read the glibc version of the image, so host "
+                      "programs were not checked against it")
+    checked, too_new = G.programs_needing_newer(path_entries, have)
+    if too_new:
+        return None, G.describe(too_new, have)
+    return True, (f"host PATH: all {checked} host program(s) can run with the image's "
+                  f"glibc {G.format_version(have)}")
+
+
+def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
+    """Run health checks and return ``(ok, message)`` pairs.
+
+    ``ok`` is True for a passed check, False for a failed one and None for a
+    warning: something that works but that the user should know about.
+    """
+    out: List[Tuple[Optional[bool], str]] = []
 
     try:
         app = find_apptainer(cfg)
@@ -87,7 +138,8 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[bool, str]]:
         out.append((p.is_dir(), f"{key}: {p}" + ("" if p.is_dir() else " (missing: run 'walls setup')")))
 
     cb = claude_binary(cfg)
-    out.append((cb.exists(), f"claude code: {cb}" + ("" if cb.exists() else " (missing: run 'walls claude install')")))
+    has_claude = claude_installed(cfg)
+    out.append((has_claude, f"claude code: {cb}" + ("" if has_claude else " (missing: run 'walls claude install')")))
 
     for key in ("mounts.ro", "mounts.rw"):
         s, k = key.split(".")
@@ -101,9 +153,8 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[bool, str]]:
         for w in launch.warnings:
             out.append((False, w))
         if cfg["path"]["mount_host_path"]:
-            n = len(launch.path_mounts)
-            out.append((True, f"host PATH: {n} read-only mount(s); binaries built against a "
-                              "newer glibc than the image's may not run in the box"))
+            out.append((True, f"host PATH: {len(launch.path_mounts)} read-only mount(s)"))
+            out.append(_glibc_check(cfg, launch.image, launch.path_entries))
     except LaunchError as exc:
         out.append((False, f"this folder: {exc}"))
     return out

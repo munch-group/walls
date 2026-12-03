@@ -35,6 +35,8 @@ class Launch:
     rcfile_text: str
     image: Path
     path_mounts: List[str] = field(default_factory=list)
+    #: Host ``PATH`` entries (real paths) appended to the box ``PATH``.
+    path_entries: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
 
     def shell_command(self) -> str:
@@ -123,19 +125,31 @@ def _resolve_existing(p: str, what: str) -> Path:
     return real
 
 
+def _has_content(path: Path) -> bool:
+    """True if *path* exists and is anything other than an empty folder."""
+    if not path.is_dir():
+        return path.exists() or path.is_symlink()
+    try:
+        return any(path.iterdir())
+    except OSError:
+        return True
+
+
 def _shadows_home(target: Path, box_home: str, claude_home: Path) -> Optional[str]:
     """Explain why binding *target* would break the box home, or return None.
 
     Inside the box, ``/home/$USER`` is the claude home.  Binding an ancestor
     of it, or a path that already exists inside the claude home (such as
-    ``~/.local``, where Claude Code is installed), would hide it.
+    ``~/.local``, where Claude Code is installed), would hide it.  An empty
+    folder in the claude home hides nothing: the container runtime leaves
+    one behind as the mount point each time such a path is bound.
     """
     t = str(target)
     if _is_within(box_home, t):
         return f"{t} would cover the box home {box_home}"
     if _is_within(t, box_home) and t != box_home:
         rel = os.path.relpath(t, box_home)
-        if (claude_home / rel).exists():
+        if _has_content(claude_home / rel):
             return f"{t} would hide {claude_home / rel} in the box home"
     return None
 
@@ -276,6 +290,7 @@ def build_command(
         rcfile_text=rc_text,
         image=img,
         path_mounts=path_mounts,
+        path_entries=path_append,
         warnings=warnings,
     )
 

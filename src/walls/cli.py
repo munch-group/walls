@@ -11,6 +11,7 @@ import click
 
 from . import __version__
 from . import config as C
+from . import glibc as G
 from . import images as I
 from . import provision as P
 from .launch import LaunchError, build_command, execute
@@ -113,7 +114,14 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
         )
     except LaunchError as exc:
         _fail(str(exc))
-    for w in launch.warnings:
+    warnings = list(launch.warnings)
+    if launch.path_mounts:
+        # a dry run starts nothing, so it only uses a remembered image version
+        have = G.image_glibc(launch.image, None if dry_run else launch.argv[0])
+        glibc_warning = G.launch_warning(G.host_glibc(), have)
+        if glibc_warning:
+            warnings.append(glibc_warning)
+    for w in warnings:
         click.echo(f"walls: warning: {w}", err=True)
     if dry_run:
         click.echo(f"# rcfile {launch.rcfile} (bound read-only at /walls/bashrc):")
@@ -157,10 +165,10 @@ def setup(yes: bool, no_image: bool, no_claude: bool) -> None:
             if I.run(cmd) != 0:
                 _fail("image pull failed")
 
-    if not no_claude and not P.claude_binary(cfg).exists():
+    if not no_claude and not P.claude_installed(cfg):
         if yes or click.confirm("Install Claude Code into the claude home now?", default=True):
             try:
-                rc = P.install_claude(cfg)
+                rc = _install_claude(cfg)
             except LaunchError as exc:
                 _fail(str(exc))
             if rc != 0:
@@ -174,10 +182,31 @@ def doctor() -> None:
     cfg = _cfg(Path.cwd())
     bad = 0
     for ok, msg in P.doctor(cfg, Path.cwd()):
-        bad += not ok
-        click.echo(("  ok   " if ok else "  FAIL ") + msg)
+        bad += ok is False
+        click.echo({True: "  ok   ", False: "  FAIL ", None: "  warn "}[ok] + msg)
     if bad:
         sys.exit(1)
+
+
+def _install_claude(cfg: C.Config) -> int:
+    """Run the Claude Code installer in a box and say where it really installs.
+
+    The installer reports box paths such as ``~/.local/bin/claude``.  Inside a
+    box ``~`` is the claude home, so the host location is printed before and
+    after to keep that from reading as the user's own home.
+    """
+    claude_home = C.expand(cfg["paths"]["claude_home"])
+    click.echo(
+        "Running the Claude Code installer inside a box. In its output, '~' is the box home,\n"
+        f"which is {claude_home} on this machine, not your own home folder.\n"
+    )
+    rc = P.install_claude(cfg)
+    if rc == 0:
+        click.echo(
+            f"\nClaude Code is installed at {P.claude_binary(cfg)}\n"
+            "(seen as ~/.local/bin/claude inside a box). Nothing was written to your own home folder."
+        )
+    return rc
 
 
 @walls.group()
@@ -189,7 +218,7 @@ def claude() -> None:
 def claude_install() -> None:
     """Install Claude Code with the official installer, inside a box."""
     try:
-        sys.exit(P.install_claude(_cfg()))
+        sys.exit(_install_claude(_cfg()))
     except LaunchError as exc:
         _fail(str(exc))
 
