@@ -20,6 +20,7 @@ requirements:
     - pip
     - setuptools>=65.0    
   run:  # your library dependencies
+    - python {{ pyproject.get("project").get("requires-python") }}
     {% for dep in pyproject.get("project").get("dependencies") %}
     - {{ dep.split(';')[0].lower() }}
     {% endfor %}  
