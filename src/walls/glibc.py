@@ -185,7 +185,7 @@ def _save_cache(data: Dict[str, dict]) -> None:
 
 def probe_command(apptainer: str, image: os.PathLike | str) -> List[str]:
     """Return the command that prints the glibc version of *image*."""
-    return [apptainer, "exec", "--contain", "--cleanenv", str(image), "getconf", "GNU_LIBC_VERSION"]
+    return [apptainer, "exec", "--userns", "--contain", "--cleanenv", str(image), "getconf", "GNU_LIBC_VERSION"]
 
 
 def image_glibc(

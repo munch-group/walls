@@ -17,6 +17,7 @@ walls            # bash in a box; the folder is at /work. Now run: claude
 | Extra folders (`--ro`, `--rw`, `mounts.*`) | at their real paths, read-only unless asked otherwise |
 | Host `PATH` (optional) | read-only, at the real paths |
 | Everything else on the host | not mounted (`--contain --no-mount hostfs,bind-paths`) |
+| Host processes | not visible and not signalable from inside the box (see below) |
 
 The main goal is to shield the rest of the file system from Claude sessions. Shielding boxes from each other matters less: they share `~/claude-home`, so one box can read what another left there.
 
@@ -97,6 +98,7 @@ List settings (such as `mounts.ro`) from different levels are combined rather th
 | `image.default` | `universal_linux` | image name or `.sif` path |
 | `image.source` | `docker://mcr.microsoft.com/vscode/devcontainers/universal:linux` | what `walls image pull` fetches |
 | `apptainer.binary` | `auto` | `apptainer`, falling back to `singularity` |
+| `apptainer.private_pid` | `true` | give the box its own process and IPC namespaces (`--pid --ipc`); no box is started on hosts that refuse this |
 | `apptainer.extra_args` | `[]` | extra arguments passed to `apptainer exec` |
 | `mounts.ro` / `mounts.rw` | `[]` | extra folders, mounted at their real paths |
 | `shell.import_aliases` | `false` | copy the aliases from your host `bash` into the box |
@@ -111,12 +113,20 @@ List settings (such as `mounts.ro`) from different levels are combined rather th
 
 **glibc.** A host program runs in the box only if the image's glibc is at least as new as the one the program was built for. When a box starts with host `PATH` mounts, walls warns if this machine's glibc is newer than the image's. `walls doctor` goes further and lists each mounted host program that needs a newer glibc than the image has. The image's glibc version is read once per image file and remembered in `~/.cache/walls/image-glibc.json`. Only glibc is checked: a host program can still fail in the box because a shared library it needs is not mounted.
 
+**Processes.** A box gets its own process and IPC namespaces (`--pid --ipc`): it sees only its own processes and cannot signal any on the host. This needs a host that lets a user namespace mount a new `/proc`. A host refuses when files are mounted over parts of `/proc`, as on some cluster front ends. On such a host walls starts no box and says why; it does not fall back to a weaker box. Start the box on a host that allows it instead, for example a compute node with `srun --pty walls`. `walls doctor` tells you whether the current host allows it.
+
+To start a box on such a host anyway, switch the separation off with `walls --no-private-pid` or `apptainer.private_pid false`. A program in that box can list all host processes with their command lines and send signals to (and so kill) your own host processes. There is no in-between that works: a box without any `/proc` hides the host's processes, but Claude Code does not start in it.
+
+**User namespace.** walls always starts Apptainer in a user namespace (`--userns`) and fails if the host does not allow that; it never uses Apptainer's setuid mode. The user namespace is what keeps a box from reading host files through `/proc/<pid>/root`.
+
+**Network.** The box shares the host's network, so a program in it can connect to services that listen on the host's `localhost`.
+
 ## How it works
 
 `walls` resolves the settings, then writes a small bash rcfile to `~/claude-work/<box>/walls.bashrc`, which is mounted read-only at `/walls/bashrc`. That rcfile sources `~/claude-home/.bashrc` and then sets the prompt, `PATH` and aliases. Finally walls replaces itself with:
 
 ```bash
-apptainer exec --contain --cleanenv --no-mount bind-paths,hostfs \
+apptainer exec --userns --contain --cleanenv --pid --ipc --no-mount bind-paths,hostfs \
   --home ~/claude-home:/home/$USER --workdir ~/claude-work/<box> --writable-tmpfs \
   --bind $PWD:/work --pwd /work --bind <extra mounts> <image>.sif bash --rcfile /walls/bashrc -i
 ```

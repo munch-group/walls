@@ -37,6 +37,7 @@ DEFAULTS: Config = {
     },
     "apptainer": {
         "binary": "auto",
+        "private_pid": True,
         "extra_args": [],
     },
     "mounts": {

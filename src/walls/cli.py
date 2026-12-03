@@ -90,11 +90,12 @@ def walls() -> None:
 @click.option("--image", help="Image name or .sif path (default: image.default).")
 @click.option("--aliases/--no-aliases", default=None, help="Override shell.import_aliases.")
 @click.option("--host-path/--no-host-path", default=None, help="Override path.mount_host_path.")
+@click.option("--private-pid/--no-private-pid", default=None, help="Override apptainer.private_pid.")
 @click.option("--dry-run", is_flag=True, help="Print the apptainer command and rcfile; start nothing.")
 @click.pass_context
 def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Sequence[str],
         image: Optional[str], aliases: Optional[bool], host_path: Optional[bool],
-        dry_run: bool) -> None:
+        private_pid: Optional[bool], dry_run: bool) -> None:
     """Start a box in the current folder: `walls [DIRS...] [-- CMD...]`.
 
     DIRS are extra folders mounted read-only at their real paths. Anything
@@ -106,6 +107,8 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
         cfg["shell"]["import_aliases"] = aliases
     if host_path is not None:
         cfg["path"]["mount_host_path"] = host_path
+    if private_pid is not None:
+        cfg["apptainer"]["private_pid"] = private_pid
     command = ctx.meta.get("walls.command", [])
     try:
         launch = build_command(
@@ -335,7 +338,7 @@ def config() -> None:
     Keys:
       paths.claude_home, paths.work_root, paths.image_dir   (global only)
       image.default, image.source
-      apptainer.binary, apptainer.extra_args
+      apptainer.binary, apptainer.private_pid, apptainer.extra_args
       mounts.ro, mounts.rw
       shell.import_aliases, shell.prompt, shell.env_pass
       path.mount_host_path, path.exclude

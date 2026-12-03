@@ -12,6 +12,11 @@ Things that are untested or unresolved in `walls`. Remove an item once it has be
 
 ## Open points
 
+- **Interactive session in a box with its own process namespace.** This is now the default (`apptainer.private_pid`, `--pid --ipc`). On a cluster compute node a box started this way saw 4 processes instead of about 5300. On the front end no box is started, because files are mounted over `/proc/cpuinfo` and `/proc/stat` there and the kernel then refuses a new `/proc` mount. An interactive Claude session in such a box on a compute node has not been tried, and neither have `walls setup` and `walls claude install` there.
+- **No equally safe box on the cluster front end.** The alternatives were tried there and rejected: `--pid --ipc --no-mount proc` hides the host's processes, but Claude Code does not start without `/proc` ("Can't access working directory /work"), and `/dev/stdout`, bash `<(...)`, `ps` and `free` break. Binding the host's `/proc` into a private process namespace stops signalling but still shows all host processes, and process numbers no longer match (`ps -p $$` and `pkill` fail). The overmount is in every session of the user, including `systemd --user`, so there is no clean mount namespace to start from.
+- **The network namespace is shared.** Services on the host's `localhost` are reachable from a box.
+- **`--userns` on a setuid Apptainer install.** walls passes `--userns` at every start. The escape it guards against (reading `/proc/<pid>/root` of a host process from a box started in setuid mode) was reasoned from the kernel's access check, not reproduced: the cluster has no setuid Apptainer.
+
 - **Placeholder author.** `pyproject.toml` still has `Your Name <your@email.com>` as the author.
 
 - **conda dependency on `tomli`.** `conda-build/meta.yaml` drops the `python_version<'3.11'` marker from pyproject dependencies, so the conda package always requires `tomli`. That is harmless but unnecessary on Python 3.11 and later.

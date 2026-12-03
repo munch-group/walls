@@ -172,7 +172,7 @@ def test_build_command_basic(env):
     L = _build(cfg, env["proj"], env["home"])
     a = L.argv
     assert a[:2] == ["apptainer", "exec"]
-    for flag in ("--contain", "--cleanenv", "--writable-tmpfs"):
+    for flag in ("--userns", "--contain", "--cleanenv", "--writable-tmpfs"):
         assert flag in a
     assert a[a.index("--no-mount") + 1] == "bind-paths,hostfs"
     assert a[a.index("--home") + 1] == f"{env['home'] / 'claude-home'}:/home/u"
@@ -245,6 +245,39 @@ def test_host_path_in_command(env):
     assert f"{t / 'conda'}:{t / 'conda'}:ro" in _binds(L.argv)
     assert L.path_mounts == [str(t / "conda")]
     assert str(conda_bin) in L.rcfile_text
+
+
+def test_private_pid_is_the_default(env):
+    on = _build(C.effective({}), env["proj"], env["home"])
+    assert on.private_pid and "--pid" in on.argv and "--ipc" in on.argv
+    assert on.argv.index("--pid") < on.argv.index(str(on.image))
+    off = _build(C.effective({"apptainer": {"private_pid": False}}), env["proj"], env["home"])
+    assert not off.private_pid and "--pid" not in off.argv and "--ipc" not in off.argv
+
+
+def test_no_box_without_private_pid_support(env, monkeypatch):
+    """A host that cannot give a private process namespace gets no box, not a weaker one."""
+    import walls.launch as L
+
+    cfg = C.effective({"paths": {"image_dir": str(env["tmp"] / "img"), "work_root": str(env["tmp"] / "w")}})
+    (env["tmp"] / "img").mkdir()
+    launch = _build(cfg, env["proj"], env["home"])
+    launch.image.write_text("sif")
+    before = list(launch.argv)
+
+    monkeypatch.setattr(L, "private_pid_supported", lambda: False)
+    with pytest.raises(LaunchError, match="process namespace"):
+        L.prepare(launch)
+    assert launch.argv == before and not launch.rcfile.exists()
+
+    monkeypatch.setattr(L, "private_pid_supported", lambda: True)
+    L.prepare(launch)
+    assert launch.rcfile.exists()
+
+    # switched off explicitly: the host is not even asked
+    monkeypatch.setattr(L, "private_pid_supported", lambda: 1 / 0)
+    shared = _build(C.merge(cfg, {"apptainer": {"private_pid": False}}), env["proj"], env["home"])
+    L.prepare(shared)
 
 
 def test_shadows_home(tmp_path):

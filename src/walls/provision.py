@@ -10,7 +10,15 @@ from typing import List, Optional, Tuple
 
 from . import config as C
 from . import glibc as G
-from .launch import LaunchError, build_command, find_apptainer, image_path, prepare
+from .launch import (
+    NO_PRIVATE_PID,
+    LaunchError,
+    build_command,
+    find_apptainer,
+    image_path,
+    prepare,
+    private_pid_supported,
+)
 
 #: Official Claude Code installer, run inside a box with HOME = the claude home.
 INSTALL_SCRIPT = "curl -fsSL https://claude.ai/install.sh | bash"
@@ -99,6 +107,20 @@ def update_claude(cfg: C.Config) -> int:
     return run_in_box(cfg, "~/.local/bin/claude update")
 
 
+def _process_check(private_pid: bool) -> Tuple[Optional[bool], str]:
+    """Check whether boxes on this host are separated from the host's processes."""
+    if not private_pid:
+        return None, ("host processes: apptainer.private_pid is off, so a box can see all "
+                      "host processes and signal your own")
+    supported = private_pid_supported()
+    if supported is False:
+        return False, f"host processes: {NO_PRIVATE_PID}"
+    if supported is None:
+        return None, ("host processes: could not test whether this host allows a box its own "
+                      "process namespace (no 'unshare' program)")
+    return True, "host processes: a box has its own process namespace and cannot see or signal them"
+
+
 def _glibc_check(cfg: C.Config, image: Path, path_entries: List[str]) -> Tuple[Optional[bool], str]:
     """Check the host ``PATH`` programs available in a box against the image's glibc."""
     try:
@@ -152,6 +174,7 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
         out.append((True, f"this folder can be walled: {launch.cwd} (box '{launch.box}')"))
         for w in launch.warnings:
             out.append((False, w))
+        out.append(_process_check(launch.private_pid))
         if cfg["path"]["mount_host_path"]:
             out.append((True, f"host PATH: {len(launch.path_mounts)} read-only mount(s)"))
             out.append(_glibc_check(cfg, launch.image, launch.path_entries))

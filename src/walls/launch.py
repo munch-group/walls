@@ -8,6 +8,7 @@ import os
 import re
 import shlex
 import shutil
+import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional, Sequence
@@ -34,6 +35,8 @@ class Launch:
     rcfile: Path
     rcfile_text: str
     image: Path
+    #: Whether the box gets its own process and IPC namespaces.
+    private_pid: bool = False
     path_mounts: List[str] = field(default_factory=list)
     #: Host ``PATH`` entries (real paths) appended to the box ``PATH``.
     path_entries: List[str] = field(default_factory=list)
@@ -254,6 +257,9 @@ def build_command(
     argv = [
         apptainer or find_apptainer(cfg),
         "exec",
+        # Always a user namespace, never Apptainer's setuid mode: it is what
+        # keeps a box from reading host files through /proc/<pid>/root.
+        "--userns",
         "--contain",
         "--cleanenv",
         "--no-mount", "bind-paths,hostfs",
@@ -274,6 +280,11 @@ def build_command(
     modes.update({str(p): "rw" for p in rw})
     for p in sorted(modes, key=lambda s: (s.rstrip("/").count("/"), s)):
         argv += ["--bind", f"{p}:{p}:{modes[p]}"]
+    if cfg["apptainer"]["private_pid"]:
+        # Own process and IPC namespaces: host processes are neither visible
+        # nor signalable.  Where the host does not allow a new /proc mount
+        # the box is not started (see prepare); there is no fallback.
+        argv += ["--pid", "--ipc"]
     argv += list(cfg["apptainer"]["extra_args"])
     argv.append(str(img))
     if command:
@@ -289,18 +300,69 @@ def build_command(
         rcfile=rcfile,
         rcfile_text=rc_text,
         image=img,
+        private_pid=bool(cfg["apptainer"]["private_pid"]),
         path_mounts=path_mounts,
         path_entries=path_append,
         warnings=warnings,
     )
 
 
+#: Why a box with its own process namespace cannot be started on this host.
+NO_PRIVATE_PID = (
+    "this host does not let a box have its own process namespace: a new /proc cannot be "
+    "mounted here (typical for a cluster front end, where files are mounted over parts of "
+    "/proc). Start the box on a host that allows it, such as a compute node "
+    "('srun --pty walls'). To start it here anyway, in a box that can see all host "
+    "processes and signal your own, use 'walls --no-private-pid' or "
+    "'walls config set apptainer.private_pid false'."
+)
+
+
+def private_pid_supported(timeout: float = 20.0) -> Optional[bool]:
+    """Whether this host lets a user namespace mount a new ``/proc``.
+
+    That is what a box with its own process namespace needs.  The kernel
+    refuses it when files are mounted over parts of the host's ``/proc``.
+    The answer comes from trying it with ``unshare``, outside any container.
+
+    Returns
+    -------
+    :
+        True or False, or None if it could not be tried (no ``unshare``
+        program, or it did not finish).
+    """
+    unshare = shutil.which("unshare")
+    if not unshare:
+        return None
+    try:
+        res = subprocess.run(
+            [unshare, "-Urpf", "--mount-proc", "true"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return res.returncode == 0
+
+
 def prepare(launch: Launch) -> None:
-    """Create the scratch dir and write the rcfile for *launch*."""
+    """Check that *launch* can start, create its scratch dir and write its rcfile.
+
+    Raises
+    ------
+    LaunchError
+        If the image is missing, or if the box is to have its own process
+        namespace and this host does not allow that.  If the host could not
+        be tested, the box is started and Apptainer decides.
+    """
     if not launch.image.exists():
         raise LaunchError(
             f"image {launch.image} not found; run 'walls image pull' (or 'walls setup') first"
         )
+    if launch.private_pid and private_pid_supported() is False:
+        raise LaunchError(NO_PRIVATE_PID)
     launch.workdir.mkdir(parents=True, exist_ok=True)
     launch.rcfile.write_text(launch.rcfile_text)
 
