@@ -46,8 +46,12 @@ DEFAULTS: Config = {
     },
     "shell": {
         "import_aliases": False,
+        "import_color_aliases": True,
         "prompt": r"\[\e[1;35m\][$BOX]\[\e[0m\] \w: ",
-        "env_pass": ["TERM", "COLORTERM"],
+        "env_pass": [
+            "TERM", "COLORTERM", "LS_COLORS", "GREP_COLORS", "GCC_COLORS",
+            "CLICOLOR", "CLICOLOR_FORCE", "NO_COLOR", "FORCE_COLOR",
+        ],
     },
     "path": {
         "mount_host_path": False,

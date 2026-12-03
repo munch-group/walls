@@ -102,12 +102,15 @@ List settings (such as `mounts.ro`) from different levels are combined rather th
 | `apptainer.extra_args` | `[]` | extra arguments passed to `apptainer exec` |
 | `mounts.ro` / `mounts.rw` | `[]` | extra folders, mounted at their real paths |
 | `shell.import_aliases` | `false` | copy the aliases from your host `bash` into the box |
+| `shell.import_color_aliases` | `true` | copy only the host aliases that add a colour option, such as `ls='ls --color=auto'` |
 | `shell.prompt` | magenta `[$BOX]` plus working dir | `PS1` inside the box |
-| `shell.env_pass` | `TERM`, `COLORTERM` | host environment variables passed into the box |
+| `shell.env_pass` | `TERM`, `COLORTERM`, `LS_COLORS`, `GREP_COLORS`, `GCC_COLORS`, `CLICOLOR`, `CLICOLOR_FORCE`, `NO_COLOR`, `FORCE_COLOR` | host environment variables passed into the box |
 | `path.mount_host_path` | `false` | mount the host `PATH` read-only and append it to the box `PATH` |
 | `path.exclude` | `/bin`, `/sbin`, `/usr/*`, ... | `PATH` entries never mounted (the image provides these) |
 
 **Aliases.** With `shell.import_aliases`, walls reads the aliases that `bash -ic 'alias -p'` reports on the host. They are defined in the box after `~/claude-home/.bashrc` has been sourced. An alias that refers to a host path only works if that path is mounted.
+
+**Colours.** A box colours command output the way your host terminal does. The colour variables in `shell.env_pass` are passed in, and with `shell.import_color_aliases` (on by default) walls copies the host aliases that only run a command with a `--color` option, such as `ls='ls --color=auto'` or `ll='ls -l --color=auto'`. Other aliases are left out unless `shell.import_aliases` is on. `walls --no-aliases` starts a box without any host aliases. Colour settings kept in files in your host home, such as `~/.gitconfig` or `~/.dircolors`, are not copied.
 
 **Host PATH.** For a `PATH` entry ending in `/bin`, walls mounts the parent prefix so that the rest of the installation is available too: a conda env's `bin/python` needs the env's `lib/`. The parent is not used if it is `/`, a top-level folder, or your home folder. Host entries are appended after the box's own `PATH`, so the image's tools win. An entry is skipped with a warning if mounting it would hide something in the box home, e.g. `~/.local`, where Claude Code is installed. An empty folder in the box home does not count: the container runtime leaves one behind as the mount point.
 

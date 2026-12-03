@@ -39,6 +39,48 @@ def parse_aliases(text: str) -> List[str]:
     return [ln for ln in text.splitlines() if _ALIAS_RE.match(ln.strip())]
 
 
+#: A colour option such as ``--color`` or ``--color=auto``.
+_COLOR_OPT_RE = re.compile(r"^--colou?r(=[A-Za-z]+)?$")
+#: An option word without anything the shell would interpret.
+_PLAIN_OPT_RE = re.compile(r"^-[A-Za-z0-9=_.,:+@%-]*$")
+#: A bare command name (no path).
+_COMMAND_RE = re.compile(r"^[A-Za-z0-9_.+-]+$")
+
+
+def color_aliases(aliases: Sequence[str]) -> List[str]:
+    """Keep the aliases that only run a command with a colour option.
+
+    An alias is kept if its value is a bare command name followed by option
+    words only, one of which is ``--color`` (with or without a value), e.g.
+    ``alias ls='ls --color=auto'`` or ``alias ll='ls -l --color=auto'``.
+    Such an alias refers to no host path and runs nothing but the named
+    command, so it works the same way inside a box.
+
+    Parameters
+    ----------
+    aliases
+        ``alias name='value'`` lines as returned by :func:`parse_aliases`.
+
+    Returns
+    -------
+    :
+        The colour aliases, in their original order.
+    """
+    kept: List[str] = []
+    for line in aliases:
+        try:
+            definition = shlex.split(line.strip())[-1]
+            words = shlex.split(definition.partition("=")[2])
+        except (ValueError, IndexError):
+            continue
+        if len(words) < 2 or not _COMMAND_RE.match(words[0]):
+            continue
+        opts = words[1:]
+        if all(_PLAIN_OPT_RE.match(w) for w in opts) and any(_COLOR_OPT_RE.match(w) for w in opts):
+            kept.append(line)
+    return kept
+
+
 def _is_within(path: str, parent: str) -> bool:
     """True if *path* equals *parent* or lies below it (both absolute, normalised)."""
     parent = parent.rstrip("/") or "/"

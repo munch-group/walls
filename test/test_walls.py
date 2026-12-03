@@ -11,7 +11,7 @@ from click.testing import CliRunner
 from walls import config as C
 from walls.cli import walls
 from walls.launch import RCFILE_IN_BOX, LaunchError, _shadows_home, box_names, build_command
-from walls.shellenv import dedup_nested, host_path_mounts, parse_aliases, render_rcfile
+from walls.shellenv import color_aliases, dedup_nested, host_path_mounts, parse_aliases, render_rcfile
 
 
 @pytest.fixture
@@ -301,6 +301,36 @@ def test_aliases_in_rcfile_only_when_enabled(env):
     assert "alias ll" not in off.rcfile_text
     on = _build(C.effective({"shell": {"import_aliases": True}}), env["proj"], env["home"], aliases=al)
     assert "alias ll='ls -l'" in on.rcfile_text
+
+
+def test_color_aliases_keeps_only_plain_colour_options():
+    keep = [
+        "alias ls='ls --color=always'",
+        "alias ll='ls -oh --color=auto'",
+        "alias grep='grep --colour'",
+    ]
+    drop = [
+        "alias rm='rm -i'",
+        "alias la='ls -A -color=always'",
+        "alias x='/opt/bin/ls --color=auto'",
+        "alias y='ls --color=auto; rm -rf ~'",
+        "alias z='ls --color=auto $(date)'",
+        "alias w='ls --color=auto /host/path'",
+    ]
+    assert color_aliases(keep + drop) == keep
+
+
+def test_colour_aliases_and_variables_by_default(env):
+    al = ["alias ls='ls --color=auto'", "alias rm='rm -i'"]
+    environ = {"HOME": str(env["home"]), "LS_COLORS": "di=01;34", "NO_COLOR": "1"}
+    L = _build(C.effective({}), env["proj"], env["home"], aliases=al, environ=environ)
+    assert "alias ls='ls --color=auto'" in L.rcfile_text
+    assert "alias rm" not in L.rcfile_text
+    envs = [L.argv[i + 1] for i, x in enumerate(L.argv) if x == "--env"]
+    assert "LS_COLORS=di=01;34" in envs and "NO_COLOR=1" in envs
+    off = _build(C.effective({"shell": {"import_color_aliases": False}}),
+                 env["proj"], env["home"], aliases=al)
+    assert "alias" not in off.rcfile_text
 
 
 # --------------------------------------------------------------------------

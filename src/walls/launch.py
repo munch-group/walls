@@ -14,7 +14,9 @@ from pathlib import Path
 from typing import List, Optional, Sequence
 
 from .config import Config, config_dir, expand
-from .shellenv import _is_within, capture_aliases, host_path_mounts, render_rcfile
+from .shellenv import (
+    _is_within, capture_aliases, color_aliases, host_path_mounts, render_rcfile,
+)
 
 #: Where the generated rcfile appears inside the box.
 RCFILE_IN_BOX = "/walls/bashrc"
@@ -192,7 +194,9 @@ def build_command(
     apptainer, environ, user, aliases
         Overrides for the executable, the host environment, the user name
         and the imported aliases (mainly for testing).  If *aliases* is None
-        and ``shell.import_aliases`` is on, they are read from the host bash.
+        and ``shell.import_aliases`` or ``shell.import_color_aliases`` is on,
+        they are read from the host bash; with only the latter, just the
+        aliases that add a colour option are kept.
 
     Returns
     -------
@@ -245,9 +249,12 @@ def build_command(
         path_append = [e for e in entries if any(_is_within(e, m) for m in covered)]
 
     # --- aliases ----------------------------------------------------------
-    if cfg["shell"]["import_aliases"]:
+    import_all = cfg["shell"]["import_aliases"]
+    if import_all or cfg["shell"]["import_color_aliases"]:
         if aliases is None:
             aliases = capture_aliases()
+        if not import_all:
+            aliases = color_aliases(aliases)
     else:
         aliases = []
 

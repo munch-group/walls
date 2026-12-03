@@ -88,7 +88,7 @@ def walls() -> None:
 @click.option("--rw", "rw", multiple=True, type=click.Path(exists=True, file_okay=False),
               help="Extra folder to mount read-write (repeatable).")
 @click.option("--image", help="Image name or .sif path (default: image.default).")
-@click.option("--aliases/--no-aliases", default=None, help="Override shell.import_aliases.")
+@click.option("--aliases/--no-aliases", default=None, help="Import all host aliases, or none (not even the colour aliases).")
 @click.option("--host-path/--no-host-path", default=None, help="Override path.mount_host_path.")
 @click.option("--private-pid/--no-private-pid", default=None, help="Override apptainer.private_pid.")
 @click.option("--dry-run", is_flag=True, help="Print the apptainer command and rcfile; start nothing.")
@@ -105,6 +105,8 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
     cfg = _cfg(cwd)
     if aliases is not None:
         cfg["shell"]["import_aliases"] = aliases
+        if not aliases:
+            cfg["shell"]["import_color_aliases"] = False
     if host_path is not None:
         cfg["path"]["mount_host_path"] = host_path
     if private_pid is not None:
@@ -340,7 +342,8 @@ def config() -> None:
       image.default, image.source
       apptainer.binary, apptainer.private_pid, apptainer.extra_args
       mounts.ro, mounts.rw
-      shell.import_aliases, shell.prompt, shell.env_pass
+      shell.import_aliases, shell.import_color_aliases, shell.prompt,
+      shell.env_pass
       path.mount_host_path, path.exclude
 
     Settings apply globally, or with --folder to one folder only. Folder
