@@ -190,6 +190,7 @@ Available capabilities:
 - **Field**: Bioinformatics / Computational Biology
 - **Primary Language**: Python
 - **Environment**: Devcontainer with pixi package management
+- **Open items**: Untested behaviour and unresolved points are listed in [OPEN-ITEMS.md](OPEN-ITEMS.md). Read it before working on walls. Remove an item there once it has been checked or fixed, and add new ones as they come up.
 
 ## Code Style Preferences
 
