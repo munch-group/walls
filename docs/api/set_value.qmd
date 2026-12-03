@@ -1,0 +1,7 @@
+# set_value { #walls.config.set_value }
+
+```python
+walls.config.set_value(raw, key, value, folder=None)
+```
+
+Set *key* to *value* globally or for *folder*.

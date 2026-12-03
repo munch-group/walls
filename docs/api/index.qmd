@@ -1,19 +1,36 @@
 # Function reference {.doc .doc-index}
 
-## Some section
+## Launching boxes
 
-Some description...
-
-
-| | |
-| --- | --- |
-| [functionname](functionname.qmd#munch_group_library.modulename.functionname) | The sum of two numbers. |
-
-## Some other section
-
-Some description...
+Building the Apptainer command that walls in a folder.
 
 
 | | |
 | --- | --- |
-| [scriptname](scriptname.qmd#munch_group_library.modulename.scriptname) |  |
+| [build_command](build_command.qmd#walls.launch.build_command) | Build (without side effects) the command that starts a box in *cwd*. |
+| [Launch](Launch.qmd#walls.launch.Launch) | Everything needed to start a box: the argv plus files to write first. |
+| [execute](execute.qmd#walls.launch.execute) | Prepare and replace the current process with the box. |
+
+## Configuration
+
+The global config file and per-folder settings.
+
+
+| | |
+| --- | --- |
+| [effective](effective.qmd#walls.config.effective) | Return defaults ⊕ global ⊕ folder settings for *folder* (if given). |
+| [load_raw](load_raw.qmd#walls.config.load_raw) | Read the global config file as a plain dict (empty if it does not exist). |
+| [save_raw](save_raw.qmd#walls.config.save_raw) | Validate and atomically write *data* to the global config file. |
+| [set_value](set_value.qmd#walls.config.set_value) | Set *key* to *value* globally or for *folder*. |
+| [unset_value](unset_value.qmd#walls.config.unset_value) | Remove *key* (reverting to the inherited value).  Returns True if removed. |
+
+## Shell environment
+
+Host aliases, host PATH mounts and the box rcfile.
+
+
+| | |
+| --- | --- |
+| [capture_aliases](capture_aliases.qmd#walls.shellenv.capture_aliases) | Return the ``alias`` definitions of the user's interactive bash. |
+| [host_path_mounts](host_path_mounts.qmd#walls.shellenv.host_path_mounts) | Work out what to mount read-only so host ``PATH`` entries work in a box. |
+| [render_rcfile](render_rcfile.qmd#walls.shellenv.render_rcfile) | Return the bash rcfile used inside a box. |

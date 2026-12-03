@@ -3,10 +3,21 @@ website:
   - contents:
     - api/index.qmd
     - contents:
-      - api/functionname.qmd
-      section: Some section
+      - api/build_command.qmd
+      - api/Launch.qmd
+      - api/execute.qmd
+      section: Launching boxes
     - contents:
-      - api/scriptname.qmd
-      section: Some other section
+      - api/effective.qmd
+      - api/load_raw.qmd
+      - api/save_raw.qmd
+      - api/set_value.qmd
+      - api/unset_value.qmd
+      section: Configuration
+    - contents:
+      - api/capture_aliases.qmd
+      - api/host_path_mounts.qmd
+      - api/render_rcfile.qmd
+      section: Shell environment
     id: api
   - id: dummy-sidebar

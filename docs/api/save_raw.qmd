@@ -1,0 +1,7 @@
+# save_raw { #walls.config.save_raw }
+
+```python
+walls.config.save_raw(data, path=None)
+```
+
+Validate and atomically write *data* to the global config file.

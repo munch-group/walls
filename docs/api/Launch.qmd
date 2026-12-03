@@ -1,0 +1,31 @@
+# Launch { #walls.launch.Launch }
+
+```python
+walls.launch.Launch(
+    argv,
+    box,
+    cwd,
+    workdir,
+    rcfile,
+    rcfile_text,
+    image,
+    path_mounts=list(),
+    warnings=list(),
+)
+```
+
+Everything needed to start a box: the argv plus files to write first.
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [shell_command](#walls.launch.Launch.shell_command) | The argv as a copy-pasteable shell command. |
+
+### shell_command { #walls.launch.Launch.shell_command }
+
+```python
+walls.launch.Launch.shell_command()
+```
+
+The argv as a copy-pasteable shell command.

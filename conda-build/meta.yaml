@@ -1,18 +1,18 @@
 {% set pyproject = load_file_data("../pyproject.toml", from_recipe_dir=True) %}
 
 package:
-  name: munch-group-library
+  name: walls
   version: {{ pyproject.get("project").get("version") }}
 
 source:
-  git_url: https://github.com/munch-group/munch-group-library.git
+  git_url: https://github.com/munch-group/walls.git
 
 build:
   number: 0
   script: {{ PYTHON }} -m pip install . -vv
   python_version_independent: true
   # entry_points:
-  #  - munch-group-library = munch_group_library:munch_group_library
+  #  - walls = walls:walls
 
 requirements:
   host:
@@ -21,7 +21,7 @@ requirements:
     - setuptools>=65.0    
   run:  # your library dependencies
     {% for dep in pyproject.get("project").get("dependencies") %}
-    - {{ dep.lower() }}
+    - {{ dep.split(';')[0].lower() }}
     {% endfor %}  
 
 channels:  # channels for your library dependencies
@@ -36,10 +36,10 @@ dependencies:   # keep this block with only these packages
 
 test:
   imports:
-    - munch_group_library
+    - walls
 
 about:
-  home: https://github.com/munch-group/munch-group-library.git
+  home: https://github.com/munch-group/walls.git
   license: MIT
-  dev_url: https://github.com/munch-group/munch-group-library.git
-  doc_url: https://munch-group.org/munch-group-library
+  dev_url: https://github.com/munch-group/walls.git
+  doc_url: https://munch-group.org/walls

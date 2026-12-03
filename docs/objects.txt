@@ -1,6 +1,16 @@
 # Sphinx inventory version 2
-# Project: munch-group-library
+# Project: walls
 # Version: 0.0.9999
 # The remainder of this file is compressed using zlib.
-munch_group_library.modulename.functionname py:function 1 api/functionname.html#munch_group_library.modulename.functionname -
-munch_group_library.modulename.scriptname py:function 1 api/scriptname.html#munch_group_library.modulename.scriptname -
+walls.launch.build_command py:function 1 api/build_command.html#walls.launch.build_command -
+walls.launch.Launch.shell_command py:function 1 api/Launch.html#walls.launch.Launch.shell_command -
+walls.launch.Launch py:class 1 api/Launch.html#walls.launch.Launch -
+walls.launch.execute py:function 1 api/execute.html#walls.launch.execute -
+walls.config.effective py:function 1 api/effective.html#walls.config.effective -
+walls.config.load_raw py:function 1 api/load_raw.html#walls.config.load_raw -
+walls.config.save_raw py:function 1 api/save_raw.html#walls.config.save_raw -
+walls.config.set_value py:function 1 api/set_value.html#walls.config.set_value -
+walls.config.unset_value py:function 1 api/unset_value.html#walls.config.unset_value -
+walls.shellenv.capture_aliases py:function 1 api/capture_aliases.html#walls.shellenv.capture_aliases -
+walls.shellenv.host_path_mounts py:function 1 api/host_path_mounts.html#walls.shellenv.host_path_mounts -
+walls.shellenv.render_rcfile py:function 1 api/render_rcfile.html#walls.shellenv.render_rcfile -

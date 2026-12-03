@@ -37,7 +37,7 @@ interlinks:
     #   inv: objects-test.txt
 
 website:
-  title: "munch-group-library"
+  title: "walls"
   page-navigation: true
   navbar:
     left:
@@ -47,7 +47,7 @@ website:
       #   text: Gallery
     right:
       - icon: github
-        href: https://github.com/munch-group/munch-group-library/
+        href: https://github.com/munch-group/walls/
   sidebar:
     - id: pages
       title: Get Started
@@ -76,7 +76,7 @@ format:
       theme: neutral 
 
 quartodoc:
-  package: munch-group-library
+  package: walls
   style: pkgdown
   dir: api
   render_interlinks: true
@@ -89,15 +89,29 @@ quartodoc:
   css: "api/_styles-quartodoc.css"
 
   sections:
-    - title: Some section
-      package: munch_group_library.modulename
+    - title: Launching boxes
+      package: walls.launch
       desc: |
-        Some description...
+        Building the Apptainer command that walls in a folder.
       contents:
-        - functionname
-    - title: Some other section
-      package: munch_group_library.modulename
+        - build_command
+        - Launch
+        - execute
+    - title: Configuration
+      package: walls.config
       desc: |
-        Some description...
+        The global config file and per-folder settings.
       contents:
-        - scriptname
+        - effective
+        - load_raw
+        - save_raw
+        - set_value
+        - unset_value
+    - title: Shell environment
+      package: walls.shellenv
+      desc: |
+        Host aliases, host PATH mounts and the box rcfile.
+      contents:
+        - capture_aliases
+        - host_path_mounts
+        - render_rcfile

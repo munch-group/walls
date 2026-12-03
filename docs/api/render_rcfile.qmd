@@ -1,0 +1,11 @@
+# render_rcfile { #walls.shellenv.render_rcfile }
+
+```python
+walls.shellenv.render_rcfile(box, prompt, path_append=(), aliases=())
+```
+
+Return the bash rcfile used inside a box.
+
+It sources the box home's own ``~/.bashrc`` first (shared by all boxes),
+then sets the prompt, appends host ``PATH`` entries after the container's
+own and defines imported aliases.

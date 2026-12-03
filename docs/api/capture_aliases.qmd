@@ -1,0 +1,11 @@
+# capture_aliases { #walls.shellenv.capture_aliases }
+
+```python
+walls.shellenv.capture_aliases(timeout=10.0)
+```
+
+Return the ``alias`` definitions of the user's interactive bash.
+
+Runs ``bash -ic 'alias -p'`` on the host (so ``~/.bashrc`` is read) and
+keeps only well-formed ``alias name='value'`` lines.  Returns an empty
+list if bash fails or times out.

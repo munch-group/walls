@@ -1,0 +1,7 @@
+# effective { #walls.config.effective }
+
+```python
+walls.config.effective(raw, folder=None)
+```
+
+Return defaults ⊕ global ⊕ folder settings for *folder* (if given).

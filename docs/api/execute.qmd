@@ -1,0 +1,7 @@
+# execute { #walls.launch.execute }
+
+```python
+walls.launch.execute(launch)
+```
+
+Prepare and replace the current process with the box.

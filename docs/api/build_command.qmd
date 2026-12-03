@@ -1,0 +1,67 @@
+# build_command { #walls.launch.build_command }
+
+```python
+walls.launch.build_command(
+    cfg,
+    cwd,
+    extra_ro=(),
+    extra_rw=(),
+    command=(),
+    image=None,
+    *,
+    apptainer=None,
+    environ=None,
+    user=None,
+    aliases=None,
+)
+```
+
+Build (without side effects) the command that starts a box in *cwd*.
+
+## Parameters {.doc-section .doc-section-parameters}
+
+<code>[**cfg**]{.parameter-name} [:]{.parameter-annotation-sep} [[Config](`walls.config.Config`)]{.parameter-annotation}</code>
+
+:   The effective configuration (see :func:`walls.config.effective`).
+
+<code>[**cwd**]{.parameter-name} [:]{.parameter-annotation-sep} [[os](`os`).[PathLike](`os.PathLike`) \| [str](`str`)]{.parameter-annotation}</code>
+
+:   The folder to wall in.  It is mounted read-write at ``/work``.
+
+<code>[**extra_ro**]{.parameter-name} [:]{.parameter-annotation-sep} [[Sequence](`typing.Sequence`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [()]{.parameter-default}</code>
+
+:   Extra folders to mount read-only / read-write at their real paths, on top of ``mounts.ro`` / ``mounts.rw`` in the configuration.
+
+<code>[**extra_rw**]{.parameter-name} [:]{.parameter-annotation-sep} [[Sequence](`typing.Sequence`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [()]{.parameter-default}</code>
+
+:   Extra folders to mount read-only / read-write at their real paths, on top of ``mounts.ro`` / ``mounts.rw`` in the configuration.
+
+<code>[**command**]{.parameter-name} [:]{.parameter-annotation-sep} [[Sequence](`typing.Sequence`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [()]{.parameter-default}</code>
+
+:   Command to run in the box.  Empty means an interactive bash.
+
+<code>[**image**]{.parameter-name} [:]{.parameter-annotation-sep} [[Optional](`typing.Optional`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [None]{.parameter-default}</code>
+
+:   Image name or path; defaults to ``image.default``.
+
+<code>[**apptainer**]{.parameter-name} [:]{.parameter-annotation-sep} [[Optional](`typing.Optional`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [None]{.parameter-default}</code>
+
+:   Overrides for the executable, the host environment, the user name and the imported aliases (mainly for testing).  If *aliases* is None and ``shell.import_aliases`` is on, they are read from the host bash.
+
+<code>[**environ**]{.parameter-name} [:]{.parameter-annotation-sep} [[Optional](`typing.Optional`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [None]{.parameter-default}</code>
+
+:   Overrides for the executable, the host environment, the user name and the imported aliases (mainly for testing).  If *aliases* is None and ``shell.import_aliases`` is on, they are read from the host bash.
+
+<code>[**user**]{.parameter-name} [:]{.parameter-annotation-sep} [[Optional](`typing.Optional`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [None]{.parameter-default}</code>
+
+:   Overrides for the executable, the host environment, the user name and the imported aliases (mainly for testing).  If *aliases* is None and ``shell.import_aliases`` is on, they are read from the host bash.
+
+<code>[**aliases**]{.parameter-name} [:]{.parameter-annotation-sep} [[Optional](`typing.Optional`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [None]{.parameter-default}</code>
+
+:   Overrides for the executable, the host environment, the user name and the imported aliases (mainly for testing).  If *aliases* is None and ``shell.import_aliases`` is on, they are read from the host bash.
+
+## Returns {.doc-section .doc-section-returns}
+
+<code>[]{.parameter-name} [:]{.parameter-annotation-sep} [[Launch](`walls.launch.Launch`)]{.parameter-annotation}</code>
+
+:   A :class:`Launch` describing the command and the rcfile to write.

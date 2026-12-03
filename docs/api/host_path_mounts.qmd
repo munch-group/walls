@@ -1,0 +1,31 @@
+# host_path_mounts { #walls.shellenv.host_path_mounts }
+
+```python
+walls.shellenv.host_path_mounts(path_env, exclude, cwd, never_prefix=())
+```
+
+Work out what to mount read-only so host ``PATH`` entries work in a box.
+
+## Parameters {.doc-section .doc-section-parameters}
+
+<code>[**path_env**]{.parameter-name} [:]{.parameter-annotation-sep} [[str](`str`)]{.parameter-annotation}</code>
+
+:   The host ``PATH`` value.
+
+<code>[**exclude**]{.parameter-name} [:]{.parameter-annotation-sep} [[Sequence](`typing.Sequence`)\[[str](`str`)\]]{.parameter-annotation}</code>
+
+:   Glob patterns; entries whose real path matches are skipped (system directories that the container provides itself).
+
+<code>[**cwd**]{.parameter-name} [:]{.parameter-annotation-sep} [[str](`str`)]{.parameter-annotation}</code>
+
+:   The walled folder (real path).  Entries inside it are skipped: the folder is already available read-write at ``/work``.
+
+<code>[**never_prefix**]{.parameter-name} [:]{.parameter-annotation-sep} [[Iterable](`typing.Iterable`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [()]{.parameter-default}</code>
+
+:   Directories that must never be mounted as a whole (e.g. ``/`` and the home directories).  An entry whose parent is one of these, an ancestor of one, or a top-level directory such as ``/opt``, is mounted as the directory itself.
+
+## Returns {.doc-section .doc-section-returns}
+
+<code>[]{.parameter-name} [:]{.parameter-annotation-sep} [[Tuple](`typing.Tuple`)\[[List](`typing.List`)\[[str](`str`)\], [List](`typing.List`)\[[str](`str`)\]\]]{.parameter-annotation}</code>
+
+:   ``(mounts, entries)``: the deduplicated directories to bind read-only and the host ``PATH`` entries (real paths, in order) to append to the container ``PATH``.

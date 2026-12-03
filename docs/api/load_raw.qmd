@@ -1,0 +1,7 @@
+# load_raw { #walls.config.load_raw }
+
+```python
+walls.config.load_raw(path=None)
+```
+
+Read the global config file as a plain dict (empty if it does not exist).

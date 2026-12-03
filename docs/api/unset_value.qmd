@@ -1,0 +1,7 @@
+# unset_value { #walls.config.unset_value }
+
+```python
+walls.config.unset_value(raw, key, folder=None)
+```
+
+Remove *key* (reverting to the inherited value).  Returns True if removed.
