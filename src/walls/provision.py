@@ -31,7 +31,13 @@ BASHRC_STUB = """\
 
 
 def ensure_dirs(cfg: C.Config) -> List[Path]:
-    """Create the claude home, scratch root and image dir; return those created."""
+    """Create the claude home, scratch root and image dir; return those created.
+
+    Also gives the claude home a ``.bashrc`` if it has none.  The claude home
+    is writable from inside every box, so that file is only ever created
+    anew: an existing one is left alone, and a symlink there is never
+    followed, since a program in a box could point it outside the box.
+    """
     made = []
     for key in ("claude_home", "work_root", "image_dir"):
         p = C.expand(cfg["paths"][key])
@@ -41,8 +47,13 @@ def ensure_dirs(cfg: C.Config) -> List[Path]:
     for key in ("claude_home", "work_root"):
         os.chmod(C.expand(cfg["paths"][key]), 0o700)
     bashrc = C.expand(cfg["paths"]["claude_home"]) / ".bashrc"
-    if not bashrc.exists():
-        bashrc.write_text(BASHRC_STUB)
+    try:
+        fd = os.open(bashrc, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    except FileExistsError:
+        pass  # a file, or a symlink (even a dangling one): not ours to touch
+    else:
+        with os.fdopen(fd, "w") as fh:
+            fh.write(BASHRC_STUB)
     return made
 
 

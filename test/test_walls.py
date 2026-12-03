@@ -356,6 +356,28 @@ def test_cli_help_lists_subcommands():
         assert sub in r.output
 
 
+def test_setup_never_writes_through_a_box_symlink(tmp_path):
+    """The claude home is box-writable: a link planted there must not be followed."""
+    from walls.provision import BASHRC_STUB, ensure_dirs
+
+    ch = tmp_path / "ch"
+    cfg = C.effective({"paths": {"claude_home": str(ch), "work_root": str(tmp_path / "w"),
+                                 "image_dir": str(tmp_path / "i")}})
+    ensure_dirs(cfg)
+    assert (ch / ".bashrc").read_text() == BASHRC_STUB
+
+    (ch / ".bashrc").write_text("mine\n")  # an existing file is kept
+    ensure_dirs(cfg)
+    assert (ch / ".bashrc").read_text() == "mine\n"
+
+    outside = tmp_path / "outside-the-box"
+    (ch / ".bashrc").unlink()
+    (ch / ".bashrc").symlink_to(outside)  # dangling link, as a program in a box could leave
+    ensure_dirs(cfg)
+    assert not outside.exists()
+    assert (ch / ".bashrc").is_symlink()
+
+
 def test_claude_installed_resolves_box_home_link(tmp_path):
     from walls.provision import claude_binary, claude_installed
 
