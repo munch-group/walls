@@ -119,7 +119,9 @@ To start a box on such a host anyway, switch the separation off with `walls --no
 
 **User namespace.** walls always starts Apptainer in a user namespace (`--userns`) and fails if the host does not allow that; it never uses Apptainer's setuid mode. The user namespace is what keeps a box from reading host files through `/proc/<pid>/root`.
 
-**Network.** The box shares the host's network, so a program in it can connect to services that listen on the host's `localhost`.
+**Network.** The network is not walled in. A box shares the host's network, so a program in it has the same network reach as you have on that host: the internet, other machines on the local network, every service that listens on the host's `localhost` (on a shared machine that includes other users' services), and abstract unix sockets. This breaks the wall if one of those services acts for you without asking who is calling, such as a Jupyter server without a token, a Dask or Ray scheduler, or a development server. Do not run such services on a host while a box is running there. Files that hold credentials for services, such as SSH keys and Jupyter tokens, are not visible in a box unless you mount them.
+
+walls starts a box with a clean environment, so the host's proxy variables (`HTTPS_PROXY` and the like) are not set in it. On a host that reaches the internet only through a proxy, add them to `shell.env_pass`.
 
 ## How it works
 
