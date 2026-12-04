@@ -14,7 +14,7 @@ from . import config as C
 from . import glibc as G
 from . import images as I
 from . import provision as P
-from .launch import LaunchError, build_command, execute
+from .launch import NO_PRIVATE_PID, LaunchError, build_command, execute
 
 _FOLDER_HELP = "Apply to a folder instead of globally (no value: the current folder)."
 
@@ -181,15 +181,45 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
 # setup / doctor / claude
 # --------------------------------------------------------------------------
 
+_PRIVATE_PID_OPTION = click.option(
+    "--private-pid/--no-private-pid", default=None,
+    help="Override apptainer.private_pid for the box this command runs in.")
+
+
+def _admin_cfg(private_pid: Optional[bool]) -> C.Config:
+    """The configuration for a command that runs its own box."""
+    cfg = _cfg()
+    if private_pid is not None:
+        cfg["apptainer"]["private_pid"] = private_pid
+    return cfg
+
+
+def _fail_box(exc: LaunchError, command: str) -> None:
+    """Fail with *exc*, naming *command* where the advice names plain ``walls``."""
+    msg = str(exc)
+    if msg == NO_PRIVATE_PID:
+        msg = (msg.replace("'srun --pty walls'", f"'srun --pty {command}'")
+                  .replace("'walls --no-private-pid'", f"'{command} --no-private-pid'"))
+    _fail(msg)
+
+
 def _setup_pull(cfg: C.Config, yes: bool) -> None:
-    """Offer to pull ``image.source``, for a setup where no image was pulled yet.
+    """Offer to pull ``image.source``, for a setup whose default image is missing.
 
     The pulled image becomes the global default if the configured default
-    image is a different one (which, with no images, does not exist).
+    image is a different one.  Nothing is offered if ``image.source`` was
+    pulled before and the default merely points elsewhere.
     """
     src, name = cfg["image"]["source"], cfg["image"]["source_name"]
     target = I.image_path(cfg, name)
-    if not (yes or click.confirm(f"No image has been pulled yet. Pull {src} to {target}?", default=True)):
+    if target.exists():
+        return
+    have = [n for n, _, _ in I.list_images(cfg)]
+    if have:
+        click.echo(f"The default image {I.image_path(cfg, None)} is missing (images you have: {', '.join(have)}).")
+    else:
+        click.echo("No image has been pulled yet.")
+    if not (yes or click.confirm(f"Pull {src} to {target}?", default=True)):
         return
     try:
         cmd = I.pull_command(cfg, src, name)
@@ -209,7 +239,8 @@ def _setup_pull(cfg: C.Config, yes: bool) -> None:
 @click.option("--yes", "-y", is_flag=True, help="Do not ask before moving old files, pulling the image or installing Claude Code.")
 @click.option("--no-image", is_flag=True, help="Skip pulling an image.")
 @click.option("--no-claude", is_flag=True, help="Skip installing Claude Code.")
-def setup(yes: bool, no_image: bool, no_claude: bool) -> None:
+@_PRIVATE_PID_OPTION
+def setup(yes: bool, no_image: bool, no_claude: bool, private_pid: Optional[bool]) -> None:
     """One-time setup: folders, config file, default image and Claude Code.
 
     Everything is kept in ~/.walls (or $WALLS_HOME).  If an earlier walls
@@ -224,20 +255,26 @@ def setup(yes: bool, no_image: bool, no_claude: bool) -> None:
         C.save_raw({"image": {"default": cfg["image"]["default"]}})
         click.echo(f"created {C.config_path()}")
 
+    if not no_image and not I.image_path(cfg, None).exists():
+        _setup_pull(cfg, yes)
+        cfg = C.effective(_load_raw())  # the pull may have changed the default image
     img = I.image_path(cfg, None)
-    if not no_image and not img.exists():
-        if I.list_images(cfg):
-            click.echo(f"default image {img} is missing; choose one with 'walls image use NAME' "
-                       "(see 'walls image list') or fetch one with 'walls image pull'")
-        else:
-            _setup_pull(cfg, yes)
+    if not img.exists():
+        click.echo(f"The default image {img} is missing: fetch it with 'walls image pull', or choose "
+                   "another with 'walls image use NAME' (see 'walls image list').")
 
     if not no_claude and not P.claude_installed(cfg):
+        if not img.exists():
+            click.echo("Claude Code was not installed, since that needs an image. "
+                       "Run 'walls setup' or 'walls claude install' once there is one.")
+            return
         if yes or click.confirm(f"Install Claude Code into the box home folder ({C.expand(cfg['paths']['home'])}) now?", default=True):
+            if private_pid is not None:
+                cfg["apptainer"]["private_pid"] = private_pid
             try:
                 rc = _install_claude(cfg)
             except LaunchError as exc:
-                _fail(str(exc))
+                _fail_box(exc, "walls setup")
             if rc != 0:
                 _fail("Claude Code installation failed")
     click.echo("\nDone. Check with 'walls doctor', then cd into a project and run 'walls'.")
@@ -282,21 +319,23 @@ def claude() -> None:
 
 
 @claude.command("install")
-def claude_install() -> None:
+@_PRIVATE_PID_OPTION
+def claude_install(private_pid: Optional[bool]) -> None:
     """Install Claude Code with the official installer, inside a box."""
     try:
-        sys.exit(_install_claude(_cfg()))
+        sys.exit(_install_claude(_admin_cfg(private_pid)))
     except LaunchError as exc:
-        _fail(str(exc))
+        _fail_box(exc, "walls claude install")
 
 
 @claude.command("update")
-def claude_update() -> None:
+@_PRIVATE_PID_OPTION
+def claude_update(private_pid: Optional[bool]) -> None:
     """Run `claude update` inside a box."""
     try:
-        sys.exit(P.update_claude(_cfg()))
+        sys.exit(P.update_claude(_admin_cfg(private_pid)))
     except LaunchError as exc:
-        _fail(str(exc))
+        _fail_box(exc, "walls claude update")
 
 
 # --------------------------------------------------------------------------

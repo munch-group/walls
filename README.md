@@ -36,7 +36,7 @@ walls setup                # creates ~/.walls, pulls the image, installs Claude 
 walls doctor               # checks that everything is in place
 ```
 
-If no image has been pulled yet, `walls setup` asks whether to pull `docker://mcr.microsoft.com/devcontainers/base:ubuntu` as the image `ubuntu`. If your home quota is small, point `APPTAINER_CACHEDIR` and `APPTAINER_TMPDIR` at a scratch disk first.
+If the default image is missing, `walls setup` asks whether to pull `docker://mcr.microsoft.com/devcontainers/base:ubuntu` as the image `ubuntu`. If your home quota is small, point `APPTAINER_CACHEDIR` and `APPTAINER_TMPDIR` at a scratch disk first.
 
 ### Where walls keeps its files
 
@@ -81,6 +81,12 @@ walls image rm ubuntu
 ```bash
 walls claude install     # official installer, run inside a box with HOME=~/.walls/home
 walls claude update
+```
+
+These, and `walls setup`, run in a box of their own and so follow `apptainer.private_pid`. On a host that refuses a box its own process namespace (a cluster front end), run them on a compute node or add `--no-private-pid`:
+
+```bash
+walls setup --no-private-pid
 ```
 
 ### Configuration

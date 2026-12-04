@@ -667,13 +667,31 @@ def test_setup_pull_becomes_default_when_the_configured_one_is_missing(env, fake
     assert C.load_raw()["image"]["default"] == "ubuntu"
 
 
-def test_setup_does_not_pull_when_another_image_exists(env, fake_pull):
+def test_setup_with_another_image_but_no_default(env, fake_pull):
     fake_pull.mkdir(parents=True)
     (fake_pull / "mine.sif").write_text("sif")
-    r = CliRunner().invoke(walls, ["setup", "--no-claude", "--yes"])
+    # declined: no pull, and Claude Code is not attempted without an image
+    r = CliRunner().invoke(walls, ["setup"], input="n\n")
     assert r.exit_code == 0, r.output
+    assert "images you have: mine" in r.output
     assert not (fake_pull / "ubuntu.sif").exists()
     assert "walls image use" in r.output
+    assert "Claude Code was not installed" in r.output and "Install Claude Code" not in r.output
+
+    r = CliRunner().invoke(walls, ["setup", "--no-claude"], input="y\n")
+    assert r.exit_code == 0, r.output
+    assert (fake_pull / "ubuntu.sif").exists()
+
+
+def test_setup_does_not_pull_when_the_default_points_elsewhere(env, fake_pull):
+    fake_pull.mkdir(parents=True)
+    (fake_pull / "ubuntu.sif").write_text("sif")
+    raw = C.load_raw()
+    C.set_value(raw, "image.default", "gone")
+    C.save_raw(raw)
+    r = CliRunner().invoke(walls, ["setup", "--no-claude", "--yes"])
+    assert r.exit_code == 0, r.output
+    assert "Pull" not in r.output and "walls image use" in r.output
 
 
 def test_walls_home_variable_moves_everything(env, monkeypatch):
@@ -774,3 +792,27 @@ def test_run_in_box_builds_a_plain_box(env, monkeypatch):
     assert f"{admin}:/work" in binds
     assert not any(b.startswith("/opt") for b in binds)
     assert seen["argv"][-3:] == ["bash", "-c", "true"]
+
+
+def test_setup_and_claude_commands_can_run_without_private_pid(env, fake_pull, monkeypatch):
+    """On a host that refuses a private process namespace the advice names the command."""
+    from walls import launch as L
+    from walls import provision as P
+
+    fake_pull.mkdir(parents=True)
+    (fake_pull / "ubuntu.sif").write_text("sif")
+    monkeypatch.setattr(L, "private_pid_supported", lambda: False)
+    seen = []
+    monkeypatch.setattr(P.subprocess, "call", lambda argv: seen.append(argv) or 0)
+
+    r = CliRunner().invoke(walls, ["setup", "--yes"])
+    assert r.exit_code != 0 and "'walls setup --no-private-pid'" in r.output, r.output
+    assert "'srun --pty walls setup'" in r.output
+    r = CliRunner().invoke(walls, ["claude", "install"])
+    assert r.exit_code != 0 and "'walls claude install --no-private-pid'" in r.output
+    assert not seen
+
+    for args in (["setup", "--yes", "--no-private-pid"], ["claude", "install", "--no-private-pid"],
+                 ["claude", "update", "--no-private-pid"]):
+        assert CliRunner().invoke(walls, args).exit_code == 0
+    assert len(seen) == 3 and all("--pid" not in argv for argv in seen)
