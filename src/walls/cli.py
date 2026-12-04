@@ -151,9 +151,33 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
 # setup / doctor / claude
 # --------------------------------------------------------------------------
 
+def _setup_pull(cfg: C.Config, yes: bool) -> None:
+    """Offer to pull ``image.source``, for a setup where no image was pulled yet.
+
+    The pulled image becomes the global default if the configured default
+    image is a different one (which, with no images, does not exist).
+    """
+    src, name = cfg["image"]["source"], cfg["image"]["source_name"]
+    target = I.image_path(cfg, name)
+    if not (yes or click.confirm(f"No image has been pulled yet. Pull {src} to {target}?", default=True)):
+        return
+    try:
+        cmd = I.pull_command(cfg, src, name)
+    except LaunchError as exc:
+        _fail(str(exc))
+    click.echo("$ " + " ".join(cmd))
+    if I.run(cmd) != 0:
+        _fail("image pull failed")
+    if target != I.image_path(cfg, None):
+        raw = _load_raw()
+        C.set_value(raw, "image.default", name, None)
+        C.save_raw(raw)
+        click.echo(f"default image: {name}")
+
+
 @walls.command()
 @click.option("--yes", "-y", is_flag=True, help="Do not ask before pulling the image or installing Claude Code.")
-@click.option("--no-image", is_flag=True, help="Skip pulling the default image.")
+@click.option("--no-image", is_flag=True, help="Skip pulling an image.")
 @click.option("--no-claude", is_flag=True, help="Skip installing Claude Code.")
 def setup(yes: bool, no_image: bool, no_claude: bool) -> None:
     """One-time setup: folders, config file, default image and Claude Code."""
@@ -167,15 +191,11 @@ def setup(yes: bool, no_image: bool, no_claude: bool) -> None:
 
     img = I.image_path(cfg, None)
     if not no_image and not img.exists():
-        src = cfg["image"]["source"]
-        if yes or click.confirm(f"Pull {src} to {img}? (several GB, takes a while)", default=True):
-            try:
-                cmd = I.pull_command(cfg, src, cfg["image"]["default"])
-            except LaunchError as exc:
-                _fail(str(exc))
-            click.echo("$ " + " ".join(cmd))
-            if I.run(cmd) != 0:
-                _fail("image pull failed")
+        if I.list_images(cfg):
+            click.echo(f"default image {img} is missing; choose one with 'walls image use NAME' "
+                       "(see 'walls image list') or fetch one with 'walls image pull'")
+        else:
+            _setup_pull(cfg, yes)
 
     if not no_claude and not P.claude_installed(cfg):
         if yes or click.confirm("Install Claude Code into the claude home now?", default=True):
@@ -255,16 +275,22 @@ def image() -> None:
 
 @image.command("pull")
 @click.argument("source", required=False)
-@click.option("--name", help="Image name (default: image.default).")
+@click.option("--name", help="Image name (default: image.source_name without SOURCE, "
+                             "image.default with it).")
 @click.option("--force", is_flag=True, help="Overwrite an existing image.")
 def image_pull(source: Optional[str], name: Optional[str], force: bool) -> None:
-    """Pull SOURCE (default: image.source) into the image dir.
+    """Pull SOURCE into the image dir.
 
-    Example: walls image pull docker://ubuntu:24.04 --name ubuntu
+    Without SOURCE, image.source is pulled and named image.source_name
+    ('ubuntu' unless configured otherwise).
+
+    Example: walls image pull docker://ubuntu:24.04 --name plain
     """
     cfg = _cfg()
+    if not name:
+        name = cfg["image"]["default"] if source else cfg["image"]["source_name"]
     try:
-        cmd = I.pull_command(cfg, source or cfg["image"]["source"], name or cfg["image"]["default"], force)
+        cmd = I.pull_command(cfg, source or cfg["image"]["source"], name, force)
     except LaunchError as exc:
         _fail(str(exc))
     click.echo("$ " + " ".join(cmd))
@@ -346,7 +372,7 @@ def config() -> None:
     \b
     Keys:
       paths.claude_home, paths.work_root, paths.image_dir   (global only)
-      image.default, image.source
+      image.default, image.source, image.source_name
       apptainer.binary, apptainer.private_pid, apptainer.extra_args
       mounts.ro, mounts.rw, mounts.workdir
       shell.import_aliases, shell.import_color_aliases, shell.prompt,

@@ -32,8 +32,9 @@ DEFAULTS: Config = {
         "image_dir": "~/.local/share/walls/images",
     },
     "image": {
-        "default": "universal_linux",
-        "source": "docker://mcr.microsoft.com/vscode/devcontainers/universal:linux",
+        "default": "ubuntu",
+        "source": "docker://mcr.microsoft.com/devcontainers/base:ubuntu",
+        "source_name": "ubuntu",
     },
     "apptainer": {
         "binary": "auto",

@@ -583,3 +583,65 @@ def test_image_glibc_is_cached(tmp_path, monkeypatch):
     other.write_text("y")
     assert G.image_glibc(other, str(fake)) is None
     assert str(other) in G.cache_file().read_text()
+
+
+@pytest.fixture
+def fake_pull(env):
+    """A config whose container runtime is a script that creates the pulled file."""
+    fake = env["tmp"] / "apptainer"
+    fake.write_text('#!/bin/sh\nfor a; do last2=$prev; prev=$a; done\necho "$prev" > "$last2"\n')
+    fake.chmod(0o755)
+    C.save_raw({"apptainer": {"binary": str(fake)}})
+    return env["home"] / ".local/share/walls/images"
+
+
+def test_image_pull_without_arguments_pulls_ubuntu(env, fake_pull):
+    assert C.DEFAULTS["image"]["default"] == C.DEFAULTS["image"]["source_name"] == "ubuntu"
+    r = CliRunner().invoke(walls, ["image", "pull"])
+    assert r.exit_code == 0, r.output
+    assert (fake_pull / "ubuntu.sif").read_text().strip() == C.DEFAULTS["image"]["source"]
+
+    # the name does not follow a different default image
+    raw = C.load_raw()
+    C.set_value(raw, "image.default", "other")
+    C.save_raw(raw)
+    (fake_pull / "ubuntu.sif").unlink()
+    assert CliRunner().invoke(walls, ["image", "pull"]).exit_code == 0
+    assert (fake_pull / "ubuntu.sif").exists()
+    # ...but an explicit source without --name still goes to the default image
+    assert CliRunner().invoke(walls, ["image", "pull", "docker://x"]).exit_code == 0
+    assert (fake_pull / "other.sif").read_text().strip() == "docker://x"
+
+
+def test_setup_asks_to_pull_when_there_is_no_image(env, fake_pull):
+    r = CliRunner().invoke(walls, ["setup", "--no-claude"], input="n\n")
+    assert r.exit_code == 0, r.output
+    assert "No image has been pulled yet" in r.output
+    assert not (fake_pull / "ubuntu.sif").exists()
+
+    r = CliRunner().invoke(walls, ["setup", "--no-claude"], input="y\n")
+    assert r.exit_code == 0, r.output
+    assert (fake_pull / "ubuntu.sif").exists()
+
+    r = CliRunner().invoke(walls, ["setup", "--no-claude"])  # nothing left to ask
+    assert r.exit_code == 0, r.output
+    assert "Pull" not in r.output
+
+
+def test_setup_pull_becomes_default_when_the_configured_one_is_missing(env, fake_pull):
+    raw = C.load_raw()
+    C.set_value(raw, "image.default", "gone")
+    C.save_raw(raw)
+    r = CliRunner().invoke(walls, ["setup", "--no-claude", "--yes"])
+    assert r.exit_code == 0, r.output
+    assert (fake_pull / "ubuntu.sif").exists()
+    assert C.load_raw()["image"]["default"] == "ubuntu"
+
+
+def test_setup_does_not_pull_when_another_image_exists(env, fake_pull):
+    fake_pull.mkdir(parents=True)
+    (fake_pull / "mine.sif").write_text("sif")
+    r = CliRunner().invoke(walls, ["setup", "--no-claude", "--yes"])
+    assert r.exit_code == 0, r.output
+    assert not (fake_pull / "ubuntu.sif").exists()
+    assert "walls image use" in r.output

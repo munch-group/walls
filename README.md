@@ -36,7 +36,7 @@ walls setup                # creates ~/claude-home and ~/claude-work, pulls the 
 walls doctor               # checks that everything is in place
 ```
 
-`walls setup` pulls `docker://mcr.microsoft.com/vscode/devcontainers/universal:linux` (several GB). If your home quota is small, point `APPTAINER_CACHEDIR` and `APPTAINER_TMPDIR` at a scratch disk first.
+If no image has been pulled yet, `walls setup` asks whether to pull `docker://mcr.microsoft.com/devcontainers/base:ubuntu` as the image `ubuntu`. If your home quota is small, point `APPTAINER_CACHEDIR` and `APPTAINER_TMPDIR` at a scratch disk first.
 
 ## Usage
 
@@ -52,8 +52,8 @@ walls --dry-run                    # print the apptainer command and rcfile, sta
 ### Images
 
 ```bash
-walls image pull                                   # the default image
-walls image pull docker://ubuntu:24.04 --name ubuntu
+walls image pull                                   # image.source, named 'ubuntu'
+walls image pull docker://ubuntu:24.04 --name plain
 walls image build my.def --name custom --fakeroot
 walls image list
 walls image use ubuntu [--folder]                  # default for all boxes, or for this folder
@@ -95,8 +95,9 @@ List settings (such as `mounts.ro`) from different levels are combined rather th
 | `paths.claude_home` | `~/claude-home` | `$HOME` inside every box (global only) |
 | `paths.work_root` | `~/claude-work` | per-box scratch (global only) |
 | `paths.image_dir` | `~/.local/share/walls/images` | where named `.sif` images live (global only) |
-| `image.default` | `universal_linux` | image name or `.sif` path |
-| `image.source` | `docker://mcr.microsoft.com/vscode/devcontainers/universal:linux` | what `walls image pull` fetches |
+| `image.default` | `ubuntu` | image name or `.sif` path |
+| `image.source` | `docker://mcr.microsoft.com/devcontainers/base:ubuntu` | what `walls image pull` fetches when given no source |
+| `image.source_name` | `ubuntu` | the image name that pull is stored under |
 | `apptainer.binary` | `auto` | `apptainer`, falling back to `singularity` |
 | `apptainer.private_pid` | `true` | give the box its own process and IPC namespaces (`--pid --ipc`); no box is started on hosts that refuse this |
 | `apptainer.extra_args` | `[]` | extra arguments passed to `apptainer exec` |
