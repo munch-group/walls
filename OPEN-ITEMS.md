@@ -27,6 +27,5 @@ Things that are untested or unresolved in `walls`. Remove an item once it has be
 - **Placeholder author.** `pyproject.toml` still has `Your Name <your@email.com>` as the author.
 
 - **conda dependency on `tomli`.** `conda-build/meta.yaml` drops the `python_version<'3.11'` marker from pyproject dependencies, so the conda package always requires `tomli`. That is harmless but unnecessary on Python 3.11 and later.
-- **`docs/pages/overview.ipynb`** is still the template notebook and should be rewritten for walls.
 - **Module name.** The setup and doctor logic is in `src/walls/provision.py` (the plan said `setup.py`); renamed to avoid confusion with packaging files.
 - **Not published.** `walls` is not yet released to PyPI or the munch-group conda channel, and nobody has checked that the PyPI name `walls` is free.
