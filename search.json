@@ -11,6 +11,17 @@
     ]
   },
   {
+    "objectID": "api/load_raw.html",
+    "href": "api/load_raw.html",
+    "title": "load_raw",
+    "section": "",
+    "text": "load_raw\nwalls.config.load_raw(path=None)\nRead the global config file as a plain dict (empty if it does not exist).",
+    "crumbs": [
+      "Configuration",
+      "load_raw"
+    ]
+  },
+  {
     "objectID": "api/Launch.html",
     "href": "api/Launch.html",
     "title": "Launch",
@@ -30,6 +41,174 @@
     "crumbs": [
       "Launching boxes",
       "Launch"
+    ]
+  },
+  {
+    "objectID": "api/render_rcfile.html",
+    "href": "api/render_rcfile.html",
+    "title": "render_rcfile",
+    "section": "",
+    "text": "render_rcfile\nwalls.shellenv.render_rcfile(box, prompt, path_append=(), aliases=())\nReturn the bash rcfile used inside a box.\nIt sources the box home’s own ~/.bashrc first (shared by all boxes), then sets the prompt, appends host PATH entries after the container’s own and defines imported aliases.",
+    "crumbs": [
+      "Shell environment",
+      "render_rcfile"
+    ]
+  },
+  {
+    "objectID": "api/unset_value.html",
+    "href": "api/unset_value.html",
+    "title": "unset_value",
+    "section": "",
+    "text": "unset_value\nwalls.config.unset_value(raw, key, folder=None)\nRemove key (reverting to the inherited value). Returns True if removed.",
+    "crumbs": [
+      "Configuration",
+      "unset_value"
+    ]
+  },
+  {
+    "objectID": "api/effective.html",
+    "href": "api/effective.html",
+    "title": "effective",
+    "section": "",
+    "text": "walls.config.effective(raw, folder=None)\nReturn the settings in effect: defaults, then global, then folder settings.\nEach level is merged into the one before it (see merge): a scalar replaces the earlier value and a list is added to the earlier list.\n\n\n\nraw : Config\n\nThe configuration as read from the file (see load_raw).\n\nfolder : Optional[os.PathLike | str] = None\n\nThe folder whose own settings are applied last. If None, only the defaults and the global settings are used.\n\n\n\n\n\n\n : Config\n\nThe complete configuration, with every key present.",
+    "crumbs": [
+      "Configuration",
+      "effective"
+    ]
+  },
+  {
+    "objectID": "api/effective.html#parameters",
+    "href": "api/effective.html#parameters",
+    "title": "effective",
+    "section": "",
+    "text": "raw : Config\n\nThe configuration as read from the file (see load_raw).\n\nfolder : Optional[os.PathLike | str] = None\n\nThe folder whose own settings are applied last. If None, only the defaults and the global settings are used.",
+    "crumbs": [
+      "Configuration",
+      "effective"
+    ]
+  },
+  {
+    "objectID": "api/effective.html#returns",
+    "href": "api/effective.html#returns",
+    "title": "effective",
+    "section": "",
+    "text": ": Config\n\nThe complete configuration, with every key present.",
+    "crumbs": [
+      "Configuration",
+      "effective"
+    ]
+  },
+  {
+    "objectID": "pages/overview.html",
+    "href": "pages/overview.html",
+    "title": "Overview",
+    "section": "",
+    "text": "walls is linux tool for SLURM clusters made to “wall off” the current folder from the remaining file system so Claude Code (or any other command) cannot write to files in other folders. It does this by launching an Apptainer/Singularity container where only the folder you start it in is writable. Everything else on the host is mounted read-only or not mounted at all. It is meant for large, shared file servers. There, you, and therefore any agent you launch, can usually write to many files that belong to many people. A walled box keeps a Claude Code session, or a script it writes, from touching anything outside the project folder you chose.\nwalls make an effort to make itself as transparent as possible:",
+    "crumbs": [
+      "Overview"
+    ]
+  },
+  {
+    "objectID": "pages/overview.html#requirements",
+    "href": "pages/overview.html#requirements",
+    "title": "Overview",
+    "section": "Requirements",
+    "text": "Requirements\n\nLinux with Apptainer (or Singularity) installed, and user namespaces enabled.\nA few GB of free space for the container image.",
+    "crumbs": [
+      "Overview"
+    ]
+  },
+  {
+    "objectID": "pages/overview.html#installation",
+    "href": "pages/overview.html#installation",
+    "title": "Overview",
+    "section": "Installation",
+    "text": "Installation\n\npipcondapixi\n\n\npip install git+https://github.com/munch-group/walls\n\n\nconda install -c munch-group walls   # once released\n\n\npixi workspace channel add munch-group\npixi add walls                        # once released\n\n\n\nwalls is not yet on PyPI or the munch-group conda channel, so for now install it from GitHub with pip.",
+    "crumbs": [
+      "Overview"
+    ]
+  },
+  {
+    "objectID": "pages/overview.html#quick-start",
+    "href": "pages/overview.html#quick-start",
+    "title": "Overview",
+    "section": "Quick start",
+    "text": "Quick start\nSet up the shared home for claude and pull the image once:\nwalls setup     # creates ~/claude-home and ~/claude-work, pulls the image, installs Claude Code\nwalls doctor    # check that everything is in place\nThen, in any project folder, open a container and run Claude Code inside it:\ncd /faststorage/project/my-analysis\nwalls           # opens a bash shell in a container; the folder is at /work\nclaude          # ...now run Claude Code, walled in to this folder\nOr run a single command instead of an interactive shell:\nwalls -- claude",
+    "crumbs": [
+      "Overview"
+    ]
+  },
+  {
+    "objectID": "pages/overview.html#what-the-walled-of-folder-can-touch",
+    "href": "pages/overview.html#what-the-walled-of-folder-can-touch",
+    "title": "Overview",
+    "section": "What the walled of folder can touch",
+    "text": "What the walled of folder can touch\nInside the container:\n\nthe folder you started in is read-write (at /work, or at its real path with --workdir host);\nyour home is replaced by ~/claude-home, shared by every container, holding the Claude Code install and login;\n/tmp is private to the container and thrown away when it closes;\neverything else on the host is not mounted, and host processes are neither visible nor signalable.\n\nwalls refuses to wall in / or your whole home folder, and never gives a container write access to its own supporting folders.\n\nThe wall protects what is outside the folder, not the folder from what happens in it. After a container has worked somewhere, treat the folder’s contents as untrusted code: review git status and git diff before you run anything from it on the host.",
+    "crumbs": [
+      "Overview"
+    ]
+  },
+  {
+    "objectID": "pages/overview.html#everyday-options",
+    "href": "pages/overview.html#everyday-options",
+    "title": "Overview",
+    "section": "Everyday options",
+    "text": "Everyday options\nwalls /data/ref /data/db        # add read-only access to extra folders\nwalls --rw ../shared-results    # add a read-write folder\nwalls --workdir host            # mount the folder at its real path instead of /work\nwalls --dry-run                 # print the apptainer command and rcfile; start nothing\nSettings live in ~/.config/walls/config.toml, and can be set globally or per folder:\nwalls config set mounts.workdir host                         # for walls run in all folders\nwalls config add mounts.ro /faststorage/project/ref --folder # only walls run in this folder\nwalls config show --effective",
+    "crumbs": [
+      "Overview"
+    ]
+  },
+  {
+    "objectID": "pages/overview.html#inspecting-the-configuration-from-python",
+    "href": "pages/overview.html#inspecting-the-configuration-from-python",
+    "title": "Overview",
+    "section": "Inspecting the configuration from Python",
+    "text": "Inspecting the configuration from Python\nwalls is mostly a command-line tool, but its internals are importable. The effective settings — built-in defaults, then the global file, then a folder’s own settings — are what every box is built from. With an empty override you get the plain defaults:\n\nimport walls\nfrom walls import config\n\nconfig.effective({})\n\nFrom those settings, build_command assembles the exact apptainer exec … command — the same one walls --dry-run prints — and returns a Launch; execute then runs it. See effective and the rest of the API for the full surface.",
+    "crumbs": [
+      "Overview"
+    ]
+  },
+  {
+    "objectID": "pages/overview.html#learning-more",
+    "href": "pages/overview.html#learning-more",
+    "title": "Overview",
+    "section": "Learning more",
+    "text": "Learning more\n\nAPI reference — every public function and class.",
+    "crumbs": [
+      "Overview"
+    ]
+  },
+  {
+    "objectID": "api/host_path_mounts.html",
+    "href": "api/host_path_mounts.html",
+    "title": "host_path_mounts",
+    "section": "",
+    "text": "walls.shellenv.host_path_mounts(path_env, exclude, cwd, never_prefix=())\nWork out what to mount read-only so host PATH entries work in a box.\n\n\n\npath_env : str\n\nThe host PATH value.\n\nexclude : Sequence[str]\n\nGlob patterns; entries whose real path matches are skipped (system directories that the container provides itself).\n\ncwd : str\n\nThe walled folder (real path). Entries inside it are skipped: the folder is already available read-write at /work.\n\nnever_prefix : Iterable[str] = ()\n\nDirectories that must never be mounted as a whole (e.g. / and the home directories). An entry whose parent is one of these, an ancestor of one, or a top-level directory such as /opt, is mounted as the directory itself.\n\n\n\n\n\n\n : Tuple[List[str], List[str]]\n\n(mounts, entries): the deduplicated directories to bind read-only and the host PATH entries (real paths, in order) to append to the container PATH.",
+    "crumbs": [
+      "Shell environment",
+      "host_path_mounts"
+    ]
+  },
+  {
+    "objectID": "api/host_path_mounts.html#parameters",
+    "href": "api/host_path_mounts.html#parameters",
+    "title": "host_path_mounts",
+    "section": "",
+    "text": "path_env : str\n\nThe host PATH value.\n\nexclude : Sequence[str]\n\nGlob patterns; entries whose real path matches are skipped (system directories that the container provides itself).\n\ncwd : str\n\nThe walled folder (real path). Entries inside it are skipped: the folder is already available read-write at /work.\n\nnever_prefix : Iterable[str] = ()\n\nDirectories that must never be mounted as a whole (e.g. / and the home directories). An entry whose parent is one of these, an ancestor of one, or a top-level directory such as /opt, is mounted as the directory itself.",
+    "crumbs": [
+      "Shell environment",
+      "host_path_mounts"
+    ]
+  },
+  {
+    "objectID": "api/host_path_mounts.html#returns",
+    "href": "api/host_path_mounts.html#returns",
+    "title": "host_path_mounts",
+    "section": "",
+    "text": ": Tuple[List[str], List[str]]\n\n(mounts, entries): the deduplicated directories to bind read-only and the host PATH entries (real paths, in order) to append to the container PATH.",
+    "crumbs": [
+      "Shell environment",
+      "host_path_mounts"
     ]
   },
   {
@@ -70,218 +249,6 @@
     "text": "Host aliases, host PATH mounts and the box rcfile.\n\n\n\ncapture_aliases\nReturn the alias definitions of the user’s interactive bash.\n\n\nhost_path_mounts\nWork out what to mount read-only so host PATH entries work in a box.\n\n\nrender_rcfile\nReturn the bash rcfile used inside a box.",
     "crumbs": [
       "Function reference"
-    ]
-  },
-  {
-    "objectID": "api/unset_value.html",
-    "href": "api/unset_value.html",
-    "title": "unset_value",
-    "section": "",
-    "text": "unset_value\nwalls.config.unset_value(raw, key, folder=None)\nRemove key (reverting to the inherited value). Returns True if removed.",
-    "crumbs": [
-      "Configuration",
-      "unset_value"
-    ]
-  },
-  {
-    "objectID": "api/host_path_mounts.html",
-    "href": "api/host_path_mounts.html",
-    "title": "host_path_mounts",
-    "section": "",
-    "text": "walls.shellenv.host_path_mounts(path_env, exclude, cwd, never_prefix=())\nWork out what to mount read-only so host PATH entries work in a box.\n\n\n\npath_env : str\n\nThe host PATH value.\n\nexclude : Sequence[str]\n\nGlob patterns; entries whose real path matches are skipped (system directories that the container provides itself).\n\ncwd : str\n\nThe walled folder (real path). Entries inside it are skipped: the folder is already available read-write at /work.\n\nnever_prefix : Iterable[str] = ()\n\nDirectories that must never be mounted as a whole (e.g. / and the home directories). An entry whose parent is one of these, an ancestor of one, or a top-level directory such as /opt, is mounted as the directory itself.\n\n\n\n\n\n\n : Tuple[List[str], List[str]]\n\n(mounts, entries): the deduplicated directories to bind read-only and the host PATH entries (real paths, in order) to append to the container PATH.",
-    "crumbs": [
-      "Shell environment",
-      "host_path_mounts"
-    ]
-  },
-  {
-    "objectID": "api/host_path_mounts.html#parameters",
-    "href": "api/host_path_mounts.html#parameters",
-    "title": "host_path_mounts",
-    "section": "",
-    "text": "path_env : str\n\nThe host PATH value.\n\nexclude : Sequence[str]\n\nGlob patterns; entries whose real path matches are skipped (system directories that the container provides itself).\n\ncwd : str\n\nThe walled folder (real path). Entries inside it are skipped: the folder is already available read-write at /work.\n\nnever_prefix : Iterable[str] = ()\n\nDirectories that must never be mounted as a whole (e.g. / and the home directories). An entry whose parent is one of these, an ancestor of one, or a top-level directory such as /opt, is mounted as the directory itself.",
-    "crumbs": [
-      "Shell environment",
-      "host_path_mounts"
-    ]
-  },
-  {
-    "objectID": "api/host_path_mounts.html#returns",
-    "href": "api/host_path_mounts.html#returns",
-    "title": "host_path_mounts",
-    "section": "",
-    "text": ": Tuple[List[str], List[str]]\n\n(mounts, entries): the deduplicated directories to bind read-only and the host PATH entries (real paths, in order) to append to the container PATH.",
-    "crumbs": [
-      "Shell environment",
-      "host_path_mounts"
-    ]
-  },
-  {
-    "objectID": "api/load_raw.html",
-    "href": "api/load_raw.html",
-    "title": "load_raw",
-    "section": "",
-    "text": "load_raw\nwalls.config.load_raw(path=None)\nRead the global config file as a plain dict (empty if it does not exist).",
-    "crumbs": [
-      "Configuration",
-      "load_raw"
-    ]
-  },
-  {
-    "objectID": "pages/overview.html",
-    "href": "pages/overview.html",
-    "title": "Overview",
-    "section": "",
-    "text": "walls runs Claude Code — or any other command — inside an Apptainer/Singularity container where only the folder you start it in is writable. Everything else on the host is mounted read-only or not mounted at all.\nIt is meant for large, shared file servers. There, you — and therefore any agent you launch — can usually write to many files that belong to many people. A walled box keeps a Claude Code session, or a script it writes, from touching anything outside the project folder you chose.",
-    "crumbs": [
-      "Overview"
-    ]
-  },
-  {
-    "objectID": "pages/overview.html#requirements",
-    "href": "pages/overview.html#requirements",
-    "title": "Overview",
-    "section": "Requirements",
-    "text": "Requirements\n\nLinux with Apptainer (or Singularity) installed, and user namespaces enabled.\nA few GB of free space for the container image.",
-    "crumbs": [
-      "Overview"
-    ]
-  },
-  {
-    "objectID": "pages/overview.html#installation",
-    "href": "pages/overview.html#installation",
-    "title": "Overview",
-    "section": "Installation",
-    "text": "Installation\n\npipcondapixi\n\n\npip install git+https://github.com/munch-group/walls\n\n\nconda install -c munch-group walls   # once released\n\n\npixi workspace channel add munch-group\npixi add walls                        # once released\n\n\n\nwalls is not yet on PyPI or the munch-group conda channel, so for now install it from GitHub with pip.",
-    "crumbs": [
-      "Overview"
-    ]
-  },
-  {
-    "objectID": "pages/overview.html#quick-start",
-    "href": "pages/overview.html#quick-start",
-    "title": "Overview",
-    "section": "Quick start",
-    "text": "Quick start\nSet up the shared box home and pull the image once:\nwalls setup     # creates ~/claude-home and ~/claude-work, pulls the image, installs Claude Code\nwalls doctor    # check that everything is in place\nThen, in any project folder, open a box and run Claude Code inside it:\ncd /faststorage/project/my-analysis\nwalls           # opens a bash shell in a box; the folder is at /work\nclaude          # ...now run Claude Code, walled in to this folder\nOr run a single command instead of an interactive shell:\nwalls -- claude",
-    "crumbs": [
-      "Overview"
-    ]
-  },
-  {
-    "objectID": "pages/overview.html#what-the-box-can-touch",
-    "href": "pages/overview.html#what-the-box-can-touch",
-    "title": "Overview",
-    "section": "What the box can touch",
-    "text": "What the box can touch\nInside the box:\n\nthe folder you started in is read-write (at /work, or at its real path with --workdir host);\nyour home is replaced by ~/claude-home, shared by every box, holding the Claude Code install and login;\n/tmp is private to the box and thrown away when it closes;\neverything else on the host is not mounted, and host processes are neither visible nor signalable.\n\nwalls refuses to wall in / or your whole home folder, and never gives a box write access to its own supporting folders.\n\nThe wall protects what is outside the folder, not the folder from what happens in it. After a box has worked somewhere, treat the folder’s contents as untrusted code: review git status and git diff before you run anything from it on the host.",
-    "crumbs": [
-      "Overview"
-    ]
-  },
-  {
-    "objectID": "pages/overview.html#everyday-options",
-    "href": "pages/overview.html#everyday-options",
-    "title": "Overview",
-    "section": "Everyday options",
-    "text": "Everyday options\nwalls /data/ref /data/db        # add read-only access to extra folders\nwalls --rw ../shared-results    # add a read-write folder\nwalls --workdir host            # mount the folder at its real path instead of /work\nwalls --dry-run                 # print the apptainer command and rcfile; start nothing\nSettings live in ~/.config/walls/config.toml, and can be set globally or per folder:\nwalls config set mounts.workdir host                         # for all boxes\nwalls config add mounts.ro /faststorage/project/ref --folder # only for this folder\nwalls config show --effective",
-    "crumbs": [
-      "Overview"
-    ]
-  },
-  {
-    "objectID": "pages/overview.html#inspecting-the-configuration-from-python",
-    "href": "pages/overview.html#inspecting-the-configuration-from-python",
-    "title": "Overview",
-    "section": "Inspecting the configuration from Python",
-    "text": "Inspecting the configuration from Python\nwalls is mostly a command-line tool, but its internals are importable. The effective settings — built-in defaults, then the global file, then a folder’s own settings — are what every box is built from. With an empty override you get the plain defaults:\n\nimport walls\nfrom walls import config\n\nconfig.effective({})\n\nFrom those settings, build_command assembles the exact apptainer exec … command — the same one walls --dry-run prints — and returns a Launch; execute then runs it. See effective and the rest of the API for the full surface.",
-    "crumbs": [
-      "Overview"
-    ]
-  },
-  {
-    "objectID": "pages/overview.html#learning-more",
-    "href": "pages/overview.html#learning-more",
-    "title": "Overview",
-    "section": "Learning more",
-    "text": "Learning more\n\nAPI reference — every public function and class.\nExamples — walls in practice.",
-    "crumbs": [
-      "Overview"
-    ]
-  },
-  {
-    "objectID": "pages/example.html",
-    "href": "pages/example.html",
-    "title": "Workplace interaction",
-    "section": "",
-    "text": "%load_ext autoreload\n%autoreload 2\nImport some plotting libraries and set some defaults:\nimport sys\nimport numpy as np\nimport pandas as pd\nfrom IPython.display import display, Markdown\nimport matplotlib.pyplot as plt\nimport seaborn as sns\nsns.set()\nsns.set_style(\"whitegrid\")\nnp.random.seed(42)\n%config InlineBackend.figure_formats = ['svg']",
-    "crumbs": [
-      "Examples",
-      "Workplace interaction"
-    ]
-  },
-  {
-    "objectID": "pages/example.html#sampling",
-    "href": "pages/example.html#sampling",
-    "title": "Workplace interaction",
-    "section": "Sampling",
-    "text": "Sampling\n\nsubjects = pd.read_csv('../../data/data_table.csv')\nsample_size = subjects.shape[0]\n\n\nTip:\nBy adding a label and caption to a cell displaying a table, you can refer to that table elsewhere and insert it in a manuscript.\n\n\nsubjects\n\n\n\nTable 1: People included in the analysis.\n\n\n\n\n\n\n\n\n\n\nname\nage\nsex\nposition\nnationality\n\n\n\n\n0\nJulie\n27\nF\nPhDstudent\nDK\n\n\n1\nThomas\n33\nM\nPostdoc\nGB\n\n\n2\nEmilie\n23\nF\nPhDstudent\nCH\n\n\n3\nSofie\n31\nF\nPostdoc\nDK\n\n\n4\nSara\n29\nF\nPostdoc\nUS\n\n\n5\nCecilie\n34\nF\nPostdoc\nDK\n\n\n6\nAnders\n32\nM\nPhDstudent\nUK\n\n\n7\nEmma\n42\nF\nProfessor\nDK\n\n\n8\nCaroline\n31\nF\nPhDstudent\nDK\n\n\n9\nLaura\n30\nF\nPostdoc\nDK\n\n\n10\nMikkel\n33\nM\nPostdoc\nNL\n\n\n11\nJens\n27\nM\nPhDstudent\nDK\n\n\n12\nAndreas\n29\nM\nPhDstudent\nDK\n\n\n13\nJakob\n28\nM\nPhDstudent\nDK\n\n\n14\nMathilde\n61\nF\nProfessor\nDK\n\n\n15\nKatrine\n35\nF\nPostdoc\nDK\n\n\n16\nPoul\n30\nM\nPostdoc\nDK\n\n\n17\nAnna\n26\nF\nPhDstudent\nDK\n\n\n18\nPeter\n42\nM\nProfessor\nGB\n\n\n19\nIda\n53\nF\nPostdoc\nDK\n\n\n20\nFreja\n30\nF\nPostdoc\nDK\n\n\n21\nMaria\n39\nF\nProfessor\nUK\n\n\n22\nAmalie\n29\nF\nPhDstudent\nDK\n\n\n23\nCamilla\n35\nF\nPostdoc\nDK\n\n\n\n\n\n\n\n\n\n\n\nTip:\nBy generaing markdown for descriptions that will eventually end up in the manuscript, you can imbed python values. It also ensures that the manuscript exactly reflects the notebook.\n\n\n\nThe 24 subjects from workplaces in Denmark were interviewed …. blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah",
-    "crumbs": [
-      "Examples",
-      "Workplace interaction"
-    ]
-  },
-  {
-    "objectID": "pages/example.html#interviews",
-    "href": "pages/example.html#interviews",
-    "title": "Workplace interaction",
-    "section": "Interviews",
-    "text": "Interviews\nIn interviewed {python} sample_size workplace individuals were interviewed by …. blah, blah, blah, blah, blah, blah, blah, blah, blah, blah, blah, blah, blah, blah, blah, blah, blah, blah, blah, blah, blah, blah, blah, blah, blah, blah, blah, blah,\n\n\n#| label: tbl-measured-informality\n#| tbl-cap: \"Informality quantified for subjects in the study.\"\n\ndf = pd.DataFrame({'name': subjects.name, \n                   'seniority': np.random.randint(0, 5, sample_size), \n                   'age': subjects.age})\ndf['informality'] = np.random.normal(loc=10, scale=1, size=sample_size)\ndf\n\n\n\n\n\n\n\n\nname\nseniority\nage\ninformality\n\n\n\n\n0\nJulie\n3\n27\n10.816445\n\n\n1\nThomas\n4\n33\n8.476124\n\n\n2\nEmilie\n2\n23\n9.571954\n\n\n3\nSofie\n4\n31\n9.257593\n\n\n4\nSara\n4\n29\n9.296656\n\n\n5\nCecilie\n1\n34\n7.860379\n\n\n6\nAnders\n2\n32\n9.370525\n\n\n7\nEmma\n2\n42\n10.597720\n\n\n8\nCaroline\n2\n31\n12.559488\n\n\n9\nLaura\n4\n30\n10.394233\n\n\n10\nMikkel\n3\n33\n10.122219\n\n\n11\nJens\n2\n27\n9.484564\n\n\n12\nAndreas\n4\n29\n9.399746\n\n\n13\nJakob\n1\n28\n10.947440\n\n\n14\nMathilde\n3\n61\n10.291034\n\n\n15\nKatrine\n1\n35\n9.364440\n\n\n16\nPoul\n3\n30\n8.978448\n\n\n17\nAnna\n4\n26\n9.838245\n\n\n18\nPeter\n0\n42\n9.466351\n\n\n19\nIda\n3\n53\n9.994472\n\n\n20\nFreja\n1\n30\n9.770550\n\n\n21\nMaria\n4\n39\n10.389349\n\n\n22\nAmalie\n3\n29\n8.734881\n\n\n23\nCamilla\n0\n35\n11.091992\n\n\n\n\n\n\n\n\ndf.groupby(['seniority']).mean(numeric_only=True).reset_index()\n\n\n\nTable 2: Mean interaction scores by seniority and age\n\n\n\n\n\n\n\n\n\n\nseniority\nage\ninformality\n\n\n\n\n0\n0\n38.500000\n10.279172\n\n\n1\n1\n31.750000\n9.485702\n\n\n2\n2\n31.000000\n10.316850\n\n\n3\n3\n38.833333\n9.822917\n\n\n4\n4\n31.000000\n9.578849\n\n\n\n\n\n\n\n\n\n\n\nsns.scatterplot(x='age', y='informality', data=df, hue='seniority', palette='viridis')\nplt.ylabel('How informal you can be')\nplt.xlabel('Age')\nplt.legend(title='Seniority', loc='lower right', labels=['Undergrad', 'Postgrad', 'PhD', 'Postdoc', 'Professor'])\nplt.ylim(bottom=0) ;\n\n\n\n\n\n\n\nFigure 1: Interaction among Danes: How Danes interact is has very little to do with age and seniority, compared to most other contries.\n\n\n\n\n\nSeems Danish people act very informally unaffected by age and seniority.\n\ninformality_age_cor = df.informality.corr(df.age)\ninformality_age_cor\n\nnp.float64(0.10942859782514087)\n\n\n\ninformality_seniority_cor = df.informality.corr(df.seniority)\ninformality_seniority_cor\n\nnp.float64(-0.13673439318448927)\n\n\n\n\nThe correlation between informality and age was 0.109 and the correlation between informality and seniority was -0.137.\n\n\n\nsns.lmplot(x='age', y='informality', data=df, hue='seniority', palette='viridis')\nplt.ylabel('How informal you can be')\nplt.xlabel('Age') ;\n\n\n\n\n\n\n\nFigure 2: Interaction among Danes: Regressions of informality against age for five levels of seniority.",
-    "crumbs": [
-      "Examples",
-      "Workplace interaction"
-    ]
-  },
-  {
-    "objectID": "api/save_raw.html",
-    "href": "api/save_raw.html",
-    "title": "save_raw",
-    "section": "",
-    "text": "save_raw\nwalls.config.save_raw(data, path=None)\nValidate and atomically write data to the global config file.",
-    "crumbs": [
-      "Configuration",
-      "save_raw"
-    ]
-  },
-  {
-    "objectID": "api/effective.html",
-    "href": "api/effective.html",
-    "title": "effective",
-    "section": "",
-    "text": "walls.config.effective(raw, folder=None)\nReturn the settings in effect: defaults, then global, then folder settings.\nEach level is merged into the one before it (see merge): a scalar replaces the earlier value and a list is added to the earlier list.\n\n\n\nraw : Config\n\nThe configuration as read from the file (see load_raw).\n\nfolder : Optional[os.PathLike | str] = None\n\nThe folder whose own settings are applied last. If None, only the defaults and the global settings are used.\n\n\n\n\n\n\n : Config\n\nThe complete configuration, with every key present.",
-    "crumbs": [
-      "Configuration",
-      "effective"
-    ]
-  },
-  {
-    "objectID": "api/effective.html#parameters",
-    "href": "api/effective.html#parameters",
-    "title": "effective",
-    "section": "",
-    "text": "raw : Config\n\nThe configuration as read from the file (see load_raw).\n\nfolder : Optional[os.PathLike | str] = None\n\nThe folder whose own settings are applied last. If None, only the defaults and the global settings are used.",
-    "crumbs": [
-      "Configuration",
-      "effective"
-    ]
-  },
-  {
-    "objectID": "api/effective.html#returns",
-    "href": "api/effective.html#returns",
-    "title": "effective",
-    "section": "",
-    "text": ": Config\n\nThe complete configuration, with every key present.",
-    "crumbs": [
-      "Configuration",
-      "effective"
     ]
   },
   {
@@ -329,6 +296,17 @@
     ]
   },
   {
+    "objectID": "api/save_raw.html",
+    "href": "api/save_raw.html",
+    "title": "save_raw",
+    "section": "",
+    "text": "save_raw\nwalls.config.save_raw(data, path=None)\nValidate and atomically write data to the global config file.",
+    "crumbs": [
+      "Configuration",
+      "save_raw"
+    ]
+  },
+  {
     "objectID": "api/set_value.html",
     "href": "api/set_value.html",
     "title": "set_value",
@@ -337,17 +315,6 @@
     "crumbs": [
       "Configuration",
       "set_value"
-    ]
-  },
-  {
-    "objectID": "api/render_rcfile.html",
-    "href": "api/render_rcfile.html",
-    "title": "render_rcfile",
-    "section": "",
-    "text": "render_rcfile\nwalls.shellenv.render_rcfile(box, prompt, path_append=(), aliases=())\nReturn the bash rcfile used inside a box.\nIt sources the box home’s own ~/.bashrc first (shared by all boxes), then sets the prompt, appends host PATH entries after the container’s own and defines imported aliases.",
-    "crumbs": [
-      "Shell environment",
-      "render_rcfile"
     ]
   }
 ]
