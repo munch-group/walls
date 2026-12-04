@@ -4,18 +4,18 @@
 
 ```bash
 cd /faststorage/project/my-analysis
-walls            # bash in a box; the folder is at /work. Now run: claude
+walls            # bash in a box; the folder is at the same path. Now run: claude
 ```
 
 ## What the box can and cannot touch
 
 | Host | Inside the box |
 | --- | --- |
-| Current folder | read-write at `/work` |
+| Current folder | read-write at its own path (or at `/work`, see `mounts.workdir`) |
 | `$HOME` | `~/.walls/home` (shared by all boxes; holds the Claude Code install and login) |
 | `/tmp`, `/var/tmp` | private per folder, kept in `~/.walls/work/<folder>-<hash>` |
 | Extra folders (`--ro`, `--rw`, `mounts.*`) | at their real paths, read-only unless asked otherwise |
-| Host `PATH` (optional) | read-only, at the real paths |
+| Host `PATH` (unless turned off) | read-only, at the real paths; for an entry ending in `/bin`, the whole folder above it |
 | Everything else on the host | not mounted (`--contain --no-mount hostfs,bind-paths`) |
 | Host processes | not visible and not signalable from inside the box (see below) |
 
@@ -61,7 +61,7 @@ walls                              # interactive bash in a box
 walls /data/ref /data/db           # ...plus read-only access to these folders
 walls --rw ../shared-results       # ...plus read-write access to this one
 walls -- claude                    # run a command instead of a shell
-walls --host-path --aliases        # one-off: mount host PATH, import bash aliases
+walls --no-host-path --aliases     # one-off: no host PATH, import bash aliases
 walls --dry-run                    # print the apptainer command and rcfile, start nothing
 ```
 
@@ -95,7 +95,7 @@ walls setup --no-private-pid
 walls config show [--effective] [--folder [DIR]]
 walls config get  shell.import_aliases
 walls config set  shell.import_aliases true             # globally
-walls config set  path.mount_host_path true --folder    # only for the current folder
+walls config set  path.mount_host_path false --folder   # only for the current folder
 walls config add  mounts.ro /faststorage/project/ref --folder
 walls config remove mounts.ro /faststorage/project/ref --folder
 walls config unset path.mount_host_path --folder
@@ -124,13 +124,13 @@ List settings (such as `mounts.ro`) from different levels are combined rather th
 | `apptainer.private_pid` | `true` | give the box its own process and IPC namespaces (`--pid --ipc`); no box is started on hosts that refuse this |
 | `apptainer.extra_args` | `[]` | extra arguments passed to `apptainer exec` |
 | `mounts.ro` / `mounts.rw` | `[]` | extra folders, mounted at their real paths |
-| `mounts.workdir` | `/work` | where the walled folder is mounted; `host` mirrors its real host path |
+| `mounts.workdir` | `host` | where the walled folder is mounted: `host` for its real host path, or an absolute path such as `/work` |
 | `shell.import_aliases` | `false` | copy the aliases from your host `bash` into the box |
 | `shell.import_color_aliases` | `true` | copy only the host aliases that add a colour option, such as `ls='ls --color=auto'` |
 | `shell.prompt` | `host` | `host` gives the box the prompt (`PS1`) of your host `bash`; anything else is used as the `PS1` itself |
 | `shell.prompt_prefix` | magenta `[walls]` | put in front of the prompt; `$BOX` in it is the name of the walled folder |
 | `shell.env_pass` | `TERM`, `COLORTERM`, `LS_COLORS`, `GREP_COLORS`, `GCC_COLORS`, `CLICOLOR`, `CLICOLOR_FORCE`, `NO_COLOR`, `FORCE_COLOR` | host environment variables passed into the box |
-| `path.mount_host_path` | `false` | mount the host `PATH` read-only and append it to the box `PATH` |
+| `path.mount_host_path` | `true` | mount the host `PATH` read-only and append it to the box `PATH` |
 | `path.exclude` | `/bin`, `/sbin`, `/usr/*`, ... | `PATH` entries never mounted (the image provides these) |
 
 **Prompt.** A box shows the prompt of your host shell with a magenta `[walls]` in front. walls reads `PS1` from `bash -ic` on the host at every start. A prompt that runs commands (`$(...)` or backticks, as git status prompts do) is replaced by `\w\$ `, because what it calls is usually missing in the box. A prompt that the host builds in `PROMPT_COMMAND` (starship and similar) is not mirrored either: the box gets whatever `PS1` is before that runs.
@@ -139,9 +139,9 @@ List settings (such as `mounts.ro`) from different levels are combined rather th
 
 **Colours.** A box colours command output the way your host terminal does. The colour variables in `shell.env_pass` are passed in, and with `shell.import_color_aliases` (on by default) walls copies the host aliases that only run a command with a `--color` option, such as `ls='ls --color=auto'` or `ll='ls -l --color=auto'`. Other aliases are left out unless `shell.import_aliases` is on. `walls --no-aliases` starts a box without any host aliases. Colour settings kept in files in your host home, such as `~/.gitconfig` or `~/.dircolors`, are not copied.
 
-**Working directory.** By default the walled folder is mounted at `/work` and that is the box's working directory. With `mounts.workdir host` (or `walls --workdir host` for one run) it is mounted at its own host path instead, so an absolute path is the same inside and outside the box and tools that print or store paths behave the same way. Any parent folders the box does not already have are created as empty **read-only** mounts, so a stray write to a parent fails with "Read-only file system" rather than silently going to the box's throwaway overlay and vanishing when the box closes. walls refuses this mode when the real path sits under a system directory the box provides itself (such as `/usr` or `/opt`), or where it would hide the box home or Claude Code's install; use `/work` in those cases, or move the project.
+**Working directory.** By default (`mounts.workdir host`) the walled folder is mounted at its own host path and that is the box's working directory, so an absolute path is the same inside and outside the box and tools that print or store paths behave the same way. Any parent folders the box does not already have are created as empty **read-only** mounts, so a stray write to a parent fails with "Read-only file system" rather than silently going to the box's throwaway overlay and vanishing when the box closes. walls cannot do this when the real path sits under a system directory the box provides itself (such as `/tmp`, `/usr` or `/opt`), or where it would hide the box home or Claude Code's install. It then starts no box and says why; it does not fall back to another mount point. To mount the folder at a fixed path instead, run `walls --workdir /work` for one run or `walls config set mounts.workdir /work --folder` to keep it for that folder. With a fixed path, every such folder has the same path in the box, and tools that store settings per path (Claude Code keeps its sessions that way, in the shared box home) cannot tell the folders apart.
 
-**Host PATH.** For a `PATH` entry ending in `/bin`, walls mounts the parent prefix so that the rest of the installation is available too: a conda env's `bin/python` needs the env's `lib/`. The parent is not used if it is `/`, a top-level folder, or your home folder. Host entries are appended after the box's own `PATH`, so the image's tools win. An entry is skipped with a warning if mounting it would hide something in the box home, e.g. `~/.local`, where Claude Code is installed. An empty folder in the box home does not count: the container runtime leaves one behind as the mount point.
+**Host PATH.** By default the folders on your host `PATH` are mounted read-only in the box and appended to its `PATH`, so the programs you have on the host are there in the box too. `walls --no-host-path` starts a box without them, and `path.mount_host_path false` turns this off for good. The `PATH` is the one of the shell that starts `walls`, so an environment activated there is part of it. This widens what a box can **read**: everything in the mounted folders, not only the programs. For a `PATH` entry ending in `/bin`, walls mounts the parent prefix so that the rest of the installation is available too: a conda env's `bin/python` needs the env's `lib/`. So an entry such as `/faststorage/project/x/bin` makes all of `/faststorage/project/x` readable in the box; run `walls --dry-run` to see what is mounted. The parent is not used if it is `/`, a top-level folder, or your home folder. The mounts are read-only, so installing into them from a box fails (for example `pixi global install` when `~/.pixi` is mounted). Host entries are appended after the box's own `PATH`, so the image's tools win. A `PATH` entry inside the walled folder, such as the `bin` of a pixi or conda environment kept in the project, needs no mount of its own: it is added to the box `PATH` at the path the folder has in the box (under `/work` with `mounts.workdir /work`, where an environment that stores its own path may still not run). Every skipped entry is reported at each start: an entry is skipped with a warning if mounting it would hide something in the box home, e.g. `~/.local`, where Claude Code is installed. An empty folder in the box home does not count: the container runtime leaves one behind as the mount point.
 
 **glibc.** A host program runs in the box only if the image's glibc is at least as new as the one the program was built for. When a box starts with host `PATH` mounts, walls warns if this machine's glibc is newer than the image's. `walls doctor` goes further and lists each mounted host program that needs a newer glibc than the image has. The image's glibc version is read once per image file and remembered in `~/.walls/cache/image-glibc.json`. Only glibc is checked: a host program can still fail in the box because a shared library it needs is not mounted.
 
@@ -164,7 +164,7 @@ walls starts a box with a clean environment, so the host's proxy variables (`HTT
 ```bash
 apptainer exec --userns --contain --cleanenv --pid --ipc --no-mount bind-paths,hostfs \
   --home ~/.walls/home:/home/$USER --workdir ~/.walls/work/<box> --writable-tmpfs \
-  --bind $PWD:/work --pwd /work --bind <extra mounts> <image>.sif bash --rcfile /walls/bashrc -i
+  --bind $PWD:$PWD:rw --pwd $PWD --bind <extra mounts> <image>.sif bash --rcfile /walls/bashrc -i
 ```
 
 Run `walls --dry-run` to see the exact command for the current folder.

@@ -46,7 +46,7 @@ DEFAULTS: Config = {
     "mounts": {
         "ro": [],
         "rw": [],
-        "workdir": "/work",
+        "workdir": "host",
     },
     "shell": {
         "import_aliases": False,
@@ -59,7 +59,7 @@ DEFAULTS: Config = {
         ],
     },
     "path": {
-        "mount_host_path": False,
+        "mount_host_path": True,
         "exclude": ["/bin", "/sbin", "/usr/*", "/opt/apptainer*", "/opt/singularity*"],
     },
 }

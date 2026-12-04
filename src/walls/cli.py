@@ -97,7 +97,7 @@ def walls() -> None:
     """Wall in Claude Code (or anything else) to the current folder.
 
     Run `walls` in a project folder to start a bash shell in an Apptainer box
-    where only that folder is writable (at /work). Start `claude` there.
+    where only that folder is writable (at its own path). Start `claude` there.
 
     \b
     First time:   walls setup
@@ -119,11 +119,11 @@ def walls() -> None:
               help="Extra folder to mount read-write (repeatable).")
 @click.option("--image", help="Image name or .sif path (default: image.default).")
 @click.option("--aliases/--no-aliases", default=None, help="Import all host aliases, or none (not even the colour aliases).")
-@click.option("--host-path/--no-host-path", default=None, help="Override path.mount_host_path.")
+@click.option("--host-path/--no-host-path", default=None, help="Mount the folders on the host PATH read-only and add them to the box PATH (default: on, see path.mount_host_path).")
 @click.option("--private-pid/--no-private-pid", default=None, help="Override apptainer.private_pid.")
 @click.option("--workdir", "workdir", default=None, metavar="host|PATH",
-              help="Where the folder is mounted in the box: 'host' to mirror its real "
-                   "path, or an absolute path (default /work).")
+              help="Where the folder is mounted in the box: 'host' for its real "
+                   "path (the default), or an absolute path such as /work.")
 @click.option("--dry-run", is_flag=True, help="Print the apptainer command and rcfile; start nothing.")
 @click.pass_context
 def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Sequence[str],
@@ -157,7 +157,7 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
     except LaunchError as exc:
         _fail(str(exc))
     warnings = list(launch.warnings)
-    if launch.path_mounts:
+    if launch.path_entries:
         # a dry run starts nothing, so it only uses a remembered image version
         have = G.image_glibc(launch.image, None if dry_run else launch.argv[0])
         glibc_warning = G.launch_warning(G.host_glibc(), have)
@@ -517,7 +517,7 @@ def config_set(key: str, values: Sequence[str], folder: Optional[str]) -> None:
     \b
     Examples:
       walls config set shell.import_aliases true
-      walls config set path.mount_host_path true --folder
+      walls config set path.mount_host_path false --folder
       walls config set mounts.ro /data/ref /data/db --folder ~/proj
     """
     try:

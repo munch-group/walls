@@ -151,8 +151,8 @@ def host_path_mounts(
         Glob patterns; entries whose real path matches are skipped (system
         directories that the container provides itself).
     cwd
-        The walled folder (real path).  Entries inside it are skipped: the
-        folder is already available read-write at ``/work``.
+        The walled folder (real path).  Entries inside it are kept but need
+        no mount: the folder is already mounted read-write itself.
     never_prefix
         Directories that must never be mounted as a whole (e.g. ``/`` and the
         home directories).  An entry whose parent is one of these, an
@@ -164,7 +164,8 @@ def host_path_mounts(
     :
         ``(mounts, entries)``: the deduplicated directories to bind read-only
         and the host ``PATH`` entries (real paths, in order) to append to the
-        container ``PATH``.
+        container ``PATH``.  The entries include those inside *cwd*; the
+        caller maps them to where the walled folder is mounted in the box.
     """
     guard = [os.path.realpath(p) for p in never_prefix] + ["/"]
     entries: List[str] = []
@@ -175,9 +176,11 @@ def host_path_mounts(
         real = os.path.realpath(raw)
         if not os.path.isdir(real) or real in entries:
             continue
-        if _excluded(real, exclude) or _is_within(real, cwd):
+        if _excluded(real, exclude):
             continue
         entries.append(real)
+        if _is_within(real, cwd):
+            continue
         mount = real
         if os.path.basename(real) == "bin":
             parent = os.path.dirname(real)

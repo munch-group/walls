@@ -33,6 +33,13 @@ _RESERVED_TOP = frozenset({
 })
 
 
+#: Appended to every refusal to mirror the walled folder at its host path.
+_WORKDIR_HINT = (
+    "To mount the folder at /work instead, run 'walls --workdir /work', or "
+    "'walls config set mounts.workdir /work --folder' to keep that for this folder."
+)
+
+
 class LaunchError(Exception):
     """Raised when a box cannot or must not be started."""
 
@@ -51,7 +58,9 @@ class Launch:
     #: Whether the box gets its own process and IPC namespaces.
     private_pid: bool = False
     path_mounts: List[str] = field(default_factory=list)
-    #: Host ``PATH`` entries (real paths) appended to the box ``PATH``.
+    #: Host ``PATH`` entries (real host paths) appended to the box ``PATH``.
+    #: An entry inside the walled folder is in the box ``PATH`` at the path
+    #: the folder is mounted at.
     path_entries: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
     #: Empty scaffold directory tree to create before launch (host mode).
@@ -197,9 +206,11 @@ def build_command(
     cfg
         The effective configuration (see :func:`walls.config.effective`).
     cwd
-        The folder to wall in.  It is mounted read-write at ``/work`` by
-        default, or at its own host path when ``mounts.workdir`` is
-        ``host`` (so absolute paths match inside and outside the box).
+        The folder to wall in.  It is mounted read-write at its own host
+        path by default (``mounts.workdir = host``, so absolute paths match
+        inside and outside the box), or at the absolute path given by
+        ``mounts.workdir``.  A folder that cannot be mounted at its own
+        path is refused with a `LaunchError`; there is no fallback.
     extra_ro, extra_rw
         Extra folders to mount read-only / read-write at their real paths,
         on top of ``mounts.ro`` / ``mounts.rw`` in the configuration.
@@ -264,8 +275,18 @@ def build_command(
                 warnings.append(f"host PATH: skipped {m}: {why}")
                 continue
             path_mounts.append(m)
-        covered = [str(p) for p in rw + ro] + path_mounts
+        covered = [str(cwd)] + [str(p) for p in rw + ro] + path_mounts
         path_append = [e for e in entries if any(_is_within(e, m) for m in covered)]
+    # An entry inside the walled folder is at another path in the box when the
+    # folder is not mounted at its own path.
+    work_mount = cfg["mounts"]["workdir"]
+    path_in_box = path_append
+    if work_mount != "host":
+        path_in_box = [
+            os.path.normpath(os.path.join(work_mount, os.path.relpath(e, cwd)))
+            if _is_within(e, str(cwd)) else e
+            for e in path_append
+        ]
 
     # --- aliases and prompt -----------------------------------------------
     import_all = cfg["shell"]["import_aliases"]
@@ -281,7 +302,7 @@ def build_command(
         aliases = color_aliases(aliases)
 
     prompt = box_prompt(cfg["shell"]["prompt"], cfg["shell"]["prompt_prefix"], host_prompt)
-    rc_text = render_rcfile(display, prompt, path_append, aliases)
+    rc_text = render_rcfile(display, prompt, path_in_box, aliases)
 
     # --- argv -------------------------------------------------------------
     argv = [
@@ -302,20 +323,33 @@ def build_command(
     for var in cfg["shell"]["env_pass"]:
         if var in environ:
             argv += ["--env", f"{var}={environ[var]}"]
-    # The walled folder is mounted read-write at /work by default.  With
-    # mounts.workdir = "host" it is mounted at its own host path, so absolute
-    # paths match inside and outside the box.  Any ancestor the box does not
+    # With mounts.workdir = "host" (the default) the walled folder is mounted
+    # read-write at its own host path, so absolute paths match inside and
+    # outside the box.  A folder that cannot be mounted there is refused:
+    # there is no fallback to another mount point.  Any ancestor the box does not
     # already provide is scaffolded as an empty, read-only mount, so a stray
     # write to a parent fails loudly instead of landing in the throwaway
     # overlay and vanishing on exit.  The walled folder itself joins the bind
     # set below (read-write), after its scaffold.
-    work_mount = cfg["mounts"]["workdir"]
     scaffold_leaf: Optional[str] = None
     if work_mount == "host":
         work_at = str(cwd)
         why = _shadows_home(cwd, box_home, claude_home)
         if why:
-            raise LaunchError(f"cannot mirror the walled folder at its own path: {why}")
+            raise LaunchError(
+                f"cannot mount the walled folder at its own path: {why}. {_WORKDIR_HINT}"
+            )
+        # A folder that is, or lies under, a top-level directory the image
+        # provides itself cannot be mounted at its own path: the mount (or
+        # its scaffold) would hide what the box needs there.  The box home is
+        # under /home but is the box's own, so folders in it are fine.
+        top = Path(*cwd.parts[:2])
+        if top.name in _RESERVED_TOP and not _is_within(str(cwd), box_home):
+            where = "is" if cwd == top else "lives under"
+            raise LaunchError(
+                f"cannot mount {cwd} at its own path: it {where} the system "
+                f"directory {top}, which the box provides itself. {_WORKDIR_HINT}"
+            )
         # "/" and the box home already exist in the box, so a project directly
         # under either needs no scaffold.  Otherwise scaffold the ancestor
         # whose own parent already exists (found by walking up to it).
@@ -324,15 +358,11 @@ def build_command(
             anc = cwd
             while str(anc.parent) not in known:
                 anc = anc.parent
-            if str(anc.parent) == "/" and anc.name in _RESERVED_TOP:
-                raise LaunchError(
-                    f"cannot mirror {cwd} at its own path: it lives under the system "
-                    f"directory {anc}, which the box provides itself. Use "
-                    f"'mounts.workdir /work' or move the project outside {anc}."
-                )
             why = _shadows_home(anc, box_home, claude_home)
             if why:
-                raise LaunchError(f"cannot mirror the walled folder at its own path: {why}")
+                raise LaunchError(
+                    f"cannot mount the walled folder at its own path: {why}. {_WORKDIR_HINT}"
+                )
             rel = cwd.relative_to(anc.parent)
             scaffold_leaf = str(workdir / "scaffold" / rel)
             argv += ["--bind", f"{workdir / 'scaffold' / rel.parts[0]}:{anc}:ro"]

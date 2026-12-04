@@ -38,6 +38,18 @@ def _build(cfg, cwd, home, **kw):
     return build_command(cfg, cwd, environ=environ, **kw)
 
 
+def _at_work(raw=None):
+    """Effective settings with the walled folder mounted at ``/work``.
+
+    The project folder of the `env` fixture is under pytest's temporary
+    folder, usually in ``/tmp``.  The default (``mounts.workdir = host``)
+    refuses a folder there, so tests of other things mount it at ``/work``.
+    """
+    raw = dict(raw or {})
+    raw["mounts"] = {**raw.get("mounts", {}), "workdir": "/work"}
+    return C.effective(raw)
+
+
 def _binds(argv):
     return [argv[i + 1] for i, a in enumerate(argv) if a == "--bind"]
 
@@ -143,7 +155,8 @@ def test_host_path_mounts(tmp_path):
     r = os.path.realpath
     # env prefix is nested in the conda prefix and is dropped
     assert mounts == [r(conda), r(homebin), r(other)]
-    assert entries == [r(env_bin), r(conda / "bin"), r(homebin), r(other)]
+    # an entry inside the walled folder is kept, and needs no mount of its own
+    assert entries == [r(env_bin), r(conda / "bin"), r(homebin), r(cwdbin), r(other)]
 
 
 def test_host_path_never_widens_to_top_level(tmp_path):
@@ -157,7 +170,7 @@ def test_box_prompt_mirrors_the_host_prompt(env):
     from walls.shellenv import FALLBACK_PROMPT, box_prompt
 
     magenta = r"\[\e[1;35m\][walls]\[\e[0m\] "
-    L = _build(C.effective({}), env["proj"], env["home"])
+    L = _build(_at_work(), env["proj"], env["home"])
     assert "PS1=" + shlex.quote(magenta + r"\u@\h \w: ") in L.rcfile_text
 
     assert box_prompt("host", "[w] ", None) == "[w] " + FALLBACK_PROMPT
@@ -166,7 +179,7 @@ def test_box_prompt_mirrors_the_host_prompt(env):
     assert box_prompt("host", "[w] ", "`date` > ") == "[w] " + FALLBACK_PROMPT
     # a prompt of one's own is used as it is, and the prefix can be dropped
     assert box_prompt("$(x) > ", "", r"\w: ") == "$(x) > "
-    L = _build(C.effective({"shell": {"prompt": "> ", "prompt_prefix": "[$BOX] "}}), env["proj"], env["home"])
+    L = _build(_at_work({"shell": {"prompt": "> ", "prompt_prefix": "[$BOX] "}}), env["proj"], env["home"])
     assert "PS1='[$BOX] > '" in L.rcfile_text
 
 
@@ -197,7 +210,7 @@ def test_rcfile_contents():
 # --------------------------------------------------------------------------
 
 def test_build_command_basic(env):
-    cfg = C.effective({})
+    cfg = _at_work()
     L = _build(cfg, env["proj"], env["home"])
     a = L.argv
     assert a[:2] == ["apptainer", "exec"]
@@ -214,7 +227,7 @@ def test_build_command_basic(env):
 
 
 def test_build_command_runs_command(env):
-    L = _build(C.effective({}), env["proj"], env["home"], command=["claude", "--resume"])
+    L = _build(_at_work(), env["proj"], env["home"], command=["claude", "--resume"])
     assert L.argv[-2:] == ["claude", "--resume"]
     assert L.argv[-6:-3] == ["bash", "-c", f'. {RCFILE_IN_BOX}; exec "$@"']
 
@@ -229,7 +242,7 @@ def test_extra_mounts_order_and_modes(env):
     t = env["tmp"]
     ref, sub = t / "ref", t / "ref" / "sub"
     sub.mkdir(parents=True)
-    cfg = C.effective({"mounts": {"ro": [str(sub)]}})
+    cfg = _at_work({"mounts": {"ro": [str(sub)]}})
     L = _build(cfg, env["proj"], env["home"], extra_ro=[str(ref)], extra_rw=[str(sub)])
     binds = _binds(L.argv)
     # parent before child; rw wins for the same path
@@ -238,7 +251,7 @@ def test_extra_mounts_order_and_modes(env):
 
 
 def test_env_pass_only_set_vars(env):
-    cfg = C.effective({})
+    cfg = _at_work()
     L = _build(cfg, env["proj"], env["home"],
                environ={"HOME": str(env["home"]), "TERM": "xterm", "SECRET": "s"})
     envs = [L.argv[i + 1] for i, x in enumerate(L.argv) if x == "--env"]
@@ -268,19 +281,62 @@ def test_host_path_in_command(env):
     t = env["tmp"]
     conda_bin = t / "conda" / "bin"
     conda_bin.mkdir(parents=True)
-    cfg = C.effective({"path": {"mount_host_path": True}})
+    assert C.DEFAULTS["path"]["mount_host_path"] is True
     environ = {"HOME": str(env["home"]), "PATH": f"{conda_bin}:/usr/bin:/bin"}
-    L = _build(cfg, env["proj"], env["home"], environ=environ)
+    L = _build(_at_work(), env["proj"], env["home"], environ=environ)
     assert f"{t / 'conda'}:{t / 'conda'}:ro" in _binds(L.argv)
     assert L.path_mounts == [str(t / "conda")]
     assert str(conda_bin) in L.rcfile_text
+    assert L.warnings == []
+
+    off = _build(_at_work({"path": {"mount_host_path": False}}), env["proj"], env["home"], environ=environ)
+    assert off.path_mounts == [] and str(conda_bin) not in off.rcfile_text
+    assert not any(str(t / "conda") in b for b in _binds(off.argv))
+
+
+def test_host_path_entries_inside_the_walled_folder(env):
+    cwd = Path("/scratch/u/kmt/proj")
+    env_bin = cwd / ".pixi/envs/default/bin"
+    environ = {"HOME": str(env["home"]), "PATH": f"{env_bin}:/usr/bin:{cwd}"}
+    real_isdir = os.path.isdir
+    with pytest.MonkeyPatch.context() as mp:
+        # the folder need not exist on the machine that runs the tests
+        mp.setattr(os.path, "isdir", lambda p: str(p).startswith(str(cwd)) or real_isdir(p))
+        host = _build(C.effective({}), cwd, env["home"], environ=environ)
+        fixed = _build(_at_work(), cwd, env["home"], environ=environ)
+    # mounted at its own path: the entries are valid in the box as they are
+    assert f'export PATH="$PATH":{env_bin}:{cwd}\n' in host.rcfile_text
+    # mounted at /work: the entries follow the folder
+    assert 'export PATH="$PATH":/work/.pixi/envs/default/bin:/work\n' in fixed.rcfile_text
+    for L in (host, fixed):
+        assert L.path_entries == [str(env_bin), str(cwd)]   # host paths
+        assert L.path_mounts == [] and L.warnings == []
+        assert not any(str(env_bin) in b for b in _binds(L.argv))
+
+
+def test_host_path_reports_every_skipped_entry(env, monkeypatch):
+    # both entries would hide something in the box home, so both are skipped
+    box_home = env["home"] / ".walls/home"
+    for name in (".local", ".tools"):
+        (box_home / name / "bin").mkdir(parents=True)
+    environ = {"HOME": str(env["home"]),
+               "PATH": "/home/u/.local/bin:/home/u/.tools/bin:/usr/bin"}
+    real_isdir = os.path.isdir
+    # the entries need not exist on the machine that runs the tests
+    monkeypatch.setattr(os.path, "isdir", lambda p: str(p).startswith("/home/u/") or real_isdir(p))
+    L = _build(_at_work(), env["proj"], env["home"], environ=environ)
+    monkeypatch.undo()
+    assert L.path_mounts == []
+    assert len(L.warnings) == 2
+    assert any("skipped /home/u/.local" in w for w in L.warnings)
+    assert any("skipped /home/u/.tools" in w for w in L.warnings)
 
 
 def test_private_pid_is_the_default(env):
-    on = _build(C.effective({}), env["proj"], env["home"])
+    on = _build(_at_work(), env["proj"], env["home"])
     assert on.private_pid and "--pid" in on.argv and "--ipc" in on.argv
     assert on.argv.index("--pid") < on.argv.index(str(on.image))
-    off = _build(C.effective({"apptainer": {"private_pid": False}}), env["proj"], env["home"])
+    off = _build(_at_work({"apptainer": {"private_pid": False}}), env["proj"], env["home"])
     assert not off.private_pid and "--pid" not in off.argv and "--ipc" not in off.argv
 
 
@@ -288,7 +344,7 @@ def test_no_box_without_private_pid_support(env, monkeypatch):
     """A host that cannot give a private process namespace gets no box, not a weaker one."""
     import walls.launch as L
 
-    cfg = C.effective({"paths": {"images": str(env["tmp"] / "img"), "work": str(env["tmp"] / "w")}})
+    cfg = _at_work({"paths": {"images": str(env["tmp"] / "img"), "work": str(env["tmp"] / "w")}})
     (env["tmp"] / "img").mkdir()
     launch = _build(cfg, env["proj"], env["home"])
     launch.image.write_text("sif")
@@ -326,18 +382,54 @@ def test_shadows_home(tmp_path):
 
 def test_aliases_in_rcfile_only_when_enabled(env):
     al = ["alias ll='ls -l'"]
-    off = _build(C.effective({}), env["proj"], env["home"], aliases=al)
+    off = _build(_at_work(), env["proj"], env["home"], aliases=al)
     assert "alias ll" not in off.rcfile_text
-    on = _build(C.effective({"shell": {"import_aliases": True}}), env["proj"], env["home"], aliases=al)
+    on = _build(_at_work({"shell": {"import_aliases": True}}), env["proj"], env["home"], aliases=al)
     assert "alias ll='ls -l'" in on.rcfile_text
 
 
-def test_workdir_default_is_work(env):
-    L = _build(C.effective({}), env["proj"], env["home"])
+def test_workdir_default_is_the_host_path(env):
+    assert C.DEFAULTS["mounts"]["workdir"] == "host"
+    cwd = Path("/scratch/u/kmt/proj")
+    L = _build(C.effective({}), cwd, env["home"])
+    binds = _binds(L.argv)
+    assert f"{cwd}:{cwd}:rw" in binds
+    assert L.argv[L.argv.index("--pwd") + 1] == str(cwd)
+    assert not any(b.endswith(":/work") for b in binds)
+
+
+def test_workdir_at_a_fixed_path(env):
+    L = _build(_at_work(), env["proj"], env["home"])
     binds = _binds(L.argv)
     assert f"{env['proj']}:/work" in binds
     assert L.argv[L.argv.index("--pwd") + 1] == "/work"
     assert f"{env['proj']}:{env['proj']}:rw" not in binds
+
+
+@pytest.mark.parametrize("cwd", ["/opt", "/srv", "/tmp/proj", "/opt/foo/proj", "/home/other/proj",
+                                 "/home/u/.local/proj"])
+def test_workdir_default_fails_instead_of_falling_back(env, cwd):
+    # ~/.local in the box home holds the Claude Code install
+    (env["home"] / ".walls/home/.local/bin").mkdir(parents=True)
+    with pytest.raises(LaunchError) as exc:
+        _build(C.effective({}), Path(cwd), env["home"])
+    msg = str(exc.value)
+    assert "at its own path" in msg
+    assert "walls --workdir /work" in msg
+    assert "walls config set mounts.workdir /work --folder" in msg
+
+
+def test_cli_default_workdir_fails_with_a_message(env, monkeypatch):
+    if env["proj"].parts[1] != "tmp":
+        pytest.skip("the temporary folder is not under /tmp")
+    monkeypatch.chdir(env["proj"])
+    r = CliRunner().invoke(walls, ["--dry-run"])
+    assert r.exit_code != 0
+    assert "apptainer exec" not in r.output
+    assert "walls --workdir /work" in r.output
+    r = CliRunner().invoke(walls, ["--workdir", "/work", "--dry-run"])
+    assert r.exit_code == 0, r.output
+    assert f"{env['proj']}:/work" in r.output
 
 
 def test_workdir_host_direct_under_box_home(env):
@@ -413,12 +505,12 @@ def test_color_aliases_keeps_only_plain_colour_options():
 def test_colour_aliases_and_variables_by_default(env):
     al = ["alias ls='ls --color=auto'", "alias rm='rm -i'"]
     environ = {"HOME": str(env["home"]), "LS_COLORS": "di=01;34", "NO_COLOR": "1"}
-    L = _build(C.effective({}), env["proj"], env["home"], aliases=al, environ=environ)
+    L = _build(_at_work(), env["proj"], env["home"], aliases=al, environ=environ)
     assert "alias ls='ls --color=auto'" in L.rcfile_text
     assert "alias rm" not in L.rcfile_text
     envs = [L.argv[i + 1] for i, x in enumerate(L.argv) if x == "--env"]
     assert "LS_COLORS=di=01;34" in envs and "NO_COLOR=1" in envs
-    off = _build(C.effective({"shell": {"import_color_aliases": False}}),
+    off = _build(_at_work({"shell": {"import_color_aliases": False}}),
                  env["proj"], env["home"], aliases=al)
     assert "alias" not in off.rcfile_text
 
@@ -440,7 +532,7 @@ def test_cli_config_and_dry_run(env, monkeypatch):
     r = runner.invoke(walls, ["config", "get", "shell.import_aliases"])
     assert r.output.strip() == "false"
     monkeypatch.chdir(env["proj"])
-    r = runner.invoke(walls, ["--no-aliases", "--dry-run", "--", "claude", "-c"])
+    r = runner.invoke(walls, ["--no-aliases", "--workdir", "/work", "--dry-run", "--", "claude", "-c"])
     assert r.exit_code == 0, r.output
     assert "apptainer exec" in r.output
     assert r.output.rstrip().endswith("walls claude -c")
@@ -451,7 +543,7 @@ def test_cli_default_runs_with_positional_dirs(env, monkeypatch):
     monkeypatch.chdir(env["proj"])
     ref = env["tmp"] / "ref"
     ref.mkdir()
-    r = runner.invoke(walls, [str(ref), "--dry-run"])
+    r = runner.invoke(walls, [str(ref), "--workdir", "/work", "--dry-run"])
     assert r.exit_code == 0, r.output
     assert f"{ref}:{ref}:ro" in r.output
 
