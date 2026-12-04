@@ -73,8 +73,8 @@ default = {solve-group = "default"}
 cmd = "python ./scripts/rename.py && gh repo set-default https://github.com/munch-group/$(basename $(git rev-parse --show-toplevel)) && git add src && git add -u"
 
 [tool.pixi.tasks.install-dev]
-cmd = "pip install --no-build-isolation --force-reinstall --no-deps ."
-description = "Development install"
+cmd = "pip install --no-build-isolation --force-reinstall --no-deps -e ."
+description = "Development install (editable: source edits take effect without reinstalling)"
 
 [tool.pixi.tasks.notebook]
 args = [ { "arg" = "notebook" } ]
