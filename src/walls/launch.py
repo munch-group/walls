@@ -21,6 +21,17 @@ from .shellenv import (
 #: Where the generated rcfile appears inside the box.
 RCFILE_IN_BOX = "/walls/bashrc"
 
+#: Top-level directories the container image provides itself.  When
+#: ``mounts.workdir = host`` mirrors a project at its own path, its parent
+#: chain is scaffolded with empty read-only mounts; a project directly under
+#: one of these cannot be scaffolded, because an empty mount would hide what
+#: the box needs there, so that case is refused.
+_RESERVED_TOP = frozenset({
+    "bin", "sbin", "lib", "lib32", "lib64", "libx32", "usr", "etc", "var",
+    "opt", "run", "proc", "sys", "dev", "boot", "root", "srv", "tmp",
+    "media", "mnt", "home",
+})
+
 
 class LaunchError(Exception):
     """Raised when a box cannot or must not be started."""
@@ -43,6 +54,8 @@ class Launch:
     #: Host ``PATH`` entries (real paths) appended to the box ``PATH``.
     path_entries: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
+    #: Empty scaffold directory tree to create before launch (host mode).
+    scaffold: Optional[str] = None
 
     def shell_command(self) -> str:
         """The argv as a copy-pasteable shell command."""
@@ -183,7 +196,9 @@ def build_command(
     cfg
         The effective configuration (see :func:`walls.config.effective`).
     cwd
-        The folder to wall in.  It is mounted read-write at ``/work``.
+        The folder to wall in.  It is mounted read-write at ``/work`` by
+        default, or at its own host path when ``mounts.workdir`` is
+        ``host`` (so absolute paths match inside and outside the box).
     extra_ro, extra_rw
         Extra folders to mount read-only / read-write at their real paths,
         on top of ``mounts.ro`` / ``mounts.rw`` in the configuration.
@@ -279,12 +294,52 @@ def build_command(
     for var in cfg["shell"]["env_pass"]:
         if var in environ:
             argv += ["--env", f"{var}={environ[var]}"]
-    argv += ["--bind", f"{cwd}:/work", "--pwd", "/work"]
+    # The walled folder is mounted read-write at /work by default.  With
+    # mounts.workdir = "host" it is mounted at its own host path, so absolute
+    # paths match inside and outside the box.  Any ancestor the box does not
+    # already provide is scaffolded as an empty, read-only mount, so a stray
+    # write to a parent fails loudly instead of landing in the throwaway
+    # overlay and vanishing on exit.  The walled folder itself joins the bind
+    # set below (read-write), after its scaffold.
+    work_mount = cfg["mounts"]["workdir"]
+    scaffold_leaf: Optional[str] = None
+    if work_mount == "host":
+        work_at = str(cwd)
+        why = _shadows_home(cwd, box_home, claude_home)
+        if why:
+            raise LaunchError(f"cannot mirror the walled folder at its own path: {why}")
+        # "/" and the box home already exist in the box, so a project directly
+        # under either needs no scaffold.  Otherwise scaffold the ancestor
+        # whose own parent already exists (found by walking up to it).
+        known = {"/", box_home}
+        if str(cwd.parent) not in known:
+            anc = cwd
+            while str(anc.parent) not in known:
+                anc = anc.parent
+            if str(anc.parent) == "/" and anc.name in _RESERVED_TOP:
+                raise LaunchError(
+                    f"cannot mirror {cwd} at its own path: it lives under the system "
+                    f"directory {anc}, which the box provides itself. Use "
+                    f"'mounts.workdir /work' or move the project outside {anc}."
+                )
+            why = _shadows_home(anc, box_home, claude_home)
+            if why:
+                raise LaunchError(f"cannot mirror the walled folder at its own path: {why}")
+            rel = cwd.relative_to(anc.parent)
+            scaffold_leaf = str(workdir / "scaffold" / rel)
+            argv += ["--bind", f"{workdir / 'scaffold' / rel.parts[0]}:{anc}:ro"]
+    else:
+        work_at = work_mount
+        argv += ["--bind", f"{cwd}:{work_at}"]
+    argv += ["--pwd", work_at]
     argv += ["--bind", f"{rcfile}:{RCFILE_IN_BOX}:ro"]
     # rw wins over ro for the same path; parents are bound before children so
-    # that a nested mount is not hidden by its parent's mount.
+    # that a nested mount is not hidden by its parent's mount.  In "host" mode
+    # the walled folder joins this set too, after its read-only scaffold above.
     modes = {str(p): "ro" for p in [*map(str, ro), *path_mounts]}
     modes.update({str(p): "rw" for p in rw})
+    if work_mount == "host":
+        modes[str(cwd)] = "rw"
     for p in sorted(modes, key=lambda s: (s.rstrip("/").count("/"), s)):
         argv += ["--bind", f"{p}:{p}:{modes[p]}"]
     if cfg["apptainer"]["private_pid"]:
@@ -311,6 +366,7 @@ def build_command(
         path_mounts=path_mounts,
         path_entries=path_append,
         warnings=warnings,
+        scaffold=scaffold_leaf,
     )
 
 
@@ -371,6 +427,10 @@ def prepare(launch: Launch) -> None:
     if launch.private_pid and private_pid_supported() is False:
         raise LaunchError(NO_PRIVATE_PID)
     launch.workdir.mkdir(parents=True, exist_ok=True)
+    if launch.scaffold:
+        # Empty read-only mount points for the mirrored project's parents,
+        # including the project's own mount point (the deepest dir).
+        Path(launch.scaffold).mkdir(parents=True, exist_ok=True)
     launch.rcfile.write_text(launch.rcfile_text)
 
 

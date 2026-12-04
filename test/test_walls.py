@@ -303,6 +303,67 @@ def test_aliases_in_rcfile_only_when_enabled(env):
     assert "alias ll='ls -l'" in on.rcfile_text
 
 
+def test_workdir_default_is_work(env):
+    L = _build(C.effective({}), env["proj"], env["home"])
+    binds = _binds(L.argv)
+    assert f"{env['proj']}:/work" in binds
+    assert L.argv[L.argv.index("--pwd") + 1] == "/work"
+    assert f"{env['proj']}:{env['proj']}:rw" not in binds
+
+
+def test_workdir_host_direct_under_box_home(env):
+    # a project one level under the box home needs no scaffold: the parent
+    # (the box home) already exists in the box.
+    cwd = Path("/home/u/proj")
+    L = _build(C.effective({"mounts": {"workdir": "host"}}), cwd, env["home"])
+    binds = _binds(L.argv)
+    assert f"{cwd}:{cwd}:rw" in binds
+    assert L.argv[L.argv.index("--pwd") + 1] == str(cwd)
+    assert L.scaffold is None
+    assert not any(b.endswith(":/work") for b in binds)
+
+
+def test_workdir_host_scaffolds_deep_path(env):
+    # a deep project outside the home gets a single read-only scaffold bind at
+    # its top ancestor, the folder read-write on top, parent bound first.
+    cwd = Path("/scratch/u/kmt/proj")
+    L = _build(C.effective({"mounts": {"workdir": "host"}}), cwd, env["home"])
+    binds = _binds(L.argv)
+    scaffold = f"{L.workdir}/scaffold/scratch:/scratch:ro"
+    rw = f"{cwd}:{cwd}:rw"
+    assert scaffold in binds
+    assert rw in binds
+    assert binds.index(scaffold) < binds.index(rw)
+    assert L.argv[L.argv.index("--pwd") + 1] == str(cwd)
+    # the whole empty tree, down to the project's own mount point, is created
+    assert L.scaffold == f"{L.workdir}/scaffold/scratch/u/kmt/proj"
+
+
+def test_workdir_host_scaffolds_under_box_home(env):
+    # a project several levels under the box home scaffolds at the first level
+    # below the home (whose parent, the home, already exists).
+    cwd = Path("/home/u/a/b/proj")
+    L = _build(C.effective({"mounts": {"workdir": "host"}}), cwd, env["home"])
+    binds = _binds(L.argv)
+    assert f"{L.workdir}/scaffold/a:/home/u/a:ro" in binds
+    assert f"{cwd}:{cwd}:rw" in binds
+    assert L.scaffold == f"{L.workdir}/scaffold/a/b/proj"
+
+
+def test_workdir_host_refuses_system_dir(env):
+    with pytest.raises(LaunchError):
+        _build(C.effective({"mounts": {"workdir": "host"}}),
+               Path("/opt/foo/proj"), env["home"])
+
+
+def test_workdir_validation(env):
+    import pytest as _pt
+    with _pt.raises(C.ConfigError):
+        C.validate_table({"mounts": {"workdir": "relative/path"}}, "t")
+    C.validate_table({"mounts": {"workdir": "host"}}, "t")
+    C.validate_table({"mounts": {"workdir": "/srv"}}, "t")
+
+
 def test_color_aliases_keeps_only_plain_colour_options():
     keep = [
         "alias ls='ls --color=always'",

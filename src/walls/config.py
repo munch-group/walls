@@ -43,6 +43,7 @@ DEFAULTS: Config = {
     "mounts": {
         "ro": [],
         "rw": [],
+        "workdir": "/work",
     },
     "shell": {
         "import_aliases": False,
@@ -182,6 +183,10 @@ def validate_table(table: Dict[str, Any], where: str, folder: bool = False) -> N
             if not ok:
                 raise ConfigError(
                     f"{where}: {key} must be of type {type(default).__name__}"
+                )
+            if key == "mounts.workdir" and value != "host" and not value.startswith("/"):
+                raise ConfigError(
+                    f"{where}: {key} must be 'host' or an absolute path"
                 )
 
 
