@@ -755,3 +755,22 @@ def test_old_files_are_left_alone_when_the_new_place_is_in_use(env, legacy):
     assert (legacy / "claude-home/.local/bin/claude").is_symlink()
     assert (legacy / ".walls/work/proj-1234").is_dir()
     assert (legacy / ".config/walls/config.toml").exists()
+
+
+def test_run_in_box_builds_a_plain_box(env, monkeypatch):
+    """The admin box ignores the user's mounts, PATH and alias settings."""
+    from walls import provision as P
+
+    cfg = C.effective({"mounts": {"ro": ["/opt"], "workdir": "host"},
+                       "path": {"mount_host_path": True}, "shell": {"import_aliases": True}})
+    seen = {}
+    monkeypatch.setattr(P, "find_apptainer", lambda cfg: "apptainer", raising=False)
+    monkeypatch.setattr("walls.launch.find_apptainer", lambda cfg: "apptainer")
+    monkeypatch.setattr(P, "prepare", lambda launch: None)
+    monkeypatch.setattr(P.subprocess, "call", lambda argv: seen.setdefault("argv", argv) and 0)
+    assert P.run_in_box(cfg, "true") == 0
+    binds = _binds(seen["argv"])
+    admin = env["home"] / ".walls/work/_walls-admin"
+    assert f"{admin}:/work" in binds
+    assert not any(b.startswith("/opt") for b in binds)
+    assert seen["argv"][-3:] == ["bash", "-c", "true"]

@@ -214,7 +214,7 @@ def run_in_box(cfg: C.Config, script: str) -> int:
     plain = C.merge(cfg, {})
     plain["path"]["mount_host_path"] = False
     plain["shell"]["import_aliases"] = False
-    plain["mounts"] = {"ro": [], "rw": []}
+    plain["mounts"] = {"ro": [], "rw": [], "workdir": C.DEFAULTS["mounts"]["workdir"]}
     launch = build_command(plain, admin, command=["bash", "-c", script])
     prepare(launch)
     return subprocess.call(launch.argv)
