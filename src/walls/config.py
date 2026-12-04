@@ -1,7 +1,9 @@
 """Loading, merging, validating and writing the walls configuration.
 
-All configuration lives in a single global TOML file (by default
-``~/.config/walls/config.toml``).  Settings for individual folders are stored
+Everything walls keeps lives in one folder, ``~/.walls`` (or ``$WALLS_HOME``):
+the configuration, the home folder of the boxes, their scratch folders, the
+images and a small cache.  All configuration is in a single global TOML file
+there, ``config.toml``.  Settings for individual folders are stored
 in that same file under ``[folders."<absolute path>"]`` tables.  Nothing is
 ever read from inside a walled folder, so code running in a box cannot change
 what the next box is allowed to see.
@@ -27,9 +29,9 @@ Config = Dict[str, Any]
 
 DEFAULTS: Config = {
     "paths": {
-        "claude_home": "~/claude-home",
-        "work_root": "~/claude-work",
-        "image_dir": "~/.local/share/walls/images",
+        "home": "~/.walls/home",
+        "work": "~/.walls/work",
+        "images": "~/.walls/images",
     },
     "image": {
         "default": "ubuntu",
@@ -49,7 +51,8 @@ DEFAULTS: Config = {
     "shell": {
         "import_aliases": False,
         "import_color_aliases": True,
-        "prompt": r"\[\e[1;35m\][$BOX]\[\e[0m\] \w: ",
+        "prompt": "host",
+        "prompt_prefix": r"\[\e[1;35m\][walls]\[\e[0m\] ",
         "env_pass": [
             "TERM", "COLORTERM", "LS_COLORS", "GREP_COLORS", "GCC_COLORS",
             "CLICOLOR", "CLICOLOR_FORCE", "NO_COLOR", "FORCE_COLOR",
@@ -64,9 +67,9 @@ DEFAULTS: Config = {
 #: List-valued keys whose entries are filesystem paths (resolved on input).
 PATH_LIST_KEYS = {"mounts.ro", "mounts.rw"}
 #: Scalar keys whose values are filesystem paths (``~`` is kept, expanded on use).
-PATH_KEYS = {"paths.claude_home", "paths.work_root", "paths.image_dir"}
+PATH_KEYS = {"paths.home", "paths.work", "paths.images"}
 #: Keys that may not be overridden per folder.
-GLOBAL_ONLY_KEYS = {"paths.claude_home", "paths.work_root", "paths.image_dir"}
+GLOBAL_ONLY_KEYS = {"paths.home", "paths.work", "paths.images"}
 
 
 class ConfigError(Exception):
@@ -77,15 +80,22 @@ class ConfigError(Exception):
 # Locations
 # --------------------------------------------------------------------------
 
-def config_dir() -> Path:
-    """Return the walls configuration directory (honours ``XDG_CONFIG_HOME``)."""
-    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
-    return Path(base) / "walls"
+def walls_home() -> Path:
+    """Return the folder that holds everything walls keeps.
+
+    This is ``$WALLS_HOME`` if that is set, otherwise ``~/.walls``.
+    """
+    return expand(os.environ.get("WALLS_HOME") or "~/.walls")
 
 
 def config_path() -> Path:
     """Return the path of the global configuration file."""
-    return config_dir() / "config.toml"
+    return walls_home() / "config.toml"
+
+
+def cache_dir() -> Path:
+    """Return the folder for what walls remembers but can work out again."""
+    return walls_home() / "cache"
 
 
 def expand(p: str) -> Path:
@@ -300,6 +310,9 @@ def effective(raw: Config, folder: Optional[os.PathLike | str] = None) -> Config
         ftable = raw.get("folders", {}).get(folder_key(folder))
         if ftable:
             cfg = merge(cfg, ftable)
+    for name, default in DEFAULTS["paths"].items():
+        if cfg["paths"][name] == default:  # the built-in folders follow $WALLS_HOME
+            cfg["paths"][name] = str(walls_home() / name)
     return cfg
 
 

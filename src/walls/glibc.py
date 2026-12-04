@@ -17,6 +17,8 @@ import subprocess
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
+from .config import cache_dir
+
 #: A glibc version as ``(major, minor)``, e.g. ``(2, 34)``.
 Version = Tuple[int, int]
 
@@ -159,9 +161,8 @@ def programs_needing_newer(
 # --------------------------------------------------------------------------
 
 def cache_file() -> Path:
-    """Where image glibc versions are remembered (honours ``XDG_CACHE_HOME``)."""
-    base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
-    return Path(base) / "walls" / "image-glibc.json"
+    """Where image glibc versions are remembered."""
+    return cache_dir() / "image-glibc.json"
 
 
 def _load_cache() -> Dict[str, dict]:

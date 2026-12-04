@@ -23,16 +23,55 @@ def _fail(msg: str) -> None:
     raise click.ClickException(msg)
 
 
-def _load_raw() -> C.Config:
+def _load_raw(check_legacy: bool = True) -> C.Config:
+    """Read the configuration file.
+
+    With *check_legacy*, refuse to go on while files of an earlier walls
+    version wait to be moved into the walls folder: working past them would
+    start a second, empty set of folders next to the old ones.
+    """
     try:
+        if check_legacy:
+            waiting = [i for i in P.find_legacy() if i.movable]
+            if waiting:
+                _fail(
+                    f"walls now keeps its files in {C.walls_home()}, and these are still in their "
+                    "old place:\n"
+                    + "".join(f"  {i.old}\n" for i in waiting)
+                    + "Run 'walls setup' to move them."
+                )
         return C.load_raw()
     except C.ConfigError as exc:
         _fail(str(exc))
     return {}  # pragma: no cover
 
 
-def _cfg(folder: Optional[os.PathLike | str] = None) -> C.Config:
-    return C.effective(_load_raw(), folder)
+def _cfg(folder: Optional[os.PathLike | str] = None, check_legacy: bool = True) -> C.Config:
+    return C.effective(_load_raw(check_legacy), folder)
+
+
+def _setup_migrate(yes: bool) -> None:
+    """Offer to move what an earlier walls version left outside the walls folder."""
+    try:
+        found = P.find_legacy()
+    except C.ConfigError as exc:
+        _fail(str(exc))
+    waiting = [i for i in found if i.movable]
+    for i in found:
+        if not i.movable:
+            click.echo(f"{i.old} is no longer used, since {i.new} exists; delete it if you do not need it")
+    if not waiting:
+        return
+    click.echo(f"walls now keeps its files in {C.walls_home()}. To move there:")
+    for i in waiting:
+        click.echo(f"  {i.old} -> {i.new}")
+    if not (yes or click.confirm("Move them now? (close all boxes first)", default=True)):
+        _fail("nothing was moved; walls cannot be used until they are")
+    try:
+        P.migrate(waiting)
+    except (OSError, C.ConfigError) as exc:
+        _fail(f"moving failed: {exc}")
+    click.echo("moved")
 
 
 class WallsGroup(click.Group):
@@ -176,11 +215,16 @@ def _setup_pull(cfg: C.Config, yes: bool) -> None:
 
 
 @walls.command()
-@click.option("--yes", "-y", is_flag=True, help="Do not ask before pulling the image or installing Claude Code.")
+@click.option("--yes", "-y", is_flag=True, help="Do not ask before moving old files, pulling the image or installing Claude Code.")
 @click.option("--no-image", is_flag=True, help="Skip pulling an image.")
 @click.option("--no-claude", is_flag=True, help="Skip installing Claude Code.")
 def setup(yes: bool, no_image: bool, no_claude: bool) -> None:
-    """One-time setup: folders, config file, default image and Claude Code."""
+    """One-time setup: folders, config file, default image and Claude Code.
+
+    Everything is kept in ~/.walls (or $WALLS_HOME).  Files that an earlier
+    walls version kept elsewhere are moved there.
+    """
+    _setup_migrate(yes)
     raw = _load_raw()
     cfg = C.effective(raw)
     for p in P.ensure_dirs(cfg):
@@ -198,7 +242,7 @@ def setup(yes: bool, no_image: bool, no_claude: bool) -> None:
             _setup_pull(cfg, yes)
 
     if not no_claude and not P.claude_installed(cfg):
-        if yes or click.confirm("Install Claude Code into the claude home now?", default=True):
+        if yes or click.confirm(f"Install Claude Code into the box home folder ({C.expand(cfg['paths']['home'])}) now?", default=True):
             try:
                 rc = _install_claude(cfg)
             except LaunchError as exc:
@@ -210,8 +254,8 @@ def setup(yes: bool, no_image: bool, no_claude: bool) -> None:
 
 @walls.command()
 def doctor() -> None:
-    """Check the runtime, image, claude home and the current folder."""
-    cfg = _cfg(Path.cwd())
+    """Check the runtime, image, box home folder and the current folder."""
+    cfg = _cfg(Path.cwd(), check_legacy=False)
     bad = 0
     for ok, msg in P.doctor(cfg, Path.cwd()):
         bad += ok is False
@@ -224,10 +268,10 @@ def _install_claude(cfg: C.Config) -> int:
     """Run the Claude Code installer in a box and say where it really installs.
 
     The installer reports box paths such as ``~/.local/bin/claude``.  Inside a
-    box ``~`` is the claude home, so the host location is printed before and
+    box ``~`` is the box home folder, so the host location is printed before and
     after to keep that from reading as the user's own home.
     """
-    claude_home = C.expand(cfg["paths"]["claude_home"])
+    claude_home = C.expand(cfg["paths"]["home"])
     click.echo(
         "Running the Claude Code installer inside a box. In its output, '~' is the box home,\n"
         f"which is {claude_home} on this machine, not your own home folder.\n"
@@ -243,7 +287,7 @@ def _install_claude(cfg: C.Config) -> int:
 
 @walls.group()
 def claude() -> None:
-    """Install or update Claude Code in the shared claude home."""
+    """Install or update Claude Code in the shared box home."""
 
 
 @claude.command("install")
@@ -367,16 +411,16 @@ def _where(folder: Optional[str]) -> str:
 
 @walls.group()
 def config() -> None:
-    """Show and change settings in ~/.config/walls/config.toml.
+    """Show and change settings in ~/.walls/config.toml.
 
     \b
     Keys:
-      paths.claude_home, paths.work_root, paths.image_dir   (global only)
+      paths.home, paths.work, paths.images   (global only)
       image.default, image.source, image.source_name
       apptainer.binary, apptainer.private_pid, apptainer.extra_args
       mounts.ro, mounts.rw, mounts.workdir
       shell.import_aliases, shell.import_color_aliases, shell.prompt,
-      shell.env_pass
+      shell.prompt_prefix, shell.env_pass
       path.mount_host_path, path.exclude
 
     Settings apply globally, or with --folder to one folder only. Folder

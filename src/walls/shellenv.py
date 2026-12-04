@@ -7,22 +7,30 @@ import os
 import re
 import shlex
 import subprocess
-from typing import Iterable, List, Sequence, Tuple
+from typing import Iterable, List, Optional, Sequence, Tuple
 
 #: One line of ``alias -p`` output: ``alias name='value'``.
 _ALIAS_RE = re.compile(r"^alias (?:-- )?([A-Za-z0-9_.:+@%,-]+)='(?:[^']|'\\'')*'$")
 
 
-def capture_aliases(timeout: float = 10.0) -> List[str]:
-    """Return the ``alias`` definitions of the user's interactive bash.
+#: Separates the aliases from the prompt in the output of `capture_host_shell`.
+_PS1_MARK = "__walls_host_PS1__"
 
-    Runs ``bash -ic 'alias -p'`` on the host (so ``~/.bashrc`` is read) and
-    keeps only well-formed ``alias name='value'`` lines.  Returns an empty
-    list if bash fails or times out.
+#: The prompt used when the host's cannot be read or cannot be used in a box.
+FALLBACK_PROMPT = r"\w\$ "
+
+
+def capture_host_shell(timeout: float = 10.0) -> Tuple[List[str], Optional[str]]:
+    """Return the aliases and the prompt of the user's interactive bash.
+
+    Runs one ``bash -i`` on the host (so ``~/.bashrc`` is read).  Of the
+    aliases only well-formed ``alias name='value'`` lines are kept.  The
+    prompt is the value of ``PS1``, or None if it is empty.  Returns
+    ``([], None)`` if bash fails or times out.
     """
     try:
         res = subprocess.run(
-            ["bash", "-ic", "alias -p"],
+            ["bash", "-ic", f"alias -p; printf '\\n%s\\n%s' {_PS1_MARK} \"$PS1\""],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -30,8 +38,44 @@ def capture_aliases(timeout: float = 10.0) -> List[str]:
             text=True,
         )
     except (OSError, subprocess.SubprocessError):
-        return []
-    return parse_aliases(res.stdout)
+        return [], None
+    head, mark, ps1 = res.stdout.rpartition(f"\n{_PS1_MARK}\n")
+    if not mark:
+        return parse_aliases(res.stdout), None
+    return parse_aliases(head), ps1 or None
+
+
+def capture_aliases(timeout: float = 10.0) -> List[str]:
+    """Return the ``alias`` definitions of the user's interactive bash."""
+    return capture_host_shell(timeout)[0]
+
+
+def box_prompt(prompt: str, prefix: str, host_prompt: Optional[str]) -> str:
+    """Return the ``PS1`` of a box.
+
+    Parameters
+    ----------
+    prompt
+        The ``shell.prompt`` setting: ``host`` to use the host's prompt, or
+        a ``PS1`` string.
+    prefix
+        The ``shell.prompt_prefix`` setting, put in front of the prompt.
+    host_prompt
+        The host's ``PS1``, if known.
+
+    Returns
+    -------
+    :
+        *prefix* followed by the prompt.  A host prompt that runs commands
+        (``$(...)`` or backticks) is replaced by `FALLBACK_PROMPT`, since
+        the functions and programs it calls are usually missing in a box and
+        would fail at every prompt.
+    """
+    if prompt == "host":
+        prompt = host_prompt or FALLBACK_PROMPT
+        if "$(" in prompt or "`" in prompt:
+            prompt = FALLBACK_PROMPT
+    return prefix + prompt
 
 
 def parse_aliases(text: str) -> List[str]:

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import getpass
 import os
+import shutil
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -20,7 +22,7 @@ from .launch import (
     private_pid_supported,
 )
 
-#: Official Claude Code installer, run inside a box with HOME = the claude home.
+#: Official Claude Code installer, run inside a box with HOME = the box home folder.
 INSTALL_SCRIPT = "curl -fsSL https://claude.ai/install.sh | bash"
 
 BASHRC_STUB = """\
@@ -30,23 +32,133 @@ BASHRC_STUB = """\
 """
 
 
-def ensure_dirs(cfg: C.Config) -> List[Path]:
-    """Create the claude home, scratch root and image dir; return those created.
+#: Where walls kept its folders before everything moved into ``~/.walls``:
+#: new key -> (old key, old default location).
+LEGACY_PATHS = {
+    "home": ("claude_home", "~/claude-home"),
+    "work": ("work_root", "~/claude-work"),
+    "images": ("image_dir", "~/.local/share/walls/images"),
+}
 
-    Also gives the claude home a ``.bashrc`` if it has none.  The claude home
+
+@dataclass
+class Legacy:
+    """Something an earlier walls version left outside ``~/.walls``."""
+
+    what: str
+    old: Path
+    new: Path
+    #: False if *new* is already in use, so *old* cannot be moved there.
+    movable: bool
+
+
+def legacy_config_path() -> Path:
+    """Where the configuration file was kept before ``~/.walls``."""
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return Path(base) / "walls" / "config.toml"
+
+
+def _legacy_cache_file() -> Path:
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    return Path(base) / "walls" / "image-glibc.json"
+
+
+def _legacy_raw() -> C.Config:
+    """Read the old configuration file with its path keys renamed to today's."""
+    try:
+        with open(legacy_config_path(), "rb") as fh:
+            raw = C.tomllib.load(fh)
+    except C.tomllib.TOMLDecodeError as exc:
+        raise C.ConfigError(f"{legacy_config_path()}: {exc}") from exc
+    paths = raw.get("paths")
+    if isinstance(paths, dict):
+        for new, (old, _) in LEGACY_PATHS.items():
+            if old in paths:
+                paths[new] = paths.pop(old)
+    C.validate_table(raw, str(legacy_config_path()))
+    return raw
+
+
+def _free(p: Path) -> bool:
+    """Whether *p* can be taken over: it does not exist or is an empty folder."""
+    if p.is_symlink() or not p.exists():
+        return not p.is_symlink()
+    return p.is_dir() and not any(p.iterdir())
+
+
+def find_legacy() -> List[Legacy]:
+    """Return what an earlier walls version left in its old locations.
+
+    The old configuration file is carried over only if there is no new one.
+    A folder is listed only where the old configuration did not name another
+    location for it: a location the user chose stays where it is.
+    """
+    found: List[Legacy] = []
+    old_cfg, new_cfg = legacy_config_path(), C.config_path()
+    carry = old_cfg.is_file() and not new_cfg.exists()
+    if old_cfg.is_file():
+        found.append(Legacy("configuration", old_cfg, new_cfg, carry))
+    raw = _legacy_raw() if carry else C.load_raw()
+    cfg = C.effective(raw)
+    for new, (_, default) in LEGACY_PATHS.items():
+        old = C.expand(default)
+        target = C.expand(cfg["paths"][new])
+        if new in raw.get("paths", {}) or not old.is_dir() or old == target:
+            continue
+        found.append(Legacy(f"{new} folder", old, target, _free(target)))
+    return found
+
+
+def _rmdir_if_empty(p: Path) -> None:
+    try:
+        p.rmdir()
+    except OSError:
+        pass
+
+
+def migrate(found: List[Legacy]) -> List[Legacy]:
+    """Move the movable entries of *found* into place and return those moved."""
+    moved = []
+    for item in found:
+        if not item.movable:
+            continue
+        if item.what == "configuration":
+            C.save_raw(_legacy_raw())
+            item.old.unlink()
+        else:
+            item.new.parent.mkdir(parents=True, exist_ok=True)
+            _rmdir_if_empty(item.new)
+            shutil.move(str(item.old), str(item.new))
+        _rmdir_if_empty(item.old.parent)
+        moved.append(item)
+    if moved:
+        # image versions are remembered by path, so the old cache is of no use
+        cache = _legacy_cache_file()
+        try:
+            cache.unlink()
+        except OSError:
+            pass
+        _rmdir_if_empty(cache.parent)
+    return moved
+
+
+def ensure_dirs(cfg: C.Config) -> List[Path]:
+    """Create the box home folder, scratch root and image dir; return those created.
+
+    Also gives the box home folder a ``.bashrc`` if it has none.  The box home folder
     is writable from inside every box, so that file is only ever created
     anew: an existing one is left alone, and a symlink there is never
     followed, since a program in a box could point it outside the box.
     """
     made = []
-    for key in ("claude_home", "work_root", "image_dir"):
+    for key in ("home", "work", "images"):
         p = C.expand(cfg["paths"][key])
         if not p.exists():
             p.mkdir(parents=True)
             made.append(p)
-    for key in ("claude_home", "work_root"):
+    for key in ("home", "work"):
         os.chmod(C.expand(cfg["paths"][key]), 0o700)
-    bashrc = C.expand(cfg["paths"]["claude_home"]) / ".bashrc"
+    bashrc = C.expand(cfg["paths"]["home"]) / ".bashrc"
     try:
         fd = os.open(bashrc, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
     except FileExistsError:
@@ -58,17 +170,17 @@ def ensure_dirs(cfg: C.Config) -> List[Path]:
 
 
 def claude_binary(cfg: C.Config) -> Path:
-    """Where Claude Code's launcher lives on the host (inside the claude home)."""
-    return C.expand(cfg["paths"]["claude_home"]) / ".local" / "bin" / "claude"
+    """Where Claude Code's launcher lives on the host (inside the box home folder)."""
+    return C.expand(cfg["paths"]["home"]) / ".local" / "bin" / "claude"
 
 
 def claude_installed(cfg: C.Config, user: Optional[str] = None) -> bool:
-    """Whether Claude Code is installed in the claude home.
+    """Whether Claude Code is installed in the box home folder.
 
     The installer makes ``~/.local/bin/claude`` a symlink to an absolute path
     under the box home (``/home/$USER/.local/share/claude/versions/<v>``).
-    That target exists only inside a box, where the claude home is mounted as
-    the box home, so the link is resolved against the claude home here.
+    That target exists only inside a box, where the box home folder is mounted as
+    the box home, so the link is resolved against the box home folder here.
 
     Parameters
     ----------
@@ -83,7 +195,7 @@ def claude_installed(cfg: C.Config, user: Optional[str] = None) -> bool:
         return True
     if not link.is_symlink():
         return False
-    claude_home = C.expand(cfg["paths"]["claude_home"])
+    claude_home = C.expand(cfg["paths"]["home"])
     box_home = f"/home/{user or getpass.getuser()}"
     target = os.path.normpath(os.path.join(str(link.parent), os.readlink(str(link))))
     if target != box_home and not target.startswith(box_home + os.sep):
@@ -97,7 +209,7 @@ def run_in_box(cfg: C.Config, script: str) -> int:
     The box's ``/work`` is ``<work_root>/_walls-admin``; nothing else from the
     host is writable.
     """
-    admin = C.expand(cfg["paths"]["work_root"]) / "_walls-admin"
+    admin = C.expand(cfg["paths"]["work"]) / "_walls-admin"
     admin.mkdir(parents=True, exist_ok=True)
     plain = C.merge(cfg, {})
     plain["path"]["mount_host_path"] = False
@@ -109,12 +221,12 @@ def run_in_box(cfg: C.Config, script: str) -> int:
 
 
 def install_claude(cfg: C.Config) -> int:
-    """Install Claude Code into the claude home using the official installer."""
+    """Install Claude Code into the box home folder using the official installer."""
     return run_in_box(cfg, INSTALL_SCRIPT)
 
 
 def update_claude(cfg: C.Config) -> int:
-    """Update the Claude Code installed in the claude home."""
+    """Update the Claude Code installed in the box home folder."""
     return run_in_box(cfg, "~/.local/bin/claude update")
 
 
@@ -156,6 +268,13 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
     """
     out: List[Tuple[Optional[bool], str]] = []
 
+    for item in find_legacy():
+        if item.movable:
+            out.append((False, f"{item.what}: still at {item.old} (run 'walls setup' to move it to {item.new})"))
+        else:
+            out.append((None, f"{item.what}: {item.old} is no longer used, since {item.new} exists; "
+                              "delete it if you do not need it"))
+
     try:
         app = find_apptainer(cfg)
         ver = subprocess.run([app, "--version"], capture_output=True, text=True, timeout=20)
@@ -166,7 +285,7 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
     img = image_path(cfg)
     out.append((img.exists(), f"default image: {img}" + ("" if img.exists() else " (missing: run 'walls image pull')")))
 
-    for key in ("claude_home", "work_root"):
+    for key in ("home", "work"):
         p = C.expand(cfg["paths"][key])
         out.append((p.is_dir(), f"{key}: {p}" + ("" if p.is_dir() else " (missing: run 'walls setup')")))
 
@@ -181,7 +300,7 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
             out.append((ok, f"{key}: {p}" + ("" if ok else " (does not exist)")))
 
     try:
-        launch = build_command(cfg, cwd, apptainer="apptainer", aliases=[])
+        launch = build_command(cfg, cwd, apptainer="apptainer", aliases=[], host_prompt="")
         out.append((True, f"this folder can be walled: {launch.cwd} (box '{launch.box}')"))
         for w in launch.warnings:
             out.append((False, w))

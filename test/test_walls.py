@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 from pathlib import Path
 
 import pytest
@@ -16,13 +17,14 @@ from walls.shellenv import color_aliases, dedup_nested, host_path_mounts, parse_
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    """An isolated HOME and XDG_CONFIG_HOME with a project folder."""
+    """An isolated HOME (and so an isolated ~/.walls) with a project folder."""
     home = tmp_path / "home"
     proj = tmp_path / "shared" / "proj"
     proj.mkdir(parents=True)
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    for var in ("WALLS_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+        monkeypatch.delenv(var, raising=False)
     return {"home": Path(os.path.realpath(home)), "proj": Path(os.path.realpath(proj)),
             "tmp": Path(os.path.realpath(tmp_path))}
 
@@ -31,6 +33,7 @@ def _build(cfg, cwd, home, **kw):
     kw.setdefault("apptainer", "apptainer")
     kw.setdefault("user", "u")
     kw.setdefault("aliases", [])
+    kw.setdefault("host_prompt", r"\u@\h \w: ")
     environ = kw.pop("environ", {"HOME": str(home), "PATH": "/usr/bin:/bin"})
     return build_command(cfg, cwd, environ=environ, **kw)
 
@@ -95,9 +98,9 @@ def test_parse_value_errors(key, values, err):
 
 def test_global_only_keys_rejected_per_folder(env):
     with pytest.raises(C.ConfigError, match="globally"):
-        C.set_value({}, "paths.claude_home", "/x", str(env["proj"]))
+        C.set_value({}, "paths.home", "/x", str(env["proj"]))
     with pytest.raises(C.ConfigError, match="globally"):
-        C.validate_table({"folders": {"/p": {"paths": {"claude_home": "/x"}}}}, "t")
+        C.validate_table({"folders": {"/p": {"paths": {"home": "/x"}}}}, "t")
 
 
 def test_invalid_file_types_rejected(env):
@@ -150,6 +153,32 @@ def test_host_path_never_widens_to_top_level(tmp_path):
     assert host_path_mounts("/bin", [], str(tmp_path))[0] == [os.path.realpath("/bin")]
 
 
+def test_box_prompt_mirrors_the_host_prompt(env):
+    from walls.shellenv import FALLBACK_PROMPT, box_prompt
+
+    magenta = r"\[\e[1;35m\][walls]\[\e[0m\] "
+    L = _build(C.effective({}), env["proj"], env["home"])
+    assert "PS1=" + shlex.quote(magenta + r"\u@\h \w: ") in L.rcfile_text
+
+    assert box_prompt("host", "[w] ", None) == "[w] " + FALLBACK_PROMPT
+    # a host prompt that runs commands would fail in a box at every prompt
+    assert box_prompt("host", "[w] ", r"$(__git_ps1) \w ") == "[w] " + FALLBACK_PROMPT
+    assert box_prompt("host", "[w] ", "`date` > ") == "[w] " + FALLBACK_PROMPT
+    # a prompt of one's own is used as it is, and the prefix can be dropped
+    assert box_prompt("$(x) > ", "", r"\w: ") == "$(x) > "
+    L = _build(C.effective({"shell": {"prompt": "> ", "prompt_prefix": "[$BOX] "}}), env["proj"], env["home"])
+    assert "PS1='[$BOX] > '" in L.rcfile_text
+
+
+def test_capture_host_shell_reads_aliases_and_prompt(env, monkeypatch):
+    from walls.shellenv import capture_host_shell
+
+    (env["home"] / ".bashrc").write_text("alias ll='ls -l'\nPS1='\\w: '\n")
+    assert capture_host_shell() == (["alias ll='ls -l'"], r"\w: ")
+    monkeypatch.setenv("PATH", str(env["tmp"] / "nowhere"))  # no bash to ask
+    assert capture_host_shell() == ([], None)
+
+
 def test_dedup_nested():
     assert dedup_nested(["/a/b", "/a", "/c", "/a/b/c", "/ab"]) == ["/a", "/c", "/ab"]
 
@@ -175,12 +204,12 @@ def test_build_command_basic(env):
     for flag in ("--userns", "--contain", "--cleanenv", "--writable-tmpfs"):
         assert flag in a
     assert a[a.index("--no-mount") + 1] == "bind-paths,hostfs"
-    assert a[a.index("--home") + 1] == f"{env['home'] / 'claude-home'}:/home/u"
+    assert a[a.index("--home") + 1] == f"{env['home'] / '.walls/home'}:/home/u"
     binds = _binds(a)
     assert f"{env['proj']}:/work" in binds
     assert f"{L.rcfile}:{RCFILE_IN_BOX}:ro" in binds
     assert a[-4:] == ["bash", "--rcfile", RCFILE_IN_BOX, "-i"]
-    assert L.workdir.parent == env["home"] / "claude-work"
+    assert L.workdir.parent == env["home"] / ".walls/work"
     assert L.box == "proj"
 
 
@@ -225,7 +254,7 @@ def test_refuses_dangerous_cwd(env, which):
 
 
 def test_refuses_cwd_containing_walls_dirs(env):
-    cfg = C.effective({"paths": {"claude_home": str(env["proj"] / "ch")}})
+    cfg = C.effective({"paths": {"home": str(env["proj"] / "ch")}})
     with pytest.raises(LaunchError, match="relies on"):
         _build(cfg, env["proj"], env["home"])
 
@@ -259,7 +288,7 @@ def test_no_box_without_private_pid_support(env, monkeypatch):
     """A host that cannot give a private process namespace gets no box, not a weaker one."""
     import walls.launch as L
 
-    cfg = C.effective({"paths": {"image_dir": str(env["tmp"] / "img"), "work_root": str(env["tmp"] / "w")}})
+    cfg = C.effective({"paths": {"images": str(env["tmp"] / "img"), "work": str(env["tmp"] / "w")}})
     (env["tmp"] / "img").mkdir()
     launch = _build(cfg, env["proj"], env["home"])
     launch.image.write_text("sif")
@@ -281,7 +310,7 @@ def test_no_box_without_private_pid_support(env, monkeypatch):
 
 
 def test_shadows_home(tmp_path):
-    """Binds must not cover the box home or hide what is in the claude home."""
+    """Binds must not cover the box home or hide what is in the box home folder."""
     ch = tmp_path / "ch"
     (ch / ".local" / "bin").mkdir(parents=True)
     assert "would hide" in _shadows_home(Path("/home/u/.local"), "/home/u", ch)
@@ -448,12 +477,12 @@ def test_cli_help_lists_subcommands():
 
 
 def test_setup_never_writes_through_a_box_symlink(tmp_path):
-    """The claude home is box-writable: a link planted there must not be followed."""
+    """The box home folder is box-writable: a link planted there must not be followed."""
     from walls.provision import BASHRC_STUB, ensure_dirs
 
     ch = tmp_path / "ch"
-    cfg = C.effective({"paths": {"claude_home": str(ch), "work_root": str(tmp_path / "w"),
-                                 "image_dir": str(tmp_path / "i")}})
+    cfg = C.effective({"paths": {"home": str(ch), "work": str(tmp_path / "w"),
+                                 "images": str(tmp_path / "i")}})
     ensure_dirs(cfg)
     assert (ch / ".bashrc").read_text() == BASHRC_STUB
 
@@ -472,7 +501,7 @@ def test_setup_never_writes_through_a_box_symlink(tmp_path):
 def test_claude_installed_resolves_box_home_link(tmp_path):
     from walls.provision import claude_binary, claude_installed
 
-    cfg = C.effective({"paths": {"claude_home": str(tmp_path / "ch")}})
+    cfg = C.effective({"paths": {"home": str(tmp_path / "ch")}})
     assert not claude_installed(cfg, user="someone")
     link = claude_binary(cfg)
     link.parent.mkdir(parents=True)
@@ -558,7 +587,7 @@ def test_launch_warning():
 def test_image_glibc_is_cached(tmp_path, monkeypatch):
     from walls import glibc as G
 
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setenv("WALLS_HOME", str(tmp_path / "walls-home"))
     image = tmp_path / "img.sif"
     image.write_text("x")
     count = tmp_path / "count"
@@ -592,7 +621,7 @@ def fake_pull(env):
     fake.write_text('#!/bin/sh\nfor a; do last2=$prev; prev=$a; done\necho "$prev" > "$last2"\n')
     fake.chmod(0o755)
     C.save_raw({"apptainer": {"binary": str(fake)}})
-    return env["home"] / ".local/share/walls/images"
+    return env["home"] / ".walls/images"
 
 
 def test_image_pull_without_arguments_pulls_ubuntu(env, fake_pull):
@@ -645,3 +674,81 @@ def test_setup_does_not_pull_when_another_image_exists(env, fake_pull):
     assert r.exit_code == 0, r.output
     assert not (fake_pull / "ubuntu.sif").exists()
     assert "walls image use" in r.output
+
+
+def test_walls_home_variable_moves_everything(env, monkeypatch):
+    assert C.config_path() == env["home"] / ".walls/config.toml"
+    monkeypatch.setenv("WALLS_HOME", str(env["tmp"] / "elsewhere"))
+    assert C.config_path() == env["tmp"] / "elsewhere/config.toml"
+    cfg = C.effective({"paths": {"work": "/scratch/w"}})
+    assert cfg["paths"]["home"] == str(env["tmp"] / "elsewhere/home")
+    assert cfg["paths"]["images"] == str(env["tmp"] / "elsewhere/images")
+    assert cfg["paths"]["work"] == "/scratch/w"  # a chosen location is kept
+
+
+def test_the_walls_folder_cannot_be_walled(env):
+    C.save_raw({})
+    with pytest.raises(LaunchError):
+        _build(C.effective({}), env["home"] / ".walls", env["home"])
+
+
+@pytest.fixture
+def legacy(env):
+    """The files of a walls version from before ~/.walls, in their old places."""
+    home = env["home"]
+    (home / "claude-home/.local/bin").mkdir(parents=True)
+    (home / "claude-home/.local/bin/claude").symlink_to("/home/u/.local/share/claude/versions/1")
+    (home / "claude-work/proj-1234").mkdir(parents=True)
+    (home / ".local/share/walls/images").mkdir(parents=True)
+    (home / ".local/share/walls/images/mine.sif").write_text("sif")
+    (home / ".config/walls").mkdir(parents=True)
+    (home / ".config/walls/config.toml").write_text(
+        '[image]\ndefault = "mine"\n[paths]\nwork_root = "~/claude-work"\n')
+    (home / ".cache/walls").mkdir(parents=True)
+    (home / ".cache/walls/image-glibc.json").write_text("{}")
+    return home
+
+
+def test_commands_wait_for_old_files_to_be_moved(env, legacy, monkeypatch):
+    monkeypatch.chdir(env["proj"])
+    for args in (["--dry-run"], ["image", "list"], ["config", "show"]):
+        r = CliRunner().invoke(walls, args)
+        assert r.exit_code != 0 and "walls setup" in r.output, r.output
+    assert not (legacy / ".walls").exists()
+    r = CliRunner().invoke(walls, ["doctor"])
+    assert "run 'walls setup' to move it" in r.output
+
+
+def test_setup_moves_old_files_into_the_walls_folder(env, legacy):
+    r = CliRunner().invoke(walls, ["setup", "--no-claude", "--no-image"], input="n\n")
+    assert r.exit_code != 0
+    assert (legacy / "claude-home").is_dir() and not (legacy / ".walls").exists()
+
+    r = CliRunner().invoke(walls, ["setup", "--no-claude", "--no-image"], input="y\n")
+    assert r.exit_code == 0, r.output
+    w = legacy / ".walls"
+    assert (w / "home/.local/bin/claude").is_symlink()
+    assert (w / "images/mine.sif").read_text() == "sif"
+    raw = C.load_raw()
+    assert raw["image"]["default"] == "mine"
+    # a location named in the old file is kept, under the new key
+    assert raw["paths"] == {"work": "~/claude-work"}
+    assert (legacy / "claude-work/proj-1234").is_dir() and not (w / "work").exists()
+    for gone in ("claude-home", ".config/walls", ".local/share/walls", ".cache/walls"):
+        assert not (legacy / gone).exists(), gone
+    assert CliRunner().invoke(walls, ["image", "list"]).exit_code == 0
+
+
+def test_old_files_are_left_alone_when_the_new_place_is_in_use(env, legacy):
+    from walls import provision as P
+
+    (legacy / ".walls/home").mkdir(parents=True)
+    (legacy / ".walls/home/keep").write_text("x")
+    C.save_raw({})
+    found = {i.what: i.movable for i in P.find_legacy()}
+    assert found == {"configuration": False, "home folder": False,
+                     "work folder": True, "images folder": True}
+    P.migrate(P.find_legacy())
+    assert (legacy / "claude-home/.local/bin/claude").is_symlink()
+    assert (legacy / ".walls/work/proj-1234").is_dir()
+    assert (legacy / ".config/walls/config.toml").exists()

@@ -12,7 +12,7 @@ from .launch import find_apptainer, image_path
 
 def image_dir(cfg: Config) -> Path:
     """Return the directory where named images are stored."""
-    return expand(cfg["paths"]["image_dir"])
+    return expand(cfg["paths"]["images"])
 
 
 def list_images(cfg: Config) -> List[Tuple[str, Path, int]]:

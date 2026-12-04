@@ -12,31 +12,47 @@ walls            # bash in a box; the folder is at /work. Now run: claude
 | Host | Inside the box |
 | --- | --- |
 | Current folder | read-write at `/work` |
-| `$HOME` | `~/claude-home` (shared by all boxes; holds the Claude Code install and login) |
-| `/tmp`, `/var/tmp` | private per folder, kept in `~/claude-work/<folder>-<hash>` |
+| `$HOME` | `~/.walls/home` (shared by all boxes; holds the Claude Code install and login) |
+| `/tmp`, `/var/tmp` | private per folder, kept in `~/.walls/work/<folder>-<hash>` |
 | Extra folders (`--ro`, `--rw`, `mounts.*`) | at their real paths, read-only unless asked otherwise |
 | Host `PATH` (optional) | read-only, at the real paths |
 | Everything else on the host | not mounted (`--contain --no-mount hostfs,bind-paths`) |
 | Host processes | not visible and not signalable from inside the box (see below) |
 
-The main goal is to shield the rest of the file system from Claude sessions. Shielding boxes from each other matters less: they share `~/claude-home`, so one box can read what another left there.
+The main goal is to shield the rest of the file system from Claude sessions. Shielding boxes from each other matters less: they share `~/.walls/home`, so one box can read what another left there.
 
 To make that boundary hold, walls refuses to:
 
 - wall in `/` or your home folder,
 - give write access to a folder that contains walls' own folders (claude home, scratch, images, config).
 
-All configuration lives in `~/.config/walls/config.toml`, outside any walled folder. Settings for a single folder are stored there too, under `[folders."<path>"]`, so nothing running inside a box can change what the next box may see.
+All configuration lives in `~/.walls/config.toml`, outside any walled folder. Settings for a single folder are stored there too, under `[folders."<path>"]`, so nothing running inside a box can change what the next box may see.
 
 ## Install
 
 ```bash
 pip install git+https://github.com/munch-group/walls   # or, once released: conda install -c munch-group walls
-walls setup                # creates ~/claude-home and ~/claude-work, pulls the image, installs Claude Code
+walls setup                # creates ~/.walls, pulls the image, installs Claude Code
 walls doctor               # checks that everything is in place
 ```
 
 If no image has been pulled yet, `walls setup` asks whether to pull `docker://mcr.microsoft.com/devcontainers/base:ubuntu` as the image `ubuntu`. If your home quota is small, point `APPTAINER_CACHEDIR` and `APPTAINER_TMPDIR` at a scratch disk first.
+
+### Where walls keeps its files
+
+Everything is in one folder, `~/.walls`:
+
+| Path | Holds |
+| --- | --- |
+| `~/.walls/config.toml` | all settings |
+| `~/.walls/home` | `$HOME` inside every box |
+| `~/.walls/work` | a scratch folder per box |
+| `~/.walls/images` | the `.sif` images |
+| `~/.walls/cache` | what walls remembers about images |
+
+Set `WALLS_HOME` to keep the whole folder somewhere else, or move a single part with `paths.home`, `paths.work` or `paths.images` (for example the images to a scratch disk). To uninstall, close all boxes and delete the folder; that also removes the Claude Code install and login kept in `~/.walls/home`.
+
+Earlier versions kept these in `~/claude-home`, `~/claude-work`, `~/.config/walls` and `~/.local/share/walls/images`. `walls setup` moves them into `~/.walls`, and other commands refuse to run until it has. A folder whose location you had set yourself stays where it is.
 
 ## Usage
 
@@ -63,7 +79,7 @@ walls image rm ubuntu
 ### Claude Code
 
 ```bash
-walls claude install     # official installer, run inside a box with HOME=~/claude-home
+walls claude install     # official installer, run inside a box with HOME=~/.walls/home
 walls claude update
 ```
 
@@ -92,9 +108,9 @@ List settings (such as `mounts.ro`) from different levels are combined rather th
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `paths.claude_home` | `~/claude-home` | `$HOME` inside every box (global only) |
-| `paths.work_root` | `~/claude-work` | per-box scratch (global only) |
-| `paths.image_dir` | `~/.local/share/walls/images` | where named `.sif` images live (global only) |
+| `paths.home` | `~/.walls/home` | `$HOME` inside every box (global only) |
+| `paths.work` | `~/.walls/work` | per-box scratch (global only) |
+| `paths.images` | `~/.walls/images` | where named `.sif` images live (global only) |
 | `image.default` | `ubuntu` | image name or `.sif` path |
 | `image.source` | `docker://mcr.microsoft.com/devcontainers/base:ubuntu` | what `walls image pull` fetches when given no source |
 | `image.source_name` | `ubuntu` | the image name that pull is stored under |
@@ -105,12 +121,15 @@ List settings (such as `mounts.ro`) from different levels are combined rather th
 | `mounts.workdir` | `/work` | where the walled folder is mounted; `host` mirrors its real host path |
 | `shell.import_aliases` | `false` | copy the aliases from your host `bash` into the box |
 | `shell.import_color_aliases` | `true` | copy only the host aliases that add a colour option, such as `ls='ls --color=auto'` |
-| `shell.prompt` | magenta `[$BOX]` plus working dir | `PS1` inside the box |
+| `shell.prompt` | `host` | `host` gives the box the prompt (`PS1`) of your host `bash`; anything else is used as the `PS1` itself |
+| `shell.prompt_prefix` | magenta `[walls]` | put in front of the prompt; `$BOX` in it is the name of the walled folder |
 | `shell.env_pass` | `TERM`, `COLORTERM`, `LS_COLORS`, `GREP_COLORS`, `GCC_COLORS`, `CLICOLOR`, `CLICOLOR_FORCE`, `NO_COLOR`, `FORCE_COLOR` | host environment variables passed into the box |
 | `path.mount_host_path` | `false` | mount the host `PATH` read-only and append it to the box `PATH` |
 | `path.exclude` | `/bin`, `/sbin`, `/usr/*`, ... | `PATH` entries never mounted (the image provides these) |
 
-**Aliases.** With `shell.import_aliases`, walls reads the aliases that `bash -ic 'alias -p'` reports on the host. They are defined in the box after `~/claude-home/.bashrc` has been sourced. An alias that refers to a host path only works if that path is mounted.
+**Prompt.** A box shows the prompt of your host shell with a magenta `[walls]` in front. walls reads `PS1` from `bash -ic` on the host at every start. A prompt that runs commands (`$(...)` or backticks, as git status prompts do) is replaced by `\w\$ `, because what it calls is usually missing in the box. A prompt that the host builds in `PROMPT_COMMAND` (starship and similar) is not mirrored either: the box gets whatever `PS1` is before that runs.
+
+**Aliases.** With `shell.import_aliases`, walls reads the aliases that `bash -ic 'alias -p'` reports on the host. They are defined in the box after `~/.walls/home/.bashrc` has been sourced. An alias that refers to a host path only works if that path is mounted.
 
 **Colours.** A box colours command output the way your host terminal does. The colour variables in `shell.env_pass` are passed in, and with `shell.import_color_aliases` (on by default) walls copies the host aliases that only run a command with a `--color` option, such as `ls='ls --color=auto'` or `ll='ls -l --color=auto'`. Other aliases are left out unless `shell.import_aliases` is on. `walls --no-aliases` starts a box without any host aliases. Colour settings kept in files in your host home, such as `~/.gitconfig` or `~/.dircolors`, are not copied.
 
@@ -118,9 +137,9 @@ List settings (such as `mounts.ro`) from different levels are combined rather th
 
 **Host PATH.** For a `PATH` entry ending in `/bin`, walls mounts the parent prefix so that the rest of the installation is available too: a conda env's `bin/python` needs the env's `lib/`. The parent is not used if it is `/`, a top-level folder, or your home folder. Host entries are appended after the box's own `PATH`, so the image's tools win. An entry is skipped with a warning if mounting it would hide something in the box home, e.g. `~/.local`, where Claude Code is installed. An empty folder in the box home does not count: the container runtime leaves one behind as the mount point.
 
-**glibc.** A host program runs in the box only if the image's glibc is at least as new as the one the program was built for. When a box starts with host `PATH` mounts, walls warns if this machine's glibc is newer than the image's. `walls doctor` goes further and lists each mounted host program that needs a newer glibc than the image has. The image's glibc version is read once per image file and remembered in `~/.cache/walls/image-glibc.json`. Only glibc is checked: a host program can still fail in the box because a shared library it needs is not mounted.
+**glibc.** A host program runs in the box only if the image's glibc is at least as new as the one the program was built for. When a box starts with host `PATH` mounts, walls warns if this machine's glibc is newer than the image's. `walls doctor` goes further and lists each mounted host program that needs a newer glibc than the image has. The image's glibc version is read once per image file and remembered in `~/.walls/cache/image-glibc.json`. Only glibc is checked: a host program can still fail in the box because a shared library it needs is not mounted.
 
-**The walled folder.** The wall protects what is outside the folder, not the folder from what happens in it. A program in a box can change anything in the walled folder and in every folder mounted read-write, and whatever it leaves there runs with your full access when you later run it on the host. That goes for scripts, a `Makefile`, notebooks and task definitions, and also for git: a hook in `.git/hooks` or a setting in `.git/config` is run by ordinary `git` commands, and a shell prompt that shows git status is enough to trigger one. So after a box has worked in a folder, treat the folder's contents as you would code from someone else: look at what changed (`git status`, `git diff`) before you run it on the host, and note that `git diff` does not show changes inside `.git`. The same holds for `~/claude-home`, which every box can write to: walls only ever runs what is in it inside a box.
+**The walled folder.** The wall protects what is outside the folder, not the folder from what happens in it. A program in a box can change anything in the walled folder and in every folder mounted read-write, and whatever it leaves there runs with your full access when you later run it on the host. That goes for scripts, a `Makefile`, notebooks and task definitions, and also for git: a hook in `.git/hooks` or a setting in `.git/config` is run by ordinary `git` commands, and a shell prompt that shows git status is enough to trigger one. So after a box has worked in a folder, treat the folder's contents as you would code from someone else: look at what changed (`git status`, `git diff`) before you run it on the host, and note that `git diff` does not show changes inside `.git`. The same holds for `~/.walls/home`, which every box can write to: walls only ever runs what is in it inside a box.
 
 **Processes.** A box gets its own process and IPC namespaces (`--pid --ipc`): it sees only its own processes and cannot signal any on the host. This needs a host that lets a user namespace mount a new `/proc`. A host refuses when files are mounted over parts of `/proc`, as on some cluster front ends. On such a host walls starts no box and says why; it does not fall back to a weaker box. Start the box on a host that allows it instead, for example a compute node with `srun --pty walls`. `walls doctor` tells you whether the current host allows it.
 
@@ -134,11 +153,11 @@ walls starts a box with a clean environment, so the host's proxy variables (`HTT
 
 ## How it works
 
-`walls` resolves the settings, then writes a small bash rcfile to `~/claude-work/<box>/walls.bashrc`, which is mounted read-only at `/walls/bashrc`. That rcfile sources `~/claude-home/.bashrc` and then sets the prompt, `PATH` and aliases. Finally walls replaces itself with:
+`walls` resolves the settings, then writes a small bash rcfile to `~/.walls/work/<box>/walls.bashrc`, which is mounted read-only at `/walls/bashrc`. That rcfile sources `~/.walls/home/.bashrc` and then sets the prompt, `PATH` and aliases. Finally walls replaces itself with:
 
 ```bash
 apptainer exec --userns --contain --cleanenv --pid --ipc --no-mount bind-paths,hostfs \
-  --home ~/claude-home:/home/$USER --workdir ~/claude-work/<box> --writable-tmpfs \
+  --home ~/.walls/home:/home/$USER --workdir ~/.walls/work/<box> --writable-tmpfs \
   --bind $PWD:/work --pwd /work --bind <extra mounts> <image>.sif bash --rcfile /walls/bashrc -i
 ```
 

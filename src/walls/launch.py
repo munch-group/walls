@@ -13,9 +13,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional, Sequence
 
-from .config import Config, config_dir, expand
+from .config import Config, expand, walls_home
 from .shellenv import (
-    _is_within, capture_aliases, color_aliases, host_path_mounts, render_rcfile,
+    _is_within, box_prompt, capture_host_shell, color_aliases, host_path_mounts, render_rcfile,
 )
 
 #: Where the generated rcfile appears inside the box.
@@ -83,7 +83,7 @@ def image_path(cfg: Config, name: Optional[str] = None) -> Path:
     name = name or cfg["image"]["default"]
     if "/" in name or name.endswith(".sif"):
         return expand(name)
-    return expand(cfg["paths"]["image_dir"]) / f"{name}.sif"
+    return expand(cfg["paths"]["images"]) / f"{name}.sif"
 
 
 def box_names(cwd: Path) -> tuple[str, str]:
@@ -101,10 +101,10 @@ def box_names(cwd: Path) -> tuple[str, str]:
 def protected_dirs(cfg: Config) -> List[Path]:
     """Directories a walled folder must never contain (or a rw mount cover)."""
     return [
-        Path(os.path.realpath(expand(cfg["paths"]["claude_home"]))),
-        Path(os.path.realpath(expand(cfg["paths"]["work_root"]))),
-        Path(os.path.realpath(expand(cfg["paths"]["image_dir"]))),
-        Path(os.path.realpath(config_dir())),
+        Path(os.path.realpath(expand(cfg["paths"]["home"]))),
+        Path(os.path.realpath(expand(cfg["paths"]["work"]))),
+        Path(os.path.realpath(expand(cfg["paths"]["images"]))),
+        Path(os.path.realpath(walls_home())),
     ]
 
 
@@ -156,10 +156,10 @@ def _has_content(path: Path) -> bool:
 def _shadows_home(target: Path, box_home: str, claude_home: Path) -> Optional[str]:
     """Explain why binding *target* would break the box home, or return None.
 
-    Inside the box, ``/home/$USER`` is the claude home.  Binding an ancestor
-    of it, or a path that already exists inside the claude home (such as
+    Inside the box, ``/home/$USER`` is the box home folder.  Binding an ancestor
+    of it, or a path that already exists inside the box home folder (such as
     ``~/.local``, where Claude Code is installed), would hide it.  An empty
-    folder in the claude home hides nothing: the container runtime leaves
+    folder in the box home folder hides nothing: the container runtime leaves
     one behind as the mount point each time such a path is bound.
     """
     t = str(target)
@@ -188,6 +188,7 @@ def build_command(
     environ: Optional[dict] = None,
     user: Optional[str] = None,
     aliases: Optional[List[str]] = None,
+    host_prompt: Optional[str] = None,
 ) -> Launch:
     """Build (without side effects) the command that starts a box in *cwd*.
 
@@ -212,6 +213,9 @@ def build_command(
         and ``shell.import_aliases`` or ``shell.import_color_aliases`` is on,
         they are read from the host bash; with only the latter, just the
         aliases that add a colour option are kept.
+    host_prompt
+        The host's ``PS1`` (mainly for testing).  If None and
+        ``shell.prompt`` is ``host``, it is read from the host bash.
 
     Returns
     -------
@@ -226,8 +230,8 @@ def build_command(
 
     check_writable(cwd, cfg, home, "walled folder")
 
-    claude_home = Path(os.path.realpath(expand(cfg["paths"]["claude_home"])))
-    work_root = Path(os.path.realpath(expand(cfg["paths"]["work_root"])))
+    claude_home = Path(os.path.realpath(expand(cfg["paths"]["home"])))
+    work_root = Path(os.path.realpath(expand(cfg["paths"]["work"])))
     box_home = f"/home/{user}"
     display, scratch = box_names(cwd)
     workdir = work_root / scratch
@@ -263,17 +267,21 @@ def build_command(
         covered = [str(p) for p in rw + ro] + path_mounts
         path_append = [e for e in entries if any(_is_within(e, m) for m in covered)]
 
-    # --- aliases ----------------------------------------------------------
+    # --- aliases and prompt -----------------------------------------------
     import_all = cfg["shell"]["import_aliases"]
-    if import_all or cfg["shell"]["import_color_aliases"]:
-        if aliases is None:
-            aliases = capture_aliases()
-        if not import_all:
-            aliases = color_aliases(aliases)
-    else:
+    want_aliases = import_all or cfg["shell"]["import_color_aliases"]
+    want_prompt = cfg["shell"]["prompt"] == "host"
+    if (want_aliases and aliases is None) or (want_prompt and host_prompt is None):
+        read_aliases, read_prompt = capture_host_shell()  # one bash start for both
+        aliases = read_aliases if aliases is None else aliases
+        host_prompt = read_prompt if host_prompt is None else host_prompt
+    if not want_aliases:
         aliases = []
+    elif not import_all:
+        aliases = color_aliases(aliases)
 
-    rc_text = render_rcfile(display, cfg["shell"]["prompt"], path_append, aliases)
+    prompt = box_prompt(cfg["shell"]["prompt"], cfg["shell"]["prompt_prefix"], host_prompt)
+    rc_text = render_rcfile(display, prompt, path_append, aliases)
 
     # --- argv -------------------------------------------------------------
     argv = [
