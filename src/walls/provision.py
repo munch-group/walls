@@ -24,6 +24,7 @@ from .launch import (
 
 #: Official Claude Code installer, run inside a box with HOME = the box home folder.
 INSTALL_SCRIPT = "curl -fsSL https://claude.ai/install.sh | bash"
+INSTALL_SCRIPT = f'f=`mktemp` ; {INSTALL_SCRIPT} > "$f" 2>&1 || cat "$f"'
 
 BASHRC_STUB = """\
 # Shared by all walls boxes (this folder is $HOME inside every box).

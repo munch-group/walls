@@ -277,7 +277,7 @@ def setup(yes: bool, no_image: bool, no_claude: bool, private_pid: Optional[bool
                 _fail_box(exc, "walls setup")
             if rc != 0:
                 _fail("Claude Code installation failed")
-    click.echo("\nDone. Check with 'walls doctor', then cd into a project and run 'walls'.")
+    click.echo("\nDone. cd into a project and run 'walls'.")
 
 
 @walls.command()
