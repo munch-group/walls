@@ -162,7 +162,7 @@
     "href": "pages/overview.html#quick-start",
     "title": "Overview",
     "section": "Quick start",
-    "text": "Quick start\nSet up the shared home for claude and pull the image once:\nwalls setup     # creates ~/.walls, pulls the image, installs Claude Code\nwalls doctor    # check that everything is in place\nThen, in any project folder, open a container and run Claude Code inside it:\ncd /faststorage/project/my-analysis\nwalls           # opens a bash shell in a container; the folder is at /work\nclaude          # ...now run Claude Code, walled in to this folder\nOr run a single command instead of an interactive shell:\nwalls -- claude",
+    "text": "Quick start\nSet up the shared home for claude and pull the image once:\nsrun walls setup --yes    # creates ~/.walls, pulls the image, installs Claude Code\nwalls doctor    # check that everything is in place\nThen, in any project folder, open a container and run Claude Code inside it:\ncd /faststorage/project/my-analysis\nwalls           # opens a bash shell in a container; the folder is at /work\nclaude          # ...now run Claude Code, walled in to this folder\nOr run a single command instead of an interactive shell:\nwalls -- claude",
     "crumbs": [
       "Overview"
     ]
