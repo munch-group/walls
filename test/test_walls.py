@@ -709,21 +709,24 @@ def legacy(env):
     return home
 
 
-def test_commands_wait_for_old_files_to_be_moved(env, legacy, monkeypatch):
+def test_old_files_do_not_stop_other_commands(env, legacy, monkeypatch):
     monkeypatch.chdir(env["proj"])
-    for args in (["--dry-run"], ["image", "list"], ["config", "show"]):
-        r = CliRunner().invoke(walls, args)
-        assert r.exit_code != 0 and "walls setup" in r.output, r.output
-    assert not (legacy / ".walls").exists()
+    assert CliRunner().invoke(walls, ["image", "list"]).exit_code == 0
+    assert CliRunner().invoke(walls, ["config", "show"]).exit_code == 0
     r = CliRunner().invoke(walls, ["doctor"])
-    assert "run 'walls setup' to move it" in r.output
+    assert "'walls setup' offers to move it" in r.output
+
+
+def test_setup_goes_on_when_the_move_is_declined(env, legacy):
+    r = CliRunner().invoke(walls, ["setup", "--no-claude", "--no-image"], input="n\n")
+    assert r.exit_code == 0, r.output
+    assert "nothing was moved" in r.output
+    assert (legacy / "claude-home/.local/bin/claude").is_symlink()
+    assert (legacy / ".walls/home/.bashrc").exists()
+    assert C.load_raw()["image"]["default"] == "ubuntu"  # a fresh config, not the old one
 
 
 def test_setup_moves_old_files_into_the_walls_folder(env, legacy):
-    r = CliRunner().invoke(walls, ["setup", "--no-claude", "--no-image"], input="n\n")
-    assert r.exit_code != 0
-    assert (legacy / "claude-home").is_dir() and not (legacy / ".walls").exists()
-
     r = CliRunner().invoke(walls, ["setup", "--no-claude", "--no-image"], input="y\n")
     assert r.exit_code == 0, r.output
     w = legacy / ".walls"

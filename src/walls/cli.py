@@ -23,35 +23,24 @@ def _fail(msg: str) -> None:
     raise click.ClickException(msg)
 
 
-def _load_raw(check_legacy: bool = True) -> C.Config:
-    """Read the configuration file.
-
-    With *check_legacy*, refuse to go on while files of an earlier walls
-    version wait to be moved into the walls folder: working past them would
-    start a second, empty set of folders next to the old ones.
-    """
+def _load_raw() -> C.Config:
     try:
-        if check_legacy:
-            waiting = [i for i in P.find_legacy() if i.movable]
-            if waiting:
-                _fail(
-                    f"walls now keeps its files in {C.walls_home()}, and these are still in their "
-                    "old place:\n"
-                    + "".join(f"  {i.old}\n" for i in waiting)
-                    + "Run 'walls setup' to move them."
-                )
         return C.load_raw()
     except C.ConfigError as exc:
         _fail(str(exc))
     return {}  # pragma: no cover
 
 
-def _cfg(folder: Optional[os.PathLike | str] = None, check_legacy: bool = True) -> C.Config:
-    return C.effective(_load_raw(check_legacy), folder)
+def _cfg(folder: Optional[os.PathLike | str] = None) -> C.Config:
+    return C.effective(_load_raw(), folder)
 
 
 def _setup_migrate(yes: bool) -> None:
-    """Offer to move what an earlier walls version left outside the walls folder."""
+    """Offer to move what an earlier walls version left outside the walls folder.
+
+    Declining is fine: setup then goes on with a fresh walls folder and the
+    old files stay where they are, unused.
+    """
     try:
         found = P.find_legacy()
     except C.ConfigError as exc:
@@ -62,11 +51,13 @@ def _setup_migrate(yes: bool) -> None:
             click.echo(f"{i.old} is no longer used, since {i.new} exists; delete it if you do not need it")
     if not waiting:
         return
-    click.echo(f"walls now keeps its files in {C.walls_home()}. To move there:")
+    click.echo(f"walls now keeps its files in {C.walls_home()}. An earlier version left these, "
+               "which can be moved there:")
     for i in waiting:
         click.echo(f"  {i.old} -> {i.new}")
     if not (yes or click.confirm("Move them now? (close all boxes first)", default=True)):
-        _fail("nothing was moved; walls cannot be used until they are")
+        click.echo("nothing was moved; setting up without them")
+        return
     try:
         P.migrate(waiting)
     except (OSError, C.ConfigError) as exc:
@@ -221,8 +212,8 @@ def _setup_pull(cfg: C.Config, yes: bool) -> None:
 def setup(yes: bool, no_image: bool, no_claude: bool) -> None:
     """One-time setup: folders, config file, default image and Claude Code.
 
-    Everything is kept in ~/.walls (or $WALLS_HOME).  Files that an earlier
-    walls version kept elsewhere are moved there.
+    Everything is kept in ~/.walls (or $WALLS_HOME).  If an earlier walls
+    version left files elsewhere, setup offers to move them there.
     """
     _setup_migrate(yes)
     raw = _load_raw()
@@ -255,7 +246,7 @@ def setup(yes: bool, no_image: bool, no_claude: bool) -> None:
 @walls.command()
 def doctor() -> None:
     """Check the runtime, image, box home folder and the current folder."""
-    cfg = _cfg(Path.cwd(), check_legacy=False)
+    cfg = _cfg(Path.cwd())
     bad = 0
     for ok, msg in P.doctor(cfg, Path.cwd()):
         bad += ok is False

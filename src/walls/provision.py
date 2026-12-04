@@ -270,7 +270,8 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
 
     for item in find_legacy():
         if item.movable:
-            out.append((False, f"{item.what}: still at {item.old} (run 'walls setup' to move it to {item.new})"))
+            out.append((None, f"{item.what}: {item.old} is from an earlier walls version and not used; "
+                              f"'walls setup' offers to move it to {item.new}"))
         else:
             out.append((None, f"{item.what}: {item.old} is no longer used, since {item.new} exists; "
                               "delete it if you do not need it"))

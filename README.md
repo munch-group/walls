@@ -52,7 +52,7 @@ Everything is in one folder, `~/.walls`:
 
 Set `WALLS_HOME` to keep the whole folder somewhere else, or move a single part with `paths.home`, `paths.work` or `paths.images` (for example the images to a scratch disk). To uninstall, close all boxes and delete the folder; that also removes the Claude Code install and login kept in `~/.walls/home`.
 
-Earlier versions kept these in `~/claude-home`, `~/claude-work`, `~/.config/walls` and `~/.local/share/walls/images`. `walls setup` moves them into `~/.walls`, and other commands refuse to run until it has. A folder whose location you had set yourself stays where it is.
+Earlier versions kept these in `~/claude-home`, `~/claude-work`, `~/.config/walls` and `~/.local/share/walls/images`. If any of these exist, `walls setup` offers to move them into `~/.walls`; if you decline, it sets up a fresh `~/.walls` and leaves them unused. A folder whose location you had set yourself stays where it is.
 
 ## Usage
 
