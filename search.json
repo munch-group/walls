@@ -132,7 +132,17 @@
     "href": "pages/overview.html",
     "title": "Overview",
     "section": "",
-    "text": "walls lets you …\nLorem ipsum dolor sit amet, consectetur adipiscing elit. Duis sagittis posuere ligula sit amet lacinia. Duis dignissim pellentesque magna, rhoncus congue sapien finibus mollis. Ut eu sem laoreet, vehicula ipsum in, convallis erat. Vestibulum magna sem, blandit pulvinar augue sit amet, auctor malesuada sapien. Nullam faucibus leo eget eros hendrerit, non laoreet ipsum lacinia. Curabitur cursus diam elit, non tempus ante volutpat a. Quisque hendrerit blandit purus non fringilla. Integer sit amet elit viverra ante dapibus semper. Vestibulum viverra rutrum enim, at luctus enim posuere eu. Orci varius natoque penatibus et magnis dis parturient montes, nascetur ridiculus mus.",
+    "text": "walls runs Claude Code — or any other command — inside an Apptainer/Singularity container where only the folder you start it in is writable. Everything else on the host is mounted read-only or not mounted at all.\nIt is meant for large, shared file servers. There, you — and therefore any agent you launch — can usually write to many files that belong to many people. A walled box keeps a Claude Code session, or a script it writes, from touching anything outside the project folder you chose.",
+    "crumbs": [
+      "Overview"
+    ]
+  },
+  {
+    "objectID": "pages/overview.html#requirements",
+    "href": "pages/overview.html#requirements",
+    "title": "Overview",
+    "section": "Requirements",
+    "text": "Requirements\n\nLinux with Apptainer (or Singularity) installed, and user namespaces enabled.\nA few GB of free space for the container image.",
     "crumbs": [
       "Overview"
     ]
@@ -142,27 +152,47 @@
     "href": "pages/overview.html#installation",
     "title": "Overview",
     "section": "Installation",
-    "text": "Installation\n\npixicondapip\n\n\npixi workspace channel add munch-group\npixi add walls\n\n\nconda install -c munch-group walls\n\n\npip install walls",
+    "text": "Installation\n\npipcondapixi\n\n\npip install git+https://github.com/munch-group/walls\n\n\nconda install -c munch-group walls   # once released\n\n\npixi workspace channel add munch-group\npixi add walls                        # once released\n\n\n\nwalls is not yet on PyPI or the munch-group conda channel, so for now install it from GitHub with pip.",
     "crumbs": [
       "Overview"
     ]
   },
   {
-    "objectID": "pages/overview.html#basic-use",
-    "href": "pages/overview.html#basic-use",
+    "objectID": "pages/overview.html#quick-start",
+    "href": "pages/overview.html#quick-start",
     "title": "Overview",
-    "section": "Basic use",
-    "text": "Basic use",
+    "section": "Quick start",
+    "text": "Quick start\nSet up the shared box home and pull the image once:\nwalls setup     # creates ~/claude-home and ~/claude-work, pulls the image, installs Claude Code\nwalls doctor    # check that everything is in place\nThen, in any project folder, open a box and run Claude Code inside it:\ncd /faststorage/project/my-analysis\nwalls           # opens a bash shell in a box; the folder is at /work\nclaude          # ...now run Claude Code, walled in to this folder\nOr run a single command instead of an interactive shell:\nwalls -- claude",
     "crumbs": [
       "Overview"
     ]
   },
   {
-    "objectID": "pages/overview.html#some-use-case",
-    "href": "pages/overview.html#some-use-case",
+    "objectID": "pages/overview.html#what-the-box-can-touch",
+    "href": "pages/overview.html#what-the-box-can-touch",
     "title": "Overview",
-    "section": "Some use case",
-    "text": "Some use case\nThe functionname function does … walls.modulename.functionname does … functionname does …\nLorem ipsum dolor sit amet, consectetur adipiscing elit. Duis sagittis posuere ligula sit amet lacinia. Duis dignissim pellentesque magna, rhoncus congue sapien finibus mollis. Ut eu sem laoreet, vehicula ipsum in, convallis erat. Vestibulum magna sem, blandit pulvinar augue sit amet, auctor malesuada sapien. Nullam faucibus leo eget eros hendrerit, non laoreet ipsum lacinia. Curabitur cursus diam elit, non tempus ante volutpat a. Quisque hendrerit blandit purus non fringilla. Integer sit amet elit viverra ante dapibus semper. Vestibulum viverra rutrum enim, at luctus enim posuere eu. Orci varius natoque penatibus et magnis dis parturient montes, nascetur ridiculus mus.\n\n# from walls.modulename import functionname\n# functionname(3, 4)\n\nLorem ipsum dolor sit amet, consectetur adipiscing elit. Duis sagittis posuere ligula sit amet lacinia. Duis dignissim pellentesque magna, rhoncus congue sapien finibus mollis. Ut eu sem laoreet, vehicula ipsum in, convallis erat. Vestibulum magna sem, blandit pulvinar augue sit amet, auctor malesuada sapien. Nullam faucibus leo eget eros hendrerit, non laoreet ipsum lacinia. Curabitur cursus diam elit, non tempus ante volutpat a. Quisque hendrerit blandit purus non fringilla. Integer sit amet elit viverra ante dapibus semper. Vestibulum viverra rutrum enim, at luctus enim posuere eu. Orci varius natoque penatibus et magnis dis parturient montes, nascetur ridiculus mus.\ncontents:\n  - MdRenderer\nLorem ipsum dolor sit amet, consectetur adipiscing elit. Duis sagittis posuere ligula sit amet lacinia. Duis dignissim pellentesque magna, rhoncus congue sapien finibus mollis. Ut eu sem laoreet, vehicula ipsum in, convallis erat. Vestibulum magna sem, blandit pulvinar augue sit amet, auctor malesuada sapien. Nullam faucibus leo eget eros hendrerit, non laoreet ipsum lacinia. Curabitur cursus diam elit, non tempus ante volutpat a. Quisque hendrerit blandit purus non fringilla. Integer sit amet elit viverra ante dapibus semper. Vestibulum viverra rutrum enim, at luctus enim posuere eu. Orci varius natoque penatibus et magnis dis parturient montes, nascetur ridiculus mus.",
+    "section": "What the box can touch",
+    "text": "What the box can touch\nInside the box:\n\nthe folder you started in is read-write (at /work, or at its real path with --workdir host);\nyour home is replaced by ~/claude-home, shared by every box, holding the Claude Code install and login;\n/tmp is private to the box and thrown away when it closes;\neverything else on the host is not mounted, and host processes are neither visible nor signalable.\n\nwalls refuses to wall in / or your whole home folder, and never gives a box write access to its own supporting folders.\n\nThe wall protects what is outside the folder, not the folder from what happens in it. After a box has worked somewhere, treat the folder’s contents as untrusted code: review git status and git diff before you run anything from it on the host.",
+    "crumbs": [
+      "Overview"
+    ]
+  },
+  {
+    "objectID": "pages/overview.html#everyday-options",
+    "href": "pages/overview.html#everyday-options",
+    "title": "Overview",
+    "section": "Everyday options",
+    "text": "Everyday options\nwalls /data/ref /data/db        # add read-only access to extra folders\nwalls --rw ../shared-results    # add a read-write folder\nwalls --workdir host            # mount the folder at its real path instead of /work\nwalls --dry-run                 # print the apptainer command and rcfile; start nothing\nSettings live in ~/.config/walls/config.toml, and can be set globally or per folder:\nwalls config set mounts.workdir host                         # for all boxes\nwalls config add mounts.ro /faststorage/project/ref --folder # only for this folder\nwalls config show --effective",
+    "crumbs": [
+      "Overview"
+    ]
+  },
+  {
+    "objectID": "pages/overview.html#inspecting-the-configuration-from-python",
+    "href": "pages/overview.html#inspecting-the-configuration-from-python",
+    "title": "Overview",
+    "section": "Inspecting the configuration from Python",
+    "text": "Inspecting the configuration from Python\nwalls is mostly a command-line tool, but its internals are importable. The effective settings — built-in defaults, then the global file, then a folder’s own settings — are what every box is built from. With an empty override you get the plain defaults:\n\nimport walls\nfrom walls import config\n\nconfig.effective({})\n\nFrom those settings, build_command assembles the exact apptainer exec … command — the same one walls --dry-run prints — and returns a Launch; execute then runs it. See effective and the rest of the API for the full surface.",
     "crumbs": [
       "Overview"
     ]
@@ -172,7 +202,7 @@
     "href": "pages/overview.html#learning-more",
     "title": "Overview",
     "section": "Learning more",
-    "text": "Learning more\nGo to the anvanced page to learn how to …\n\nExamples page: sites using quartodoc.",
+    "text": "Learning more\n\nAPI reference — every public function and class.\nExamples — walls in practice.",
     "crumbs": [
       "Overview"
     ]
