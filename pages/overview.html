@@ -186,7 +186,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#installation" id="toc-installation" class="nav-link" data-scroll-target="#installation">Installation</a></li>
   <li><a href="#quick-start" id="toc-quick-start" class="nav-link" data-scroll-target="#quick-start">Quick start</a></li>
   <li><a href="#what-the-walled-of-folder-can-touch" id="toc-what-the-walled-of-folder-can-touch" class="nav-link" data-scroll-target="#what-the-walled-of-folder-can-touch">What the walled of folder can touch</a></li>
-  <li><a href="#everyday-options" id="toc-everyday-options" class="nav-link" data-scroll-target="#everyday-options">Everyday options</a></li>
+  <li><a href="#everyday-options-and-configs" id="toc-everyday-options-and-configs" class="nav-link" data-scroll-target="#everyday-options-and-configs">Everyday options and configs</a></li>
   <li><a href="#claude-code" id="toc-claude-code" class="nav-link" data-scroll-target="#claude-code">Claude Code</a></li>
   <li><a href="#inspecting-the-configuration-from-python" id="toc-inspecting-the-configuration-from-python" class="nav-link" data-scroll-target="#inspecting-the-configuration-from-python">Inspecting the configuration from Python</a></li>
   <li><a href="#learning-more" id="toc-learning-more" class="nav-link" data-scroll-target="#learning-more">Learning more</a></li>
@@ -255,10 +255,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> doctor    <span class="co"># check that everything is in place</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Then, in any project folder, open a container and run Claude Code inside it:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> /faststorage/project/my-analysis</span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span>           <span class="co"># opens a bash shell in a container; the folder is at /work</span></span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="ex">claude</span>          <span class="co"># ...now run Claude Code, walled in to this folder</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--pty</span> walls  <span class="co"># opens a bash shell in a container; the folder is at /work</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="ex">claude</span>            <span class="co"># ...now run Claude Code, walled in to this folder</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Or run a single command instead of an interactive shell:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> <span class="at">--</span> claude</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--pty</span> walls <span class="at">--</span> claude</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 <section id="what-the-walled-of-folder-can-touch" class="level2">
 <h2 class="anchored" data-anchor-id="what-the-walled-of-folder-can-touch">What the walled of folder can touch</h2>
@@ -274,8 +274,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>The wall protects what is <em>outside</em> the folder, not the folder from what happens in it. After a container has worked somewhere, treat the folder’s contents as untrusted code: review <code>git status</code> and <code>git diff</code> before you run anything from it on the host.</p>
 </blockquote>
 </section>
-<section id="everyday-options" class="level2">
-<h2 class="anchored" data-anchor-id="everyday-options">Everyday options</h2>
+<section id="everyday-options-and-configs" class="level2">
+<h2 class="anchored" data-anchor-id="everyday-options-and-configs">Everyday options and configs</h2>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> /data/ref /data/db        <span class="co"># add read-only access to extra folders</span></span>
 <span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> <span class="at">--rw</span> ../shared-results    <span class="co"># add a read-write folder</span></span>
 <span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> <span class="at">--workdir</span> host            <span class="co"># mount the folder at its real path instead of /work</span></span>
@@ -291,17 +291,23 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--pty</span> walls <span class="at">--</span> claude</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>You can of course add <code>srun</code> options right after “srun”, <code>walls</code> options right after “walls”, and <code>claude</code> options right after “claude”. Here is how you let Claude work and write files in <code>/faststorage/project/primatediversity/people/kmt</code> and be able to read (but not write) files in <code>/faststorage/project/primatediversity/data</code>:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> /faststorage/project/primatediversity/people/kmt</span>
-<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--time</span> 08:00:00 <span class="at">--mem</span> 8g <span class="at">--account</span> primatediversity <span class="at">--pty</span> walls <span class="at">--ro</span> /faststorage/project/primatediversity/data <span class="at">--workdir</span> host <span class="at">--</span> claude</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--time</span> 08:00:00 <span class="at">--mem</span> 8g <span class="at">--account</span> primatediversity <span class="at">--pty</span> walls /faststorage/project/primatediversity/data <span class="at">--workdir</span> host <span class="at">--</span> claude</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>--time 08:00:00 --mem 8g --account primatediversity</code> makes it run for (at most) eight hours with 8g memory under the primatediversity account. <code>--workdir host</code> makes the <code>pwd</code> in the container the same as on the host.</p>
+<p>If you always use the same walls options in a folder, you can set them as folder configs:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> /faststorage/project/primatediversity/people/kmt</span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config add mounts.ro /faststorage/project/primatediversity/data <span class="at">--folder</span></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set mounts.workdir host <span class="at">--folder</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>That way the command above becomes:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--time</span> 08:00:00 <span class="at">--mem</span> 8g <span class="at">--account</span> primatediversity <span class="at">--pty</span> walls <span class="at">--</span> claude</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 <section id="inspecting-the-configuration-from-python" class="level2">
 <h2 class="anchored" data-anchor-id="inspecting-the-configuration-from-python">Inspecting the configuration from Python</h2>
 <p>walls is mostly a command-line tool, but its internals are importable. The <em>effective</em> settings — built-in defaults, then the global file, then a folder’s own settings — are what every box is built from. With an empty override you get the plain defaults:</p>
 <div id="cell-5" class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> walls</span>
-<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> walls <span class="im">import</span> config</span>
-<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>config.effective({})</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> walls</span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> walls <span class="im">import</span> config</span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>config.effective({})</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <p>From those settings, <a href="../api/build_command.html#walls.launch.build_command">build_command</a> assembles the exact <code>apptainer exec …</code> command — the same one <code>walls --dry-run</code> prints — and returns a <a href="../api/Launch.html#walls.launch.Launch">Launch</a>; <a href="../api/execute.html#walls.launch.execute">execute</a> then runs it. See <a href="../api/effective.html#walls.config.effective">effective</a> and the rest of the API for the full surface.</p>
 </section>
