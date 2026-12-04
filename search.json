@@ -188,6 +188,16 @@
     ]
   },
   {
+    "objectID": "pages/overview.html#claude-code",
+    "href": "pages/overview.html#claude-code",
+    "title": "Overview",
+    "section": "Claude Code",
+    "text": "Claude Code\nStart Claude Code on a compute node to run for (at most) eight hours:\nsrun --pty walls -- claude\nYou can of course add srun options right after “srun”, walls options right after “walls”, and claude options right after “claude”. Here is how you let Claude work and write files in /faststorage/project/primatediversity/people/kmt and be able to read (but not write) files in /faststorage/project/primatediversity/data:\ncd /faststorage/project/primatediversity/people/kmt\nsrun --time 08:00:00 --mem 8g --account primatediversity --pty walls --ro /faststorage/project/primatediversity/data --workdir host -- claude\n--time 08:00:00 --mem 8g --account primatediversity makes it run for (at most) eight hours with 8g memory under the primatediversity account. --workdir host makes the pwd in the container the same as on the host.",
+    "crumbs": [
+      "Overview"
+    ]
+  },
+  {
     "objectID": "pages/overview.html#inspecting-the-configuration-from-python",
     "href": "pages/overview.html#inspecting-the-configuration-from-python",
     "title": "Overview",

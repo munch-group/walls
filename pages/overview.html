@@ -187,6 +187,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#quick-start" id="toc-quick-start" class="nav-link" data-scroll-target="#quick-start">Quick start</a></li>
   <li><a href="#what-the-walled-of-folder-can-touch" id="toc-what-the-walled-of-folder-can-touch" class="nav-link" data-scroll-target="#what-the-walled-of-folder-can-touch">What the walled of folder can touch</a></li>
   <li><a href="#everyday-options" id="toc-everyday-options" class="nav-link" data-scroll-target="#everyday-options">Everyday options</a></li>
+  <li><a href="#claude-code" id="toc-claude-code" class="nav-link" data-scroll-target="#claude-code">Claude Code</a></li>
   <li><a href="#inspecting-the-configuration-from-python" id="toc-inspecting-the-configuration-from-python" class="nav-link" data-scroll-target="#inspecting-the-configuration-from-python">Inspecting the configuration from Python</a></li>
   <li><a href="#learning-more" id="toc-learning-more" class="nav-link" data-scroll-target="#learning-more">Learning more</a></li>
   </ul>
@@ -284,14 +285,23 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config add mounts.ro /faststorage/project/ref <span class="at">--folder</span> <span class="co"># only walls run in this folder</span></span>
 <span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config show <span class="at">--effective</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
+<section id="claude-code" class="level2">
+<h2 class="anchored" data-anchor-id="claude-code">Claude Code</h2>
+<p>Start Claude Code on a compute node to run for (at most) eight hours:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--pty</span> walls <span class="at">--</span> claude</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>You can of course add <code>srun</code> options right after “srun”, <code>walls</code> options right after “walls”, and <code>claude</code> options right after “claude”. Here is how you let Claude work and write files in <code>/faststorage/project/primatediversity/people/kmt</code> and be able to read (but not write) files in <code>/faststorage/project/primatediversity/data</code>:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> /faststorage/project/primatediversity/people/kmt</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--time</span> 08:00:00 <span class="at">--mem</span> 8g <span class="at">--account</span> primatediversity <span class="at">--pty</span> walls <span class="at">--ro</span> /faststorage/project/primatediversity/data <span class="at">--workdir</span> host <span class="at">--</span> claude</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>--time 08:00:00 --mem 8g --account primatediversity</code> makes it run for (at most) eight hours with 8g memory under the primatediversity account. <code>--workdir host</code> makes the <code>pwd</code> in the container the same as on the host.</p>
+</section>
 <section id="inspecting-the-configuration-from-python" class="level2">
 <h2 class="anchored" data-anchor-id="inspecting-the-configuration-from-python">Inspecting the configuration from Python</h2>
 <p>walls is mostly a command-line tool, but its internals are importable. The <em>effective</em> settings — built-in defaults, then the global file, then a folder’s own settings — are what every box is built from. With an empty override you get the plain defaults:</p>
-<div id="cell-4" class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> walls</span>
-<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> walls <span class="im">import</span> config</span>
-<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>config.effective({})</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div id="cell-5" class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> walls</span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> walls <span class="im">import</span> config</span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>config.effective({})</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <p>From those settings, <a href="../api/build_command.html#walls.launch.build_command">build_command</a> assembles the exact <code>apptainer exec …</code> command — the same one <code>walls --dry-run</code> prints — and returns a <a href="../api/Launch.html#walls.launch.Launch">Launch</a>; <a href="../api/execute.html#walls.launch.execute">execute</a> then runs it. See <a href="../api/effective.html#walls.config.effective">effective</a> and the rest of the API for the full surface.</p>
 </section>
