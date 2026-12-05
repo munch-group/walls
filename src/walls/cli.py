@@ -16,7 +16,30 @@ from . import images as I
 from . import provision as P
 from .launch import NO_PRIVATE_PID, LaunchError, build_command, execute
 
-_FOLDER_HELP = "Apply to a folder instead of globally (no value: the current folder)."
+_FOLDER_HELP = "Apply to the folder DIR instead of the current folder."
+_GLOBAL_HELP = "Apply globally instead of to the current folder."
+
+
+def _scope_options(fn):
+    """Add --global and --folder DIR to a command that changes settings."""
+    fn = click.option("--folder", is_flag=False, flag_value=".", metavar="DIR", help=_FOLDER_HELP)(fn)
+    return click.option("--global", "global_", is_flag=True, help=_GLOBAL_HELP)(fn)
+
+
+def _scope(global_: bool, folder: Optional[str]) -> Optional[str]:
+    """Return the folder a setting applies to, or None for a global setting.
+
+    Without --global and --folder that is the current folder.
+    """
+    if global_ and folder is not None:
+        _fail("use either --global or --folder, not both")
+    if global_:
+        return None
+    return folder if folder is not None else os.getcwd()
+
+
+def _where(folder: Optional[str]) -> str:
+    return f" for {C.folder_key(folder)}" if folder is not None else " (global)"
 
 
 def _fail(msg: str) -> None:
@@ -103,7 +126,7 @@ def walls() -> None:
     First time:   walls setup
     Every time:   cd my-project && walls
     Run a tool:   walls -- claude
-    More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref --folder)
+    More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
     """
 
 
@@ -261,7 +284,7 @@ def setup(yes: bool, no_image: bool, no_claude: bool, private_pid: Optional[bool
     img = I.image_path(cfg, None)
     if not img.exists():
         click.echo(f"The default image {img} is missing: fetch it with 'walls image pull', or choose "
-                   "another with 'walls image use NAME' (see 'walls image list').")
+                   "another with 'walls image use NAME --global' (see 'walls image list').")
 
     if not no_claude and not P.claude_installed(cfg):
         if not img.exists():
@@ -402,9 +425,10 @@ def image_list() -> None:
 
 @image.command("use")
 @click.argument("name")
-@click.option("--folder", is_flag=False, flag_value=".", help=_FOLDER_HELP)
-def image_use(name: str, folder: Optional[str]) -> None:
-    """Make NAME the default image (globally or for a folder)."""
+@_scope_options
+def image_use(name: str, global_: bool, folder: Optional[str]) -> None:
+    """Make NAME the default image for the current folder (or --global)."""
+    folder = _scope(global_, folder)
     cfg = _cfg()
     try:
         I.resolve_existing(cfg, name)
@@ -435,8 +459,6 @@ def image_rm(name: str, yes: bool) -> None:
 # config
 # --------------------------------------------------------------------------
 
-def _where(folder: Optional[str]) -> str:
-    return f" for {C.folder_key(folder)}" if folder is not None else ""
 
 
 @walls.group()
@@ -453,9 +475,10 @@ def config() -> None:
       shell.prompt_prefix, shell.env_pass
       path.mount_host_path, path.exclude
 
-    Settings apply globally, or with --folder to one folder only. Folder
-    settings are stored in the global file, never in the folder itself.
-    Lists from both levels are combined.
+    Changes apply to the current folder only (--folder DIR for another one);
+    add --global to make them apply to all folders. Folder settings are stored
+    in the global file, never in the folder itself. Lists from both levels
+    are combined.
     """
 
 
@@ -466,19 +489,20 @@ def config_path_cmd() -> None:
 
 
 @config.command("show")
-@click.option("--folder", is_flag=False, flag_value=".", help="Show a folder's own settings (no value: the current folder).")
+@click.option("--global", "global_", is_flag=True, help="Show the whole config file: the global settings and those of every folder.")
+@click.option("--folder", is_flag=False, flag_value=".", metavar="DIR", help="Show the settings of the folder DIR instead of the current folder.")
 @click.option("--effective", is_flag=True, help="Show the merged settings (defaults, global, folder).")
-def config_show(folder: Optional[str], effective: bool) -> None:
-    """Show the config file, a folder's settings or the effective settings."""
+def config_show(global_: bool, folder: Optional[str], effective: bool) -> None:
+    """Show the current folder's own settings, the config file or the effective settings."""
     raw = _load_raw()
+    target = _scope(global_, folder)
     if effective:
-        target = folder if folder is not None else os.getcwd()
-        click.echo(f"# effective settings for {C.folder_key(target)}")
+        click.echo(f"# effective settings{_where(target)}")
         click.echo(C.dumps(C.effective(raw, target)))
-    elif folder is not None:
-        table = raw.get("folders", {}).get(C.folder_key(folder), {})
-        click.echo(f"# settings for {C.folder_key(folder)}")
-        click.echo(C.dumps(table) if table else "# (none)")
+    elif target is not None:
+        table = raw.get("folders", {}).get(C.folder_key(target), {})
+        click.echo(f"# settings{_where(target)}")
+        click.echo(C.dumps(table) if table else "# (none: the global settings apply; see --global and --effective)")
     else:
         click.echo(f"# {C.config_path()}")
         click.echo(C.dumps(raw) if raw else "# (empty: built-in defaults apply; see --effective)")
@@ -510,16 +534,17 @@ def _edit(fn, folder: Optional[str], *args) -> object:
 @config.command("set")
 @click.argument("key")
 @click.argument("values", nargs=-1, required=True)
-@click.option("--folder", is_flag=False, flag_value=".", help=_FOLDER_HELP)
-def config_set(key: str, values: Sequence[str], folder: Optional[str]) -> None:
+@_scope_options
+def config_set(key: str, values: Sequence[str], global_: bool, folder: Optional[str]) -> None:
     """Set KEY to VALUES (lists take several values and replace the list).
 
     \b
     Examples:
-      walls config set shell.import_aliases true
-      walls config set path.mount_host_path false --folder
+      walls config set path.mount_host_path false
       walls config set mounts.ro /data/ref /data/db --folder ~/proj
+      walls config set shell.import_aliases true --global
     """
+    folder = _scope(global_, folder)
     try:
         value = C.parse_value(key, list(values))
     except C.ConfigError as exc:
@@ -530,9 +555,10 @@ def config_set(key: str, values: Sequence[str], folder: Optional[str]) -> None:
 
 @config.command("unset")
 @click.argument("key")
-@click.option("--folder", is_flag=False, flag_value=".", help=_FOLDER_HELP)
-def config_unset(key: str, folder: Optional[str]) -> None:
+@_scope_options
+def config_unset(key: str, global_: bool, folder: Optional[str]) -> None:
     """Remove KEY, so the inherited value applies again."""
+    folder = _scope(global_, folder)
     removed = _edit(C.unset_value, folder, key)
     click.echo(f"unset {key}{_where(folder)}" if removed else f"{key} was not set{_where(folder)}")
 
@@ -540,9 +566,10 @@ def config_unset(key: str, folder: Optional[str]) -> None:
 @config.command("add")
 @click.argument("key")
 @click.argument("values", nargs=-1, required=True)
-@click.option("--folder", is_flag=False, flag_value=".", help=_FOLDER_HELP)
-def config_add(key: str, values: Sequence[str], folder: Optional[str]) -> None:
+@_scope_options
+def config_add(key: str, values: Sequence[str], global_: bool, folder: Optional[str]) -> None:
     """Append VALUES to the list KEY (e.g. mounts.ro)."""
+    folder = _scope(global_, folder)
     try:
         vals = C.parse_value(key, list(values))
     except C.ConfigError as exc:
@@ -556,9 +583,10 @@ def config_add(key: str, values: Sequence[str], folder: Optional[str]) -> None:
 @config.command("remove")
 @click.argument("key")
 @click.argument("values", nargs=-1, required=True)
-@click.option("--folder", is_flag=False, flag_value=".", help=_FOLDER_HELP)
-def config_remove(key: str, values: Sequence[str], folder: Optional[str]) -> None:
+@_scope_options
+def config_remove(key: str, values: Sequence[str], global_: bool, folder: Optional[str]) -> None:
     """Remove VALUES from the list KEY."""
+    folder = _scope(global_, folder)
     try:
         vals = C.parse_value(key, list(values))
     except C.ConfigError as exc:

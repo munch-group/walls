@@ -36,7 +36,7 @@ _RESERVED_TOP = frozenset({
 #: Appended to every refusal to mirror the walled folder at its host path.
 _WORKDIR_HINT = (
     "To mount the folder at /work instead, run 'walls --workdir /work', or "
-    "'walls config set mounts.workdir /work --folder' to keep that for this folder."
+    "'walls config set mounts.workdir /work' to keep that for this folder."
 )
 
 
@@ -415,7 +415,7 @@ NO_PRIVATE_PID = (
     "/proc). Start the box on a host that allows it, such as a compute node "
     "('srun --pty walls'). To start it here anyway, in a box that can see all host "
     "processes and signal your own, use 'walls --no-private-pid' or "
-    "'walls config set apptainer.private_pid false'."
+    "'walls config set apptainer.private_pid false --global'."
 )
 
 

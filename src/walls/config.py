@@ -334,7 +334,7 @@ def set_value(raw: Config, key: str, value: Any, folder: Optional[str] = None) -
     """Set *key* to *value* globally or for *folder*."""
     s, k = split_key(key)
     if folder is not None and key in GLOBAL_ONLY_KEYS:
-        raise ConfigError(f"{key} can only be set globally")
+        raise ConfigError(f"{key} can only be set globally (walls config set --global)")
     tgt = _target(raw, folder, create=True)
     tgt.setdefault(s, {})[k] = value
 

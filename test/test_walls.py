@@ -416,7 +416,7 @@ def test_workdir_default_fails_instead_of_falling_back(env, cwd):
     msg = str(exc.value)
     assert "at its own path" in msg
     assert "walls --workdir /work" in msg
-    assert "walls config set mounts.workdir /work --folder" in msg
+    assert "walls config set mounts.workdir /work'" in msg
 
 
 def test_cli_default_workdir_fails_with_a_message(env, monkeypatch):
@@ -522,9 +522,9 @@ def test_colour_aliases_and_variables_by_default(env):
 def test_cli_config_and_dry_run(env, monkeypatch):
     runner = CliRunner()
     monkeypatch.chdir(env["proj"])
-    r = runner.invoke(walls, ["config", "set", "shell.import_aliases", "true", "--folder"])
+    r = runner.invoke(walls, ["config", "set", "shell.import_aliases", "true"])
     assert r.exit_code == 0, r.output
-    r = runner.invoke(walls, ["config", "show", "--folder"])
+    r = runner.invoke(walls, ["config", "show"])
     assert "import_aliases = true" in r.output
     r = runner.invoke(walls, ["config", "get", "shell.import_aliases"])
     assert r.output.strip() == "true"
@@ -536,6 +536,39 @@ def test_cli_config_and_dry_run(env, monkeypatch):
     assert r.exit_code == 0, r.output
     assert "apptainer exec" in r.output
     assert r.output.rstrip().endswith("walls claude -c")
+
+
+def test_cli_config_scope(env, monkeypatch):
+    """Changes go to the current folder unless --global or --folder DIR is given."""
+    runner = CliRunner()
+    proj, other = str(env["proj"]), str(env["tmp"] / "shared")
+    monkeypatch.chdir(proj)
+    assert runner.invoke(walls, ["config", "add", "mounts.ro", other]).exit_code == 0
+    raw = C.load_raw()
+    assert raw["folders"][C.folder_key(proj)]["mounts"]["ro"] == [other]
+    assert "mounts" not in raw
+
+    assert runner.invoke(walls, ["config", "set", "shell.prompt_prefix", "g", "--global"]).exit_code == 0
+    assert runner.invoke(walls, ["config", "set", "shell.prompt_prefix", "o", "--folder", other]).exit_code == 0
+    raw = C.load_raw()
+    assert raw["shell"]["prompt_prefix"] == "g"
+    assert raw["folders"][C.folder_key(other)]["shell"]["prompt_prefix"] == "o"
+    assert "shell" not in raw["folders"][C.folder_key(proj)]
+
+    r = runner.invoke(walls, ["config", "show"])
+    assert "ro = " in r.output and "prompt_prefix" not in r.output
+    r = runner.invoke(walls, ["config", "show", "--global"])
+    assert 'prompt_prefix = "g"' in r.output and "folders" in r.output
+
+    assert runner.invoke(walls, ["config", "remove", "mounts.ro", other]).exit_code == 0
+    assert C.load_raw()["folders"][C.folder_key(proj)]["mounts"]["ro"] == []
+    assert runner.invoke(walls, ["config", "unset", "shell.prompt_prefix", "--global"]).exit_code == 0
+    assert "shell" not in C.load_raw()
+
+    r = runner.invoke(walls, ["config", "set", "shell.prompt", "host", "--global", "--folder", other])
+    assert r.exit_code != 0 and "not both" in r.output
+    r = runner.invoke(walls, ["config", "set", "paths.home", "/x"])
+    assert r.exit_code != 0 and "--global" in r.output
 
 
 def test_cli_default_runs_with_positional_dirs(env, monkeypatch):

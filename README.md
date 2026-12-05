@@ -72,7 +72,7 @@ walls image pull                                   # image.source, named 'ubuntu
 walls image pull docker://ubuntu:24.04 --name plain
 walls image build my.def --name custom --fakeroot
 walls image list
-walls image use ubuntu [--folder]                  # default for all boxes, or for this folder
+walls image use ubuntu [--global]                  # default for this folder, or for all boxes
 walls image rm ubuntu
 ```
 
@@ -92,13 +92,14 @@ walls setup --no-private-pid
 ### Configuration
 
 ```bash
-walls config show [--effective] [--folder [DIR]]
+walls config show [--effective] [--global | --folder DIR]
 walls config get  shell.import_aliases
-walls config set  shell.import_aliases true             # globally
-walls config set  path.mount_host_path false --folder   # only for the current folder
-walls config add  mounts.ro /faststorage/project/ref --folder
-walls config remove mounts.ro /faststorage/project/ref --folder
-walls config unset path.mount_host_path --folder
+walls config set  path.mount_host_path false            # only for the current folder
+walls config set  shell.import_aliases true --global    # for all folders
+walls config add  mounts.ro /faststorage/project/ref
+walls config remove mounts.ro /faststorage/project/ref
+walls config unset path.mount_host_path
+walls config set  mounts.ro /data/ref --folder ~/proj   # for another folder
 walls config folders [--prune]                          # folders with their own settings
 walls config edit                                       # $EDITOR, validated afterwards
 ```
@@ -139,7 +140,7 @@ List settings (such as `mounts.ro`) from different levels are combined rather th
 
 **Colours.** A box colours command output the way your host terminal does. The colour variables in `shell.env_pass` are passed in, and with `shell.import_color_aliases` (on by default) walls copies the host aliases that only run a command with a `--color` option, such as `ls='ls --color=auto'` or `ll='ls -l --color=auto'`. Other aliases are left out unless `shell.import_aliases` is on. `walls --no-aliases` starts a box without any host aliases. Colour settings kept in files in your host home, such as `~/.gitconfig` or `~/.dircolors`, are not copied.
 
-**Working directory.** By default (`mounts.workdir host`) the walled folder is mounted at its own host path and that is the box's working directory, so an absolute path is the same inside and outside the box and tools that print or store paths behave the same way. Any parent folders the box does not already have are created as empty **read-only** mounts, so a stray write to a parent fails with "Read-only file system" rather than silently going to the box's throwaway overlay and vanishing when the box closes. walls cannot do this when the real path sits under a system directory the box provides itself (such as `/tmp`, `/usr` or `/opt`), or where it would hide the box home or Claude Code's install. It then starts no box and says why; it does not fall back to another mount point. To mount the folder at a fixed path instead, run `walls --workdir /work` for one run or `walls config set mounts.workdir /work --folder` to keep it for that folder. With a fixed path, every such folder has the same path in the box, and tools that store settings per path (Claude Code keeps its sessions that way, in the shared box home) cannot tell the folders apart.
+**Working directory.** By default (`mounts.workdir host`) the walled folder is mounted at its own host path and that is the box's working directory, so an absolute path is the same inside and outside the box and tools that print or store paths behave the same way. Any parent folders the box does not already have are created as empty **read-only** mounts, so a stray write to a parent fails with "Read-only file system" rather than silently going to the box's throwaway overlay and vanishing when the box closes. walls cannot do this when the real path sits under a system directory the box provides itself (such as `/tmp`, `/usr` or `/opt`), or where it would hide the box home or Claude Code's install. It then starts no box and says why; it does not fall back to another mount point. To mount the folder at a fixed path instead, run `walls --workdir /work` for one run or `walls config set mounts.workdir /work` to keep it for that folder. With a fixed path, every such folder has the same path in the box, and tools that store settings per path (Claude Code keeps its sessions that way, in the shared box home) cannot tell the folders apart.
 
 **Host PATH.** By default the folders on your host `PATH` are mounted read-only in the box and appended to its `PATH`, so the programs you have on the host are there in the box too. `walls --no-host-path` starts a box without them, and `path.mount_host_path false` turns this off for good. The `PATH` is the one of the shell that starts `walls`, so an environment activated there is part of it. This widens what a box can **read**: everything in the mounted folders, not only the programs. For a `PATH` entry ending in `/bin`, walls mounts the parent prefix so that the rest of the installation is available too: a conda env's `bin/python` needs the env's `lib/`. So an entry such as `/faststorage/project/x/bin` makes all of `/faststorage/project/x` readable in the box; run `walls --dry-run` to see what is mounted. The parent is not used if it is `/`, a top-level folder, or your home folder. The mounts are read-only, so installing into them from a box fails (for example `pixi global install` when `~/.pixi` is mounted). Host entries are appended after the box's own `PATH`, so the image's tools win. A `PATH` entry inside the walled folder, such as the `bin` of a pixi or conda environment kept in the project, needs no mount of its own: it is added to the box `PATH` at the path the folder has in the box (under `/work` with `mounts.workdir /work`, where an environment that stores its own path may still not run). Every skipped entry is reported at each start: an entry is skipped with a warning if mounting it would hide something in the box home, e.g. `~/.local`, where Claude Code is installed. An empty folder in the box home does not count: the container runtime leaves one behind as the mount point.
 
