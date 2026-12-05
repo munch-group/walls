@@ -56,7 +56,7 @@ website:
       style: floating
       align: left
       contents:
-        - pages/overview.ipynb
+        - pages/overview.qmd
         # - section: "Examples"
         #   contents:
         #     - pages/example.ipynb                   

@@ -1,0 +1,153 @@
+---
+title: Overview
+aliases:
+  - ../index.html
+---
+
+`walls` is linux tool for SLURM clusters made to "wall off" the current folder from the remaining file system so Claude Code (or any other command) cannot write to files in other folders. It does this by launching an [Apptainer/Singularity](https://apptainer.org) container where only the folder you start it in is writable. Everything else on the host is mounted read-only or not mounted at all. It is meant for large, shared file servers. There, you, and therefore any agent you launch, can usually write to many files that belong to many people. A walled box keeps a Claude Code session, or a script it writes, from touching anything outside the project folder you chose.
+
+`walls` make an effort to make itself as transparent as possible: 
+
+- Paths in your PATH  are mounted read-only so most installed packages and tools work as expected (as long as glibc and other libraries are at least as new as on your host)
+- The container creates nested empty read-only folders to make `pwd` return the right path inside the container.
+- Aliases from ~/.bashrc are captured.
+
+## Requirements
+
+- Linux with [Apptainer](https://apptainer.org) (or Singularity) installed, and user namespaces enabled.
+- A few GB of free space for the container image.
+
+## Installation
+
+::: {.panel-tabset}
+
+## pip
+
+```bash
+pip install git+https://github.com/munch-group/walls
+```
+
+## conda
+
+```bash
+conda install -c munch-group walls   # once released
+```
+
+## pixi
+
+```bash
+pixi workspace channel add munch-group
+pixi add walls                        # once released
+```
+
+:::
+
+`walls` is not yet on PyPI or the munch-group conda channel, so for now install it from GitHub with `pip`.
+
+## Quick start
+
+Set up the shared home for claude and pull the image once:
+
+```bash
+srun walls setup --yes    # creates ~/.walls, pulls the image, installs Claude Code
+```
+
+Then, in any project folder, open a container and run Claude Code inside it:
+
+```bash
+cd /faststorage/project/my-analysis
+srun --pty walls  # opens a bash shell in a container; the folder is at the same path
+claude            # ...now run Claude Code, walled in to this folder
+```
+
+Or run a single command instead of an interactive shell:
+
+```bash
+srun --pty walls -- claude
+```
+
+
+## What the walled of folder can touch
+
+Inside the container:
+
+- the folder you started in is **read-write** (at its real path, or at another path with `--workdir`);
+- your home is replaced by `~/.walls/home`, shared by every container, holding the Claude Code install and login;
+- `/tmp` is private to the container and thrown away when it closes;
+- everything else on the host is **not mounted**, and host processes are neither visible nor signalable.
+
+walls refuses to wall in `/` or your whole home folder, and never gives a container write access to its own supporting folders.
+
+> The wall protects what is *outside* the folder, not the folder from what happens in it. After a container has worked somewhere, treat the folder's contents as untrusted code: review `git status` and `git diff` before you run anything from it on the host.
+
+## Everyday options
+
+```bash
+walls /data/ref /data/db        # add read-only access to extra folders
+walls --rw ../shared-results    # add a read-write folder
+walls --workdir /work           # mount the folder at /work instead of its real path
+walls --no-host-path            # do not mount the folders on your PATH
+walls --dry-run                 # print the apptainer command and rcfile; start nothing
+```
+
+## Settings
+
+Settings live in `~/.walls/config.toml`, and can be set per folder or globally:
+
+```bash
+walls config set mounts.workdir /work --global        # for walls run in all folders
+walls config add mounts.ro /faststorage/project/ref   # only walls run in this folder
+walls config show --effective
+```
+
+## Claude Code
+
+Start Claude Code on a compute node to run for (at most) eight hours:
+
+```bash
+srun --pty walls -- claude
+```
+
+Replace `claude` with `pixi run claude` to run it in a pixi env. You can of course also add `srun` options right after "srun", `walls` options right after "walls", and `claude` options right after "claude". 
+
+Here is how you let Claude work and write files in 
+
+    /faststorage/project/primatediversity/people/kmt
+    
+and be able to read (but not write) files in
+
+    /faststorage/project/primatediversity/data
+
+```bash
+cd /faststorage/project/primatediversity/people/kmt
+srun --time 08:00:00 --mem 8g --account primatediversity --pty walls /faststorage/project/primatediversity/data -- claude
+```
+`--time 08:00:00 --mem 8g --account primatediversity` makes it run for (at most) eight hours with 8g memory under the primatediversity account. The `pwd` in the container is the same as on the host. 
+
+If you always use the same walls options in a folder, you can set them as folder configs:
+
+```bash
+cd /faststorage/project/primatediversity/people/kmt
+walls config add mounts.ro /faststorage/project/primatediversity/data
+```
+
+That way the command above becomes:
+
+```bash
+srun --time 08:00:00 --mem 8g --account primatediversity --pty walls -- claude
+```
+
+::: {.callout-tip}
+
+## Claude with slurm-code
+
+If you use [slurm-code](https://munch-group.org/slurm-code) to launch VS Code on a compute node, all you need to do is open VS Code's terminal and run `walls -- claude`.
+
+:::
+
+
+## Learning more
+
+- [API reference](../api/index.qmd) — every public function and class.
+
+
