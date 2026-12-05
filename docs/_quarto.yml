@@ -43,6 +43,8 @@ website:
     left:
       - href: api/
         text: API reference
+      - href: pages/cli.qmd
+        text: CLI reference
       # - href: gallery/
       #   text: Gallery
     right:

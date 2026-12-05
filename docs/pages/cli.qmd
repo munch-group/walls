@@ -1,0 +1,388 @@
+---
+title: Command line
+# Help text is prose, not markdown. With pandoc's `smart` extension on, the two
+# hyphens of an option such as --global would be rendered as a dash.
+from: markdown-smart
+---
+
+Every command, as `walls --help` reports it.
+
+Without a subcommand, `walls` runs [`walls run`](#walls-run): `walls`,
+`walls /data/ref` and `walls --ro /data/ref -- claude` all start a box in the
+current folder. Everything after `--` is the command to run in the box instead
+of an interactive bash.
+
+::: {.callout-note collapse="true" title="Where settings come from"}
+Settings are kept in `~/.walls/config.toml` (or under `$WALLS_HOME`), never in
+the walled folder itself. A command that changes a setting applies it to the
+current folder unless it is given `--folder DIR` or `--global`. The settings of
+a folder are laid over the global ones, which are laid over the built-in
+defaults, and lists from both levels are combined.
+[`walls config show --effective`](#walls-config-show) prints the result.
+:::
+
+## `walls` {#walls}
+
+```console
+walls [OPTIONS] COMMAND [ARGS]...
+```
+
+Wall in Claude Code (or anything else) to the current folder.
+
+Run `walls` in a project folder to start a bash shell in an Apptainer box
+where only that folder is writable (at its own path). Start `claude` there.
+
+```text
+First time:   walls setup
+Every time:   cd my-project && walls
+Run a tool:   walls -- claude
+More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
+```
+
+| Option | |
+|---|---|
+| `--version` | Show the version and exit. |
+
+| Subcommand | |
+|---|---|
+| [`walls claude`](#walls-claude) | Install or update Claude Code in the shared box home. |
+| [`walls config`](#walls-config) | Show and change settings in \~/.walls/config.toml. |
+| [`walls doctor`](#walls-doctor) | Check the runtime, image, box home folder and the current folder. |
+| [`walls image`](#walls-image) | Download, build, list and select .sif images. |
+| [`walls run`](#walls-run) | Start a box in the current folder: `walls [DIRS...] [-- CMD...]`. |
+| [`walls setup`](#walls-setup) | One-time setup: folders, config file, default image and Claude Code. |
+
+### `walls claude` {#walls-claude}
+
+```console
+walls claude [OPTIONS] COMMAND [ARGS]...
+```
+
+Install or update Claude Code in the shared box home.
+
+| Subcommand | |
+|---|---|
+| [`walls claude install`](#walls-claude-install) | Install Claude Code with the official installer, inside a box. |
+| [`walls claude update`](#walls-claude-update) | Run `claude update` inside a box. |
+
+#### `walls claude install` {#walls-claude-install}
+
+```console
+walls claude install [OPTIONS]
+```
+
+Install Claude Code with the official installer, inside a box.
+
+| Option | |
+|---|---|
+| `--private-pid / --no-private-pid` | Override apptainer.private_pid for the box this command runs in. |
+
+#### `walls claude update` {#walls-claude-update}
+
+```console
+walls claude update [OPTIONS]
+```
+
+Run `claude update` inside a box.
+
+| Option | |
+|---|---|
+| `--private-pid / --no-private-pid` | Override apptainer.private_pid for the box this command runs in. |
+
+### `walls config` {#walls-config}
+
+```console
+walls config [OPTIONS] COMMAND [ARGS]...
+```
+
+Show and change settings in \~/.walls/config.toml.
+
+```text
+Keys:
+  paths.home, paths.work, paths.images   (global only)
+  image.default, image.source, image.source_name
+  apptainer.binary, apptainer.private_pid, apptainer.extra_args
+  mounts.ro, mounts.rw, mounts.workdir
+  shell.import_aliases, shell.import_color_aliases, shell.prompt,
+  shell.prompt_prefix, shell.env_pass
+  path.mount_host_path, path.exclude
+```
+
+Changes apply to the current folder only (--folder DIR for another one);
+add --global to make them apply to all folders. Folder settings are stored
+in the global file, never in the folder itself. Lists from both levels
+are combined.
+
+| Subcommand | |
+|---|---|
+| [`walls config add`](#walls-config-add) | Append VALUES to the list KEY (such as mounts.ro). |
+| [`walls config edit`](#walls-config-edit) | Open the config file in \$EDITOR (validated after saving). |
+| [`walls config folders`](#walls-config-folders) | List folders that have their own settings. |
+| [`walls config get`](#walls-config-get) | Print the effective value of KEY. |
+| [`walls config path`](#walls-config-path) | Print the path of the config file. |
+| [`walls config remove`](#walls-config-remove) | Remove VALUES from the list KEY. |
+| [`walls config set`](#walls-config-set) | Set KEY to VALUES (lists take several values and replace the list). |
+| [`walls config show`](#walls-config-show) | Show the current folder's own settings, the config file or the effective settings. |
+| [`walls config unset`](#walls-config-unset) | Remove KEY, so the inherited value applies again. |
+
+#### `walls config add` {#walls-config-add}
+
+```console
+walls config add [OPTIONS] KEY VALUES...
+```
+
+Append VALUES to the list KEY (such as mounts.ro).
+
+Takes `KEY` and `VALUES...`.
+
+| Option | |
+|---|---|
+| `--global` | Apply globally instead of to the current folder. |
+| `--folder DIR` | Apply to the folder DIR instead of the current folder. |
+
+#### `walls config edit` {#walls-config-edit}
+
+```console
+walls config edit [OPTIONS]
+```
+
+Open the config file in \$EDITOR (validated after saving).
+
+#### `walls config folders` {#walls-config-folders}
+
+```console
+walls config folders [OPTIONS]
+```
+
+List folders that have their own settings.
+
+| Option | |
+|---|---|
+| `--prune` | Remove settings for folders that no longer exist. |
+
+#### `walls config get` {#walls-config-get}
+
+```console
+walls config get [OPTIONS] KEY
+```
+
+Print the effective value of KEY.
+
+Takes `KEY`.
+
+| Option | |
+|---|---|
+| `--folder TEXT` | Effective value for a folder (no value: the current folder). |
+
+#### `walls config path` {#walls-config-path}
+
+```console
+walls config path [OPTIONS]
+```
+
+Print the path of the config file.
+
+#### `walls config remove` {#walls-config-remove}
+
+```console
+walls config remove [OPTIONS] KEY VALUES...
+```
+
+Remove VALUES from the list KEY.
+
+Takes `KEY` and `VALUES...`.
+
+| Option | |
+|---|---|
+| `--global` | Apply globally instead of to the current folder. |
+| `--folder DIR` | Apply to the folder DIR instead of the current folder. |
+
+#### `walls config set` {#walls-config-set}
+
+```console
+walls config set [OPTIONS] KEY VALUES...
+```
+
+Set KEY to VALUES (lists take several values and replace the list).
+
+```text
+Examples:
+  walls config set path.mount_host_path false
+  walls config set mounts.ro /data/ref /data/db --folder ~/proj
+  walls config set shell.import_aliases true --global
+```
+
+Takes `KEY` and `VALUES...`.
+
+| Option | |
+|---|---|
+| `--global` | Apply globally instead of to the current folder. |
+| `--folder DIR` | Apply to the folder DIR instead of the current folder. |
+
+#### `walls config show` {#walls-config-show}
+
+```console
+walls config show [OPTIONS]
+```
+
+Show the current folder's own settings, the config file or the effective settings.
+
+| Option | |
+|---|---|
+| `--global` | Show the whole config file: the global settings and those of every folder. |
+| `--folder DIR` | Show the settings of the folder DIR instead of the current folder. |
+| `--effective` | Show the merged settings (defaults, global, folder). |
+
+#### `walls config unset` {#walls-config-unset}
+
+```console
+walls config unset [OPTIONS] KEY
+```
+
+Remove KEY, so the inherited value applies again.
+
+Takes `KEY`.
+
+| Option | |
+|---|---|
+| `--global` | Apply globally instead of to the current folder. |
+| `--folder DIR` | Apply to the folder DIR instead of the current folder. |
+
+### `walls doctor` {#walls-doctor}
+
+```console
+walls doctor [OPTIONS]
+```
+
+Check the runtime, image, box home folder and the current folder.
+
+### `walls image` {#walls-image}
+
+```console
+walls image [OPTIONS] COMMAND [ARGS]...
+```
+
+Download, build, list and select .sif images.
+
+| Subcommand | |
+|---|---|
+| [`walls image build`](#walls-image-build) | Build an image from an Apptainer definition file. |
+| [`walls image list`](#walls-image-list) | List images; the default is marked with \*. |
+| [`walls image pull`](#walls-image-pull) | Pull SOURCE into the image dir. |
+| [`walls image rm`](#walls-image-rm) | Delete the image called NAME. |
+| [`walls image use`](#walls-image-use) | Make NAME the default image for the current folder (or --global). |
+
+#### `walls image build` {#walls-image-build}
+
+```console
+walls image build [OPTIONS] DEFFILE
+```
+
+Build an image from an Apptainer definition file.
+
+Takes `DEFFILE`.
+
+| Option | |
+|---|---|
+| `--name TEXT` | Name of the new image. \[required\] |
+| `--fakeroot` | Build with --fakeroot (needed without root). |
+| `--force` | Overwrite an existing image. |
+
+#### `walls image list` {#walls-image-list}
+
+```console
+walls image list [OPTIONS]
+```
+
+List images; the default is marked with \*.
+
+#### `walls image pull` {#walls-image-pull}
+
+```console
+walls image pull [OPTIONS] [SOURCE]
+```
+
+Pull SOURCE into the image dir.
+
+Without SOURCE, image.source is pulled and named image.source_name
+('ubuntu' unless configured otherwise).
+
+Example: walls image pull docker://ubuntu:24.04 --name plain
+
+Takes `[SOURCE]`.
+
+| Option | |
+|---|---|
+| `--name TEXT` | Image name (default: image.source_name without SOURCE, image.default with it). |
+| `--force` | Overwrite an existing image. |
+
+#### `walls image rm` {#walls-image-rm}
+
+```console
+walls image rm [OPTIONS] NAME
+```
+
+Delete the image called NAME.
+
+Takes `NAME`.
+
+| Option | |
+|---|---|
+| `-y, --yes` | Do not ask for confirmation. |
+
+#### `walls image use` {#walls-image-use}
+
+```console
+walls image use [OPTIONS] NAME
+```
+
+Make NAME the default image for the current folder (or --global).
+
+Takes `NAME`.
+
+| Option | |
+|---|---|
+| `--global` | Apply globally instead of to the current folder. |
+| `--folder DIR` | Apply to the folder DIR instead of the current folder. |
+
+### `walls run` {#walls-run}
+
+```console
+walls run [OPTIONS] [RO_DIRS]...
+```
+
+Start a box in the current folder: `walls [DIRS...] [-- CMD...]`.
+
+DIRS are extra folders mounted read-only at their real paths. Anything
+after `--` is run in the box instead of an interactive bash.
+
+Takes `[RO_DIRS]...`.
+
+| Option | |
+|---|---|
+| `--ro DIRECTORY` | Extra folder to mount read-only (repeatable). |
+| `--rw DIRECTORY` | Extra folder to mount read-write (repeatable). |
+| `--image TEXT` | Image name or .sif path (default: image.default). |
+| `--aliases / --no-aliases` | Import all host aliases, or none (not even the colour aliases). |
+| `--host-path / --no-host-path` | Mount the folders on the host PATH read-only and add them to the box PATH (default: on, see path.mount_host_path). |
+| `--private-pid / --no-private-pid` | Override apptainer.private_pid. |
+| <code>--workdir host&#124;PATH</code> | Where the folder is mounted in the box: 'host' for its real path (the default), or an absolute path such as /work. |
+| `--dry-run` | Print the apptainer command and rcfile; start nothing. |
+
+### `walls setup` {#walls-setup}
+
+```console
+walls setup [OPTIONS]
+```
+
+One-time setup: folders, config file, default image and Claude Code.
+
+Everything is kept in \~/.walls (or \$WALLS_HOME).  If an earlier walls
+version left files elsewhere, setup offers to move them there.
+
+| Option | |
+|---|---|
+| `-y, --yes` | Do not ask before moving old files, pulling the image or installing Claude Code. |
+| `--no-image` | Skip pulling an image. |
+| `--no-claude` | Skip installing Claude Code. |
+| `--private-pid / --no-private-pid` | Override apptainer.private_pid for the box this command runs in. |

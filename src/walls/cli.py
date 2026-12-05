@@ -568,7 +568,7 @@ def config_unset(key: str, global_: bool, folder: Optional[str]) -> None:
 @click.argument("values", nargs=-1, required=True)
 @_scope_options
 def config_add(key: str, values: Sequence[str], global_: bool, folder: Optional[str]) -> None:
-    """Append VALUES to the list KEY (e.g. mounts.ro)."""
+    """Append VALUES to the list KEY (such as mounts.ro)."""
     folder = _scope(global_, folder)
     try:
         vals = C.parse_value(key, list(values))
