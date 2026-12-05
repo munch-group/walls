@@ -66,6 +66,7 @@ Or run a single command instead of an interactive shell:
 srun --pty walls -- claude
 ```
 
+See the [CLI reference](cli.html) for all subcommands and options.
 
 ## What the walled of folder can touch
 
@@ -79,16 +80,6 @@ Inside the container:
 walls refuses to wall in `/` or your whole home folder, and never gives a container write access to its own supporting folders.
 
 > The wall protects what is *outside* the folder, not the folder from what happens in it. After a container has worked somewhere, treat the folder's contents as untrusted code: review `git status` and `git diff` before you run anything from it on the host.
-
-## Everyday options
-
-```bash
-walls /data/ref /data/db        # add read-only access to extra folders
-walls --rw ../shared-results    # add a read-write folder
-walls --workdir /work           # mount the folder at /work instead of its real path
-walls --no-host-path            # do not mount the folders on your PATH
-walls --dry-run                 # print the apptainer command and rcfile; start nothing
-```
 
 ## Settings
 
