@@ -136,9 +136,3 @@ If you use [slurm-code](https://munch-group.org/slurm-code) to launch VS Code on
 
 :::
 
-
-## Learning more
-
-- [API reference](../api/index.qmd) — every public function and class.
-
-
