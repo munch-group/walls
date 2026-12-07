@@ -907,8 +907,8 @@ def test_run_in_box_builds_a_plain_box(env, monkeypatch):
     cfg = C.effective({"mounts": {"ro": ["/opt"], "workdir": "host"},
                        "path": {"mount_host_path": True}, "shell": {"import_aliases": True}})
     seen = {}
-    monkeypatch.setattr(P, "find_apptainer", lambda cfg: "apptainer", raising=False)
-    monkeypatch.setattr("walls.launch.find_apptainer", lambda cfg: "apptainer")
+    monkeypatch.setattr(P, "find_apptainer", lambda cfg, *a, **k: "apptainer", raising=False)
+    monkeypatch.setattr("walls.launch.find_apptainer", lambda cfg, *a, **k: "apptainer")
     monkeypatch.setattr(P, "prepare", lambda launch: None)
     monkeypatch.setattr(P.subprocess, "call", lambda argv: seen.setdefault("argv", argv) and 0)
     assert P.run_in_box(cfg, "true") == 0
@@ -976,3 +976,67 @@ def test_fresh_session_keyring_replaces_keyring():
     if res.returncode == 77:
         pytest.skip("keyrings are not usable here")
     assert res.returncode == 0, res.stderr
+
+
+# --------------------------------------------------------------------------
+# The container runtime is never taken from a folder a box can write to
+# --------------------------------------------------------------------------
+
+def _fake_runtime(folder, name="apptainer"):
+    folder.mkdir(parents=True, exist_ok=True)
+    exe = folder / name
+    exe.write_text("#!/bin/sh\n")
+    exe.chmod(0o755)
+    return str(exe)
+
+
+def test_find_apptainer_passes_over_one_in_a_box_writable_folder(tmp_path, monkeypatch):
+    from walls.launch import find_apptainer
+
+    monkeypatch.setenv("WALLS_HOME", str(tmp_path / "wh"))
+    (tmp_path / "elsewhere").mkdir()
+    monkeypatch.chdir(tmp_path / "elsewhere")
+    cfg = C.effective({}, None)
+    proj = tmp_path / "proj"
+    planted = _fake_runtime(proj / ".pixi" / "bin")
+    in_home = _fake_runtime(Path(str(C.expand(cfg["paths"]["home"]))) / ".local" / "bin")
+    good = _fake_runtime(tmp_path / "sys" / "bin")
+    monkeypatch.setenv("PATH", os.pathsep.join(
+        [os.path.dirname(planted), os.path.dirname(in_home), os.path.dirname(good)]))
+    assert find_apptainer(cfg, [proj]) == good
+    assert find_apptainer(cfg) == planted            # not a writable place unless named ...
+    monkeypatch.chdir(proj)
+    assert find_apptainer(cfg) == good               # ... or the current folder
+    # a link in a safe folder to a program in a writable one is passed over too
+    link = tmp_path / "links"
+    link.mkdir()
+    os.symlink(planted, link / "apptainer")
+    monkeypatch.setenv("PATH", os.pathsep.join([str(link), os.path.dirname(good)]))
+    assert find_apptainer(cfg, [proj]) == good
+    monkeypatch.chdir(tmp_path / "elsewhere")
+    # only writable ones on PATH: refused, not run
+    monkeypatch.setenv("PATH", os.path.dirname(planted))
+    with pytest.raises(LaunchError, match="a box could have put it there"):
+        find_apptainer(cfg, [proj])
+    # singularity is still found, and nothing at all is reported as before
+    monkeypatch.setenv("PATH", os.path.dirname(_fake_runtime(tmp_path / "s", "singularity")))
+    assert find_apptainer(cfg, [proj]).endswith("/s/singularity")
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    with pytest.raises(LaunchError, match="neither"):
+        find_apptainer(cfg, [proj])
+
+
+def test_configured_apptainer_in_a_writable_folder_is_refused(tmp_path, monkeypatch):
+    from walls.launch import find_apptainer
+
+    monkeypatch.setenv("WALLS_HOME", str(tmp_path / "wh"))
+    (tmp_path / "elsewhere").mkdir()
+    monkeypatch.chdir(tmp_path / "elsewhere")
+    proj = tmp_path / "proj"
+    planted = _fake_runtime(proj / "bin")
+    cfg = C.effective({}, None)
+    cfg["apptainer"]["binary"] = planted
+    with pytest.raises(LaunchError, match="apptainer.binary"):
+        find_apptainer(cfg, [proj])
+    cfg["apptainer"]["binary"] = _fake_runtime(tmp_path / "opt")
+    assert find_apptainer(cfg, [proj]) == str(tmp_path / "opt" / "apptainer")

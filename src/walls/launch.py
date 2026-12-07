@@ -82,15 +82,65 @@ class Launch:
 # Helpers
 # --------------------------------------------------------------------------
 
-def find_apptainer(cfg: Config) -> str:
-    """Return the apptainer (or singularity) executable to use."""
+def find_apptainer(cfg: Config, writable: Sequence[os.PathLike | str] = ()) -> str:
+    """Return the apptainer (or singularity) executable to use, as an absolute path.
+
+    A program that lies where a box can write is never used: a box could
+    have put it there, and walls would run it outside any box.  Such places
+    are the box home, the boxes' scratch folders, the current folder and
+    whatever *writable* names (the walled folder and read-write mounts).
+    ``PATH`` often starts with a folder inside the walled folder (a pixi or
+    conda environment); an ``apptainer`` there is passed over and the next
+    one on ``PATH`` is used.
+
+    Parameters
+    ----------
+    cfg
+        The effective configuration.
+    writable
+        Further folders a box can write to.
+
+    Raises
+    ------
+    LaunchError
+        If no usable program is found, or ``apptainer.binary`` names one a
+        box can write to.
+    """
+    places = [os.path.realpath(str(p)) for p in
+              (*writable, expand(cfg["paths"]["home"]), expand(cfg["paths"]["work"]), os.getcwd())]
+
+    def unsafe(path: str) -> Optional[str]:
+        for form in (os.path.abspath(path), os.path.realpath(path)):
+            for place in places:
+                if _is_within(form, place):
+                    return place
+        return None
+
     binary = cfg["apptainer"]["binary"]
     if binary != "auto":
-        return binary
+        found = binary if "/" in binary else (shutil.which(binary) or binary)
+        place = unsafe(found)
+        if place:
+            raise LaunchError(
+                f"apptainer.binary is {found}, which is inside {place}, a folder a box can write to. "
+                "walls does not run a container runtime from there: a box could have replaced it. "
+                "Point apptainer.binary at one outside that folder.")
+        return os.path.abspath(found)
+    skipped: List[str] = []
     for name in ("apptainer", "singularity"):
-        found = shutil.which(name)
-        if found:
-            return found
+        for folder in os.environ.get("PATH", os.defpath).split(os.pathsep):
+            candidate = os.path.join(folder or ".", name)
+            if not (os.path.isfile(candidate) and os.access(candidate, os.X_OK)):
+                continue
+            if unsafe(candidate):
+                skipped.append(candidate)
+                continue
+            return os.path.abspath(candidate)
+    if skipped:
+        raise LaunchError(
+            f"the only container runtime on PATH is {skipped[0]}, which is in a folder a box can write "
+            "to. walls does not run it: a box could have put it there. Install apptainer outside "
+            "that folder, or set apptainer.binary to one that is.")
     raise LaunchError("neither 'apptainer' nor 'singularity' was found on PATH")
 
 
@@ -332,7 +382,7 @@ def build_command(
 
     # --- argv -------------------------------------------------------------
     argv = [
-        apptainer or find_apptainer(cfg),
+        apptainer or find_apptainer(cfg, [cwd, *rw, claude_home, work_root]),
         "exec",
         # Always a user namespace, never Apptainer's setuid mode: it is what
         # keeps a box from reading host files through /proc/<pid>/root.

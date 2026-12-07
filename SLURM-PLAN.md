@@ -627,6 +627,9 @@ Not fixed, recorded in OPEN-ITEMS.md:
 - The broker's Slurm commands run with the fresh, empty session keyring; a
   site that needs credentials from the keyring to submit would lose them.
 - Outside this plan, same class as the `python -m walls` finding: a plain
-  `walls` launch (no Slurm access) runs the first `apptainer` on `PATH`
+  `walls` launch (no Slurm access) ran the first `apptainer` on `PATH`
   without any check, and a `PATH` can start with a folder inside the walled
-  folder.
+  folder. Fixed afterwards in `find_apptainer`: a runtime in a place a box
+  can write to is never used. The wider point, that the host shell runs
+  whatever a box puts into a `PATH` folder it can write, is in
+  OPEN-ITEMS.md; walls cannot prevent it.
