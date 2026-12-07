@@ -28,6 +28,7 @@ import hashlib
 import json
 import os
 import re
+import select
 import shlex
 import shutil
 import signal
@@ -56,7 +57,7 @@ JOB_ENV_IN_BOX = "/walls/job/env"
 JOB_VARS_IN_BOX = "/walls/job/vars"
 
 #: The Slurm commands the broker runs.
-TOOLS = ("sbatch", "squeue", "scancel", "sacct", "sinfo")
+TOOLS = ("sbatch", "squeue", "scancel", "sacct", "sinfo", "scontrol")
 
 #: Limits on what one connection may send.
 MAX_REQUEST = 8 * 1024 * 1024
@@ -65,8 +66,16 @@ MAX_CONNECTIONS = 8
 READ_TIMEOUT = 60.0
 #: Longest a Slurm command may take before the broker gives up on it.
 COMMAND_TIMEOUT = 120.0
+#: Exit code the broker gives a Slurm command it stopped waiting for.
+TIMED_OUT = 124
+#: Longest text of one argument, and most arguments, kept per request in ``broker.log``.
+LOG_ARG, LOG_ARGS = 200, 40
 #: Largest part of a job's wrapper log that ``walls-job-log`` returns.
 MAX_LOG = 256 * 1024
+#: ``broker.log`` is moved aside (one old copy is kept) when it is larger than this.
+MAX_BROKER_LOG = 1024 * 1024
+#: Seconds between two looks at a job that ``sbatch --wait`` waits for: first and longest.
+WAIT_POLL = (5.0, 30.0)
 
 _SAFE_PATH_RE = re.compile(r"^[A-Za-z0-9._/+-]+$")
 
@@ -120,7 +129,7 @@ def package_parent() -> str:
     return os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
 
-def check_safe(launch: Launch, tools: Dict[str, str], apptainer: str) -> None:
+def check_safe(launch: Launch, tools: Dict[str, str], apptainer: str, cfg: Optional[Config] = None) -> None:
     """Refuse Slurm access when a box could change what runs outside it.
 
     Every program that a job runs outside a box (Python, walls itself, the
@@ -134,18 +143,23 @@ def check_safe(launch: Launch, tools: Dict[str, str], apptainer: str) -> None:
         With the offending path and what to do about it.
     """
     writable = [str(launch.cwd)] + [m for m, mode in launch.mounts.items() if mode == "rw"]
+    if cfg is not None:  # the box home and the boxes' scratch folders are writable from a box too
+        writable += [os.path.realpath(os.path.expanduser(cfg["paths"][k])) for k in ("home", "work")]
     trusted = {
         "the Python that runs walls": os.path.realpath(sys.executable),
-        "the walls package": package_parent(),
+        "the Python that runs walls (as started)": os.path.abspath(sys.executable),
+        "the folder walls is installed in": package_parent(),
         "Apptainer": apptainer,
         "the image": os.path.realpath(launch.image),
     }
     trusted.update({f"the Slurm command {k}": v for k, v in tools.items()})
     for what, path in trusted.items():
         for w in writable:
-            if _is_within(path, w):
+            # either way round: a writable folder inside an installation changes it too
+            if path and (_is_within(path, w) or (w != str(launch.cwd) and _is_within(w, path) and
+                                                  os.path.isdir(path))):
                 raise LaunchError(
-                    f"Slurm access is on (slurm.enabled), but {what} ({path}) is inside {w}, which the "
+                    f"Slurm access is on (slurm.enabled), but {what} ({path}) is inside or around {w}, which the "
                     "box can write to. A job submitted from the box runs that program outside any box, "
                     "so this would let the box out. Start the box without Slurm access "
                     "('walls --no-slurm'), or use a walls that is installed outside this folder.")
@@ -156,7 +170,7 @@ def check_safe(launch: Launch, tools: Dict[str, str], apptainer: str) -> None:
                 "the box, which gives the box Slurm access without any limit. Remove the mount or use "
                 "'walls --no-slurm'.")
     root = str(ledger_root())
-    if not _SAFE_PATH_RE.match(root):
+    if not _SAFE_PATH_RE.fullmatch(root):
         raise LaunchError(
             f"Slurm access is on (slurm.enabled), but the path of the walls folder ({root}) has "
             "characters other than letters, digits and . _ / + -. It is passed to sbatch, and some "
@@ -175,7 +189,8 @@ def wrapper_text(user_home: str, user: str) -> str:
         "#!/bin/bash\n"
         "# Written by walls. Runs a job submitted from a box inside a box of its own.\n"
         f"export HOME={shlex.quote(user_home)} USER={shlex.quote(user)} PATH=/usr/bin:/bin\n"
-        f"exec {shlex.quote(os.path.realpath(sys.executable))} -I -c {shlex.quote(code)} "
+        + (f"export WALLS_HOME={shlex.quote(os.environ['WALLS_HOME'])}\n" if os.environ.get("WALLS_HOME") else "")
+        + f"exec {shlex.quote(os.path.abspath(sys.executable))} -I -c {shlex.quote(code)} "
         f"{shlex.quote(package_parent())} job-run \"$1\"\n"
     )
 
@@ -205,7 +220,7 @@ def ensure_ledger() -> Tuple[Path, Path, Path]:
         _write_atomic(wrapper, text, 0o700)
     stubs = root / "stubs"
     stubs.mkdir(exist_ok=True)
-    for name in (*TOOLS, "srun", "salloc", "scontrol"):
+    for name in (*TOOLS, "srun", "salloc"):
         if not (stubs / name).exists():
             _write_atomic(stubs / name, _STUB, 0o755)
     return root, wrapper, stubs
@@ -213,17 +228,38 @@ def ensure_ledger() -> Tuple[Path, Path, Path]:
 
 def _write_atomic(path: Path, text: str, mode: int) -> None:
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    with open(tmp, "w") as fh:
+    with open(tmp, "w", encoding="utf-8", errors="surrogateescape") as fh:
         fh.write(text)
     os.chmod(tmp, mode)
     os.replace(tmp, path)
 
 
-def make_run_dir() -> Path:
-    """Create the private folder (node-local) for the socket and the commands."""
+def make_run_dir(mounts: Sequence[str] = ()) -> Path:
+    """Create the private folder (node-local) for the socket and the commands.
+
+    Parameters
+    ----------
+    mounts
+        Host folders mounted in the box.  The run folder must not lie in
+        one: the socket would then be reachable in every box with that
+        mount, a job's box included.
+
+    Raises
+    ------
+    LaunchError
+        If the folder for temporary files is inside a mount.
+    """
     base = os.environ.get("TMPDIR") or "/tmp"
     if not os.path.isdir(base) or len(base) > 60:
         base = "/tmp"
+    real = os.path.realpath(base)
+    for m in mounts:
+        if _is_within(real, m):
+            raise LaunchError(
+                f"Slurm access is on (slurm.enabled), but the folder for temporary files ({real}) is inside "
+                f"the mount {m}. The broker's socket would be reachable from every box with that mount, "
+                "also from a job's box. Remove the mount, set TMPDIR to a folder outside it, or use "
+                "'walls --no-slurm'.")
     run = Path(tempfile.mkdtemp(prefix="walls-slurm-", dir=base))
     (run / "run").mkdir()
     (run / "bin").mkdir()
@@ -271,7 +307,8 @@ def clean_env() -> Dict[str, str]:
     reaches a submission.
     """
     env = {"PATH": "/usr/bin:/bin", "HOME": os.path.expanduser("~"), "USER": getpass.getuser(),
-           "LANG": "C.UTF-8"}
+           "LANG": "C.UTF-8",
+           "SLURM_BITSTR_LEN": "0"}  # squeue then prints the tasks of a pending array in full
     if os.environ.get("TZ"):
         env["TZ"] = os.environ["TZ"]
     return env
@@ -283,6 +320,63 @@ def clean_env() -> Dict[str, str]:
 
 class Refused(Exception):
     """A request the broker does not carry out; the text goes to the box."""
+
+
+class Peer:
+    """The other end of a request, for requests that take long (``sbatch --wait``).
+
+    This one stands for a caller that is not a box: what is sent is kept in
+    ``sent`` and the caller never goes away.
+    """
+
+    def __init__(self) -> None:
+        self.sent: List[Tuple[bytes, bytes]] = []
+
+    def send(self, out: bytes, err: bytes) -> None:
+        """Pass output on now, before the request is finished."""
+        self.sent.append((out, err))
+
+    def gone(self, timeout: float) -> bool:
+        """Wait up to *timeout* seconds; True if the caller went away meanwhile."""
+        time.sleep(timeout)
+        return False
+
+    @contextmanager
+    def idle(self) -> Iterator[None]:
+        """Around a long wait: the request does not count as one in progress."""
+        yield
+
+
+class _SocketPeer(Peer):
+    """A box's command on the other end of a connection."""
+
+    def __init__(self, conn: socket.socket, slots: threading.BoundedSemaphore) -> None:
+        super().__init__()
+        self._conn, self._slots = conn, slots
+
+    def send(self, out: bytes, err: bytes) -> None:
+        try:
+            self._conn.sendall(b"".join(_chunks(out, err)))
+        except OSError:
+            pass
+
+    def gone(self, timeout: float) -> bool:
+        try:
+            readable, _, _ = select.select([self._conn], [], [], timeout)
+            # The command sends nothing while it waits, so readable means it closed.
+            # A client that does send something is treated as gone as well:
+            # otherwise it could make the broker ask Slurm without any pause.
+            return bool(readable)
+        except (OSError, ValueError):
+            return True
+
+    @contextmanager
+    def idle(self) -> Iterator[None]:
+        self._slots.release()
+        try:
+            yield
+        finally:
+            self._slots.acquire()
 
 
 @dataclass
@@ -334,9 +428,11 @@ class Broker:
         self._rate, self._burst = rate, float(burst)
         self._tokens, self._stamp = float(burst), time.monotonic()
         self._bucket_lock = threading.Lock()
+        self._log_lock = threading.Lock()
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self._sock: Optional[socket.socket] = None
         self._closed = False
+        self.wait_poll = WAIT_POLL
 
     # --- lifecycle ---------------------------------------------------------
 
@@ -349,6 +445,16 @@ class Broker:
         sock.listen(16)
         self._sock = sock
         threading.Thread(target=self._accept, name="walls-broker", daemon=True).start()
+        threading.Thread(target=self._prune, name="walls-prune", daemon=True).start()
+
+    def _prune(self) -> None:
+        """Remove old job folders; any failure leaves them for the next time."""
+        try:
+            with self._locked():
+                live = {j.job_id for j in self.live_jobs()}
+                prune(self.root, live, self.limits.keep_days)
+        except Exception:
+            pass
 
     def close(self) -> None:
         """Stop serving and remove the run folder."""
@@ -417,7 +523,7 @@ class Broker:
 
             self._throttle()
             try:
-                code, out, err = self.handle(cmd, cwd, args, env, ask_script)
+                code, out, err = self.handle(cmd, cwd, args, env, ask_script, _SocketPeer(conn, self._slots))
             except (Refused, slurm.PolicyError) as exc:
                 code, out, err = 1, b"", (str(exc).rstrip("\n") + "\n").encode()
             except Exception as exc:  # never let a request take the broker down
@@ -451,17 +557,24 @@ class Broker:
             res = subprocess.run(argv, env=clean_env(), cwd=str(self.root), stdin=subprocess.DEVNULL,
                                  capture_output=True, timeout=COMMAND_TIMEOUT)
         except subprocess.TimeoutExpired:
-            return 1, b"", f"walls: {os.path.basename(argv[0])} did not answer in time\n".encode()
+            return TIMED_OUT, b"", f"walls: {os.path.basename(argv[0])} did not answer in time\n".encode()
         return res.returncode, res.stdout, res.stderr
 
     def _log(self, cmd: str, args: List[str], code: int, err: bytes) -> None:
-        entry = {"time": datetime.datetime.now().isoformat(timespec="seconds"), "cmd": cmd,
-                 "args": args, "exit": code}
+        shown = [printable(a[:LOG_ARG]) + ("..." if len(a) > LOG_ARG else "") for a in args[:LOG_ARGS]]
+        if len(args) > LOG_ARGS:
+            shown.append(f"... ({len(args) - LOG_ARGS} more)")
+        entry = {"time": datetime.datetime.now().isoformat(timespec="seconds"), "cmd": printable(cmd[:40]),
+                 "args": shown, "exit": code}
         if code:
-            entry["message"] = err.decode("utf-8", "replace")[:500]
+            entry["message"] = printable(err.decode("utf-8", "replace")[:500], keep_newlines=True)
+        log = self.root / "broker.log"
         try:
-            with open(self.root / "broker.log", "a") as fh:
-                fh.write(json.dumps(entry) + "\n")
+            with self._log_lock:
+                if log.exists() and log.stat().st_size > MAX_BROKER_LOG:
+                    os.replace(log, self.root / "broker.log.1")
+                with open(log, "a") as fh:
+                    fh.write(json.dumps(entry) + "\n")
         except OSError:
             pass
 
@@ -478,14 +591,20 @@ class Broker:
     # --- requests ----------------------------------------------------------
 
     def handle(self, cmd: str, cwd: str, args: List[str], env: List[Tuple[str, str]],
-               ask_script: Callable[[str], str]) -> Tuple[int, bytes, bytes]:
-        """Carry out one request and return ``(exit code, stdout, stderr)``."""
+               ask_script: Callable[[str], str], peer: Optional[Peer] = None) -> Tuple[int, bytes, bytes]:
+        """Carry out one request and return ``(exit code, stdout, stderr)``.
+
+        *peer* is the caller, for the one request that takes long
+        (``sbatch --wait``); see `Peer`.
+        """
         if cmd in ("squeue", "sacct", "sinfo"):
             return self._run([self.tools[cmd], *slurm.plan_query(cmd, args, self.user)])
         if cmd == "scancel":
             return self._scancel(args)
         if cmd == "sbatch":
-            return self._sbatch(cwd, args, env, ask_script)
+            return self._sbatch(cwd, args, env, ask_script, peer or Peer())
+        if cmd == "scontrol":
+            return self._scontrol(args)
         if cmd == "walls-job-log":
             return self._job_log(args)
         raise Refused(f"walls: {cmd} is not available in a box")
@@ -519,8 +638,32 @@ class Broker:
                     "only those can be cancelled from a box")
         return self._run([self.tools["scancel"], *options, *ids])
 
+    def _scontrol(self, args: List[str]) -> Tuple[int, bytes, bytes]:
+        options, job_id = slurm.plan_scontrol(args)
+        job_dir = self._job_dir(job_id.split("_")[0])
+        if job_dir is None:
+            raise Refused(f"scontrol: job {job_id} was not submitted from a walls box; only those can be "
+                          "shown in a box (squeue and sacct show all your jobs)")
+        with open(job_dir / "spec.json") as fh:
+            spec = json.load(fh)
+        code, out, err = self._run([self.tools["scontrol"], *options, "show", "job", job_id])
+        if code != 0:
+            return code, b"", err
+        text = slurm.rewrite_job_records(out.decode("utf-8", "replace"), spec, self.user)
+        return 0, text.encode(), err
+
+    def _job_dir(self, base_id: str) -> Optional[Path]:
+        """The ledger folder of the job with this id (without array task), if a box submitted it."""
+        for job_dir in sorted((self.root / "jobs").iterdir(), key=lambda p: p.name, reverse=True):
+            try:
+                if (job_dir / "jobid").read_text().strip() == base_id:
+                    return job_dir
+            except OSError:
+                continue
+        return None
+
     def _sbatch(self, cwd: str, args: List[str], env: List[Tuple[str, str]],
-                ask_script: Callable[[str], str]) -> Tuple[int, bytes, bytes]:
+                ask_script: Callable[[str], str], peer: Peer) -> Tuple[int, bytes, bytes]:
         if not cwd.startswith("/") or any(c in cwd for c in "\n\r\0"):
             raise Refused("walls: sbatch: the working directory is not an absolute path")
         cmd = slurm.parse_sbatch(args)
@@ -555,8 +698,10 @@ class Broker:
                     "it, run on the host: walls config set slurm.max_submissions_per_day VALUE")
             mine = {j.job_id for j in live}
             for dep in plan.dependencies:
-                if dep not in mine:
-                    raise Refused(f"walls: sbatch: job {dep} in --dependency is not one of your pending or running jobs")
+                # a job from a box that has just ended is fine too, as it is for Slurm
+                if dep not in mine and self._job_dir(dep) is None:
+                    raise Refused(f"walls: sbatch: job {dep} in --dependency is neither one of your pending or "
+                                  "running jobs nor a job submitted from a box")
 
             number, job_dir = self._new_job_dir()
             spec = {
@@ -569,11 +714,16 @@ class Broker:
                 "args": plan.script_args,
                 "output": plan.output, "error": plan.error, "input": plan.input, "append": plan.append,
                 "job_name": plan.job_name,
+                "script_path": plan.script_path,
             }
-            _write_atomic(job_dir / "script", plan.script, 0o500)
-            _write_atomic(job_dir / "env", job_env, 0o400)
-            _write_atomic(job_dir / "rcfile", self.template.rcfile_text, 0o400)
-            _write_atomic(job_dir / "spec.json", json.dumps(spec), 0o400)
+            try:
+                _write_atomic(job_dir / "script", plan.script, 0o500)
+                _write_atomic(job_dir / "env", job_env, 0o400)
+                _write_atomic(job_dir / "rcfile", self.template.rcfile_text, 0o400)
+                _write_atomic(job_dir / "spec.json", json.dumps(spec), 0o400)
+            except BaseException:
+                shutil.rmtree(job_dir, ignore_errors=True)
+                raise
             log = "wrapper-%A_%a.log" if plan.is_array else "wrapper-%j.log"
             argv = [self.tools["sbatch"], "--parsable", *fixed, f"--chdir={job_dir}", f"--output={log}",
                     f"--error={log}", f"--comment={slurm.COMMENT_PREFIX}{number}", *plan.options,
@@ -581,23 +731,78 @@ class Broker:
             code, out, err = self._run(argv)
             job_id = out.decode("utf-8", "replace").strip().split(";")[0]
             if code != 0 or not re.fullmatch(r"\d+", job_id):
-                shutil.rmtree(job_dir, ignore_errors=True)
+                if code == TIMED_OUT:
+                    # Slurm may have taken the job all the same: its folder stays, so
+                    # that such a job finds the script it was submitted with.
+                    err += (b"walls: sbatch: it is not known whether the job was submitted; look with squeue "
+                            b"before submitting it again\n")
+                else:
+                    shutil.rmtree(job_dir, ignore_errors=True)
                 return code or 1, b"", warnings + err
-            _write_atomic(job_dir / "jobid", job_id + "\n", 0o400)
             self._count_submission()
+            _write_atomic(job_dir / "jobid", job_id + "\n", 0o400)
         problem = self._read_back(job_id)
         if problem:
-            self._run([self.tools["scancel"], job_id])
-            raise Refused(f"walls: sbatch: job {job_id} was cancelled again: {problem}")
-        if plan.parsable:
-            return 0, f"{job_id}\n".encode(), warnings + err
+            if self._run([self.tools["scancel"], job_id])[0] == 0:
+                raise Refused(f"walls: sbatch: job {job_id} was cancelled again: {problem}")
+            raise Refused(f"walls: sbatch: job {job_id} is over a limit ({problem}) and could not be "
+                          f"cancelled; cancel it with: scancel {job_id}")
         hint = (f"walls: messages from Slurm about this job (time limit, memory) are not in its output "
                 f"file; see them with: walls-job-log {job_id}\n").encode()
-        return 0, f"Submitted batch job {job_id}\n".encode(), warnings + err + hint
+        if plan.parsable:
+            out, err = f"{job_id}\n".encode(), warnings + err
+        else:
+            out, err = f"Submitted batch job {job_id}\n".encode(), warnings + err + hint
+        if not plan.wait:
+            return 0, out, err
+        peer.send(out, err)
+        return self._wait(job_id, peer)
+
+    def _wait(self, job_id: str, peer: Peer) -> Tuple[int, bytes, bytes]:
+        """Wait for a job to end and return its exit code, as ``sbatch --wait`` does.
+
+        The job is looked at every few seconds, less often as time passes.
+        If the waiting command goes away the job is left running, as with
+        Slurm's own ``sbatch --wait``.
+        """
+        delay, longest = self.wait_poll
+        missing = 0
+        with peer.idle():
+            while missing < 6:
+                if peer.gone(delay):
+                    return 1, b"", b""
+                delay = min(delay * 1.5, longest)
+                code, out, _ = self._run([self.tools["squeue"], "--noheader", "--array", f"--jobs={job_id}",
+                                          "--format=%T"])
+                states = out.decode("utf-8", "replace").split()
+                if code == 0 and states and not all(s in slurm.FINISHED_STATES for s in states):
+                    missing = 0
+                    continue
+                # ended, or squeue no longer knows the job: the accounting record decides
+                code, out, _ = self._run([self.tools["sacct"], "--noheader", "--parsable2", "--allocations",
+                                          f"--user={self.user}", f"--jobs={job_id}", "--format=state,exitcode"])
+                if code != 0:
+                    continue  # Slurm does not answer: keep waiting, as sbatch --wait does
+                text = out.decode("utf-8", "replace")
+                final = slurm.final_exit_code(text)
+                if final is not None:
+                    return final, b"", b""
+                # no record yet (it can come a little later) counts; an unfinished one does not
+                missing = missing + 1 if not text.strip() else 0
+        return 1, b"", (f"walls: sbatch: stopped waiting for job {job_id}: Slurm has no record of it; "
+                        f"see: sacct -j {job_id}\n").encode()
 
     def _new_job_dir(self) -> Tuple[int, Path]:
         jobs = self.root / "jobs"
         number = max((int(p.name) for p in jobs.iterdir() if p.name.isdigit()), default=0)
+        # Numbers are not used again after pruning: a job that Slurm still holds
+        # must never find a newer submission under its number.
+        counter = self.root / "last-job-number"
+        try:
+            number = max(number, int(counter.read_text()))
+        except (OSError, ValueError):
+            pass
+        _write_atomic(counter, f"{number + 1}\n", 0o600)
         while True:
             number += 1
             try:
@@ -609,9 +814,15 @@ class Broker:
     def _submissions_today(self) -> int:
         try:
             data = json.loads((self.root / "submissions.json").read_text())
-        except (OSError, ValueError):
+            count, date = int(data["count"]), data["date"]
+        except FileNotFoundError:
             return 0
-        return int(data.get("count", 0)) if data.get("date") == datetime.date.today().isoformat() else 0
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise Refused(
+                f"walls: sbatch: the count of today's submissions ({self.root}/submissions.json) cannot be "
+                "read, so nothing was submitted. Delete the file on the host to start the count again."
+            ) from exc
+        return count if date == datetime.date.today().isoformat() else 0
 
     def _count_submission(self) -> None:
         data = {"date": datetime.date.today().isoformat(), "count": self._submissions_today() + 1}
@@ -625,14 +836,14 @@ class Broker:
         that cannot be read (already finished, or squeue failed) passes.
         """
         code, out, _ = self._run([self.tools["squeue"], "--noheader", f"--jobs={job_id}",
-                                  "--format=%l|%C|%D"])
+                                  "--format=%l|%C|%D|%m"])
         if code != 0:
             return None
         for line in out.decode("utf-8", "replace").splitlines():
             parts = line.strip().split("|")
-            if len(parts) != 3:
+            if len(parts) != 4:
                 continue
-            limit, cpus, nodes = parts
+            limit, cpus, nodes, mem = parts
             try:
                 minutes = slurm.parse_time(limit)
             except slurm.PolicyError:
@@ -643,33 +854,210 @@ class Broker:
                 return f"it got {cpus} CPUs, over slurm.max_cpus"
             if nodes.isdigit() and int(nodes) > 1:
                 return f"it got {nodes} nodes"
+            try:
+                if slurm.parse_mem(mem) > self.limits.max_mem:
+                    return f"its memory became {mem}, over slurm.max_mem"
+            except slurm.PolicyError:
+                pass  # a form walls does not read (per CPU, say): not judged
         return None
 
     def _job_log(self, args: List[str]) -> Tuple[int, bytes, bytes]:
-        if len(args) != 1 or not slurm.JOBID_RE.match(args[0]):
+        if len(args) != 1 or not slurm.JOBID_RE.fullmatch(args[0]):
             raise Refused("usage: walls-job-log JOBID")
         base = args[0].split("_")[0]
-        for job_dir in sorted((self.root / "jobs").iterdir(), key=lambda p: p.name, reverse=True):
-            try:
-                if (job_dir / "jobid").read_text().strip() != base:
-                    continue
-            except OSError:
-                continue
-            want = f"wrapper-{args[0]}" if "_" in args[0] else f"wrapper-{base}"
-            logs = sorted(p for p in job_dir.glob("wrapper-*.log") if p.name.startswith(want))
+        job_dir = self._job_dir(base)
+        if job_dir is not None:
+            logs = sorted(p for p in job_dir.glob("wrapper-*.log")
+                          if p.name == f"wrapper-{args[0]}.log" or
+                          ("_" not in args[0] and p.name.startswith(f"wrapper-{base}_")))
             if not logs:
                 return 0, b"", f"walls-job-log: job {args[0]} has written no log yet\n".encode()
             out = b""
             for p in logs:
-                data = p.read_bytes()[-MAX_LOG:]
+                with open(p, "rb") as fh:  # a job can make its log as large as it likes
+                    fh.seek(max(0, os.fstat(fh.fileno()).st_size - MAX_LOG))
+                    data = fh.read(MAX_LOG)
                 out += (f"== {p.name}\n".encode() if len(logs) > 1 else b"") + _sanitise(data)
             return 0, out[-MAX_LOG:], b""
         raise Refused(f"walls-job-log: job {args[0]} was not submitted from a walls box")
 
 
 # --------------------------------------------------------------------------
+# The ledger, seen from the host ('walls slurm ...')
+# --------------------------------------------------------------------------
+
+@dataclass
+class LedgerJob:
+    """One submission from a box, as recorded in the ledger."""
+
+    number: int
+    job_id: str
+    name: str
+    folder: str
+    submitted: float  # seconds since the epoch
+    path: Path
+
+
+def ledger_jobs(root: Optional[Path] = None) -> List[LedgerJob]:
+    """The recorded submissions, oldest first.  Folders of failed submissions are left out."""
+    jobs: List[LedgerJob] = []
+    base = (root or ledger_root()) / "jobs"
+    if not base.is_dir():
+        return jobs
+    for job_dir in base.iterdir():
+        if not job_dir.name.isdigit():
+            continue
+        try:
+            job_id = (job_dir / "jobid").read_text().strip()
+            spec = json.loads((job_dir / "spec.json").read_text())
+            stamp = (job_dir / "jobid").stat().st_mtime
+        except (OSError, ValueError):
+            continue
+        jobs.append(LedgerJob(int(job_dir.name), job_id, str(spec.get("job_name", "")),
+                              str(spec.get("submit_dir", "")), stamp, job_dir))
+    return sorted(jobs, key=lambda j: j.number)
+
+
+def prune(root: Path, live: set, days: int, now: Optional[float] = None) -> int:
+    """Remove the folders of old finished jobs and keep ``broker.log`` small.
+
+    Parameters
+    ----------
+    root
+        The ledger folder.
+    live
+        Ids of the user's pending and running jobs; their folders stay.
+    days
+        Folders of jobs submitted longer ago than this are removed.
+    now
+        The current time (for tests).
+
+    Returns
+    -------
+    :
+        The number of folders removed.
+
+    The caller holds the ledger lock.  A folder without a job id is one
+    whose submission failed or is under way; it goes once it is a day old.
+    """
+    now = time.time() if now is None else now
+    removed = 0
+    jobs = root / "jobs"
+    for job_dir in (list(jobs.iterdir()) if jobs.is_dir() else []):
+        if not job_dir.name.isdigit():
+            continue
+        try:
+            job_id: Optional[str] = (job_dir / "jobid").read_text().strip()
+            age = now - (job_dir / "jobid").stat().st_mtime
+            limit = days * 86400.0
+        except OSError:
+            try:
+                job_id, age, limit = None, now - job_dir.stat().st_mtime, 86400.0
+            except OSError:
+                continue
+        if age <= limit or (job_id is not None and job_id in live):
+            continue
+        shutil.rmtree(job_dir, ignore_errors=True)
+        removed += not job_dir.exists()
+    log = root / "broker.log"
+    try:
+        if log.stat().st_size > MAX_BROKER_LOG:
+            os.replace(log, root / "broker.log.1")
+    except OSError:
+        pass
+    return removed
+
+
+def host_slurm(cfg: Config) -> Tuple[Dict[str, str], Callable[[List[str]], Tuple[int, bytes, bytes]]]:
+    """The Slurm commands and a function that runs one, for use on the host."""
+    def run(argv: List[str]) -> Tuple[int, bytes, bytes]:
+        try:
+            res = subprocess.run(argv, env=clean_env(), stdin=subprocess.DEVNULL, capture_output=True,
+                                 timeout=COMMAND_TIMEOUT)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return 1, b"", f"{exc}\n".encode()
+        return res.returncode, res.stdout, res.stderr
+    return resolve_tools(cfg), run
+
+
+def job_states(jobs: Sequence[LedgerJob], tools: Dict[str, str],
+               run: Callable[[List[str]], Tuple[int, bytes, bytes]]) -> Tuple[Dict[str, str], Optional[set]]:
+    """Look up the states of ledger jobs in Slurm.
+
+    Returns
+    -------
+    :
+        ``(states, live)``: a state per job id (for an array, its tasks'
+        states joined), and the ids of all the user's pending and running
+        jobs, or None if squeue could not be asked.
+    """
+    states: Dict[str, List[str]] = {}
+    live: Optional[set] = None
+    code, out, _ = run([tools["squeue"], "--me", "--noheader", "--array", f"--format={slurm.JOBS_FORMAT}"])
+    if code == 0:
+        try:
+            listed = slurm.parse_jobs(out.decode("utf-8", "replace"))
+            live = {j.job_id for j in listed}
+            for j in listed:
+                states.setdefault(j.job_id, []).append(j.state)
+        except slurm.PolicyError:
+            live = None
+    rest = [j.job_id for j in jobs if j.job_id not in states]
+    if rest:
+        code, out, _ = run([tools["sacct"], "--noheader", "--parsable2", "--allocations",
+                            f"--user={getpass.getuser()}", "--jobs=" + ",".join(rest), "--format=jobid,state"])
+        if code == 0:
+            for line in out.decode("utf-8", "replace").splitlines():
+                job, _, state = line.partition("|")
+                if state:
+                    states.setdefault(job.split("_")[0], []).append(state.split()[0])
+    return {k: ",".join(sorted(set(v))) for k, v in states.items()}, live
+
+
+def doctor_check(cfg: Config, launch: Launch, apptainer: Optional[str]) -> Tuple[Optional[bool], str]:
+    """One line for ``walls doctor``: whether Slurm access works for this folder.
+
+    Parameters
+    ----------
+    cfg
+        The effective configuration.
+    launch
+        A launch for the folder (its mounts and image are looked at).
+    apptainer
+        Path of the container runtime, or None if it was not found (the
+        image is then not checked for perl).
+    """
+    if not cfg["slurm"]["enabled"]:
+        return True, "Slurm access: off for this folder (turn it on with 'walls --slurm' or slurm.enabled)"
+    try:
+        tools = resolve_tools(cfg)
+        check_safe(launch, tools, os.path.realpath(apptainer) if apptainer else "", cfg)
+    except LaunchError as exc:
+        return False, f"Slurm access: {exc}"
+    if apptainer and launch.image.exists() and not image_has_perl(apptainer, launch.image):
+        return False, (f"Slurm access: the image {launch.image} has no perl with IO::Socket::UNIX and "
+                       "MIME::Base64, which the Slurm commands in a box need")
+    lim = slurm.Limits.from_config(cfg["slurm"])
+    return (True if lim.account else None), (
+        f"Slurm access: on; at most {lim.max_jobs} job(s) at a time and {lim.max_submissions_per_day} "
+        f"submissions a day, each up to {slurm.format_time(lim.max_time)}, {lim.max_cpus} CPU(s), "
+        f"{slurm.format_mem(lim.max_mem)}; "
+        + (f"account {lim.account}" if lim.account else "no account set (slurm.account): jobs go to your default account"))
+
+
+# --------------------------------------------------------------------------
 # Protocol
 # --------------------------------------------------------------------------
+
+def printable(text: str, keep_newlines: bool = False) -> str:
+    """*text* with everything a terminal could act on replaced by ``?``.
+
+    What a box sends ends up in the log and in what ``walls slurm`` prints on
+    the host; escape sequences and line breaks in it could hide or forge
+    lines there.
+    """
+    return "".join(c if c.isprintable() or (keep_newlines and c == "\n") else "?" for c in text)
+
 
 def _sanitise(data: bytes) -> bytes:
     """Drop control characters (terminal escapes) from a log, keeping tabs and newlines."""
@@ -737,11 +1125,17 @@ def _read_script(fh) -> str:
     return _b64(value)
 
 
-def _reply(conn: socket.socket, code: int, out: bytes, err: bytes) -> None:
+def _chunks(out: bytes, err: bytes) -> List[bytes]:
+    """Output for the box, as lines of the protocol."""
     chunks = []
     for tag, data in ((b"o ", out), (b"e ", err)):
         for k in range(0, len(data), 32768):
             chunks.append(tag + base64.b64encode(data[k:k + 32768]) + b"\n")
+    return chunks
+
+
+def _reply(conn: socket.socket, code: int, out: bytes, err: bytes) -> None:
+    chunks = _chunks(out, err)
     chunks.append(f"x {code & 255}\n".encode())
     try:
         conn.sendall(b"".join(chunks))
@@ -753,15 +1147,22 @@ def _reply(conn: socket.socket, code: int, out: bytes, err: bytes) -> None:
 # Running a job (on the compute node, outside the box it starts)
 # --------------------------------------------------------------------------
 
+#: Runs in the job's box.  The job's output files are opened before anything
+#: of the box (its bashrc, the job's environment) is read, so that nothing in
+#: the box holds the descriptors the job started with: those are Slurm's log
+#: for the wrapper, a file outside the box.
 _JOB_SHELL = r'''
+. /walls/job/vars
+cd "$WALLS_CWD" || { echo "walls: cannot change to $WALLS_CWD" >&2; exit 1; }
+exec 3>&2
+if [ "$WALLS_APPEND" = 1 ]; then exec >>"$WALLS_OUT"; else exec >"$WALLS_OUT"; fi || exit 1
+if [ "$WALLS_ERR" = "$WALLS_OUT" ]; then exec 2>&1
+elif [ "$WALLS_APPEND" = 1 ]; then exec 2>>"$WALLS_ERR"; else exec 2>"$WALLS_ERR"; fi \
+    || { echo "walls: cannot open $WALLS_ERR" >&3; exit 1; }
+exec 3>&- <"$WALLS_IN" || exit 1
 . /walls/bashrc
 . /walls/job/env
 . /walls/job/vars
-cd "$WALLS_CWD" || { echo "walls: cannot change to $WALLS_CWD" >&2; exit 1; }
-if [ "$WALLS_APPEND" = 1 ]; then exec >>"$WALLS_OUT"; else exec >"$WALLS_OUT"; fi || exit 1
-if [ "$WALLS_ERR" = "$WALLS_OUT" ]; then exec 2>&1
-elif [ "$WALLS_APPEND" = 1 ]; then exec 2>>"$WALLS_ERR"; else exec 2>"$WALLS_ERR"; fi || exit 1
-exec <"$WALLS_IN" || exit 1
 unset WALLS_CWD WALLS_OUT WALLS_ERR WALLS_IN WALLS_APPEND
 exec "$@"
 '''
@@ -819,7 +1220,7 @@ def job_argv(spec_dir: str, environ: Dict[str, str]) -> Tuple[List[str], str, st
         user=environ.get("USER") or getpass.getuser(),
         node=(environ.get("SLURMD_NODENAME") or socket.gethostname()).split(".")[0],
     )
-    variables = {k: v for k, v in sorted(environ.items()) if _SLURM_PASS_RE.match(k)}
+    variables = {k: v for k, v in sorted(environ.items()) if _SLURM_PASS_RE.fullmatch(k)}
     variables.update({
         "SLURM_SUBMIT_DIR": spec["submit_dir"],
         "SLURM_JOB_NAME": spec["job_name"],
@@ -842,13 +1243,17 @@ def job_argv(spec_dir: str, environ: Dict[str, str]) -> Tuple[List[str], str, st
 
 def job_run(spec_dir: str) -> None:
     """Run a submitted job: start its box and replace this process with it."""
-    argv, vars_path, vars_text = job_argv(spec_dir, dict(os.environ))
+    environ = dict(os.environ)
+    if not os.path.isdir(environ.get("TMPDIR") or ""):
+        # no folder of the job's own: make one, so that no fixed name in /tmp is used
+        environ["TMPDIR"] = tempfile.mkdtemp(prefix="walls-job-")
+    argv, vars_path, vars_text = job_argv(spec_dir, environ)
     with open(os.path.join(os.path.realpath(spec_dir), "spec.json")) as fh:
         scaffold = json.load(fh).get("scaffold")
     if scaffold:
         os.makedirs(scaffold, exist_ok=True)
     os.makedirs(argv[argv.index("--workdir") + 1], exist_ok=True)
-    with open(vars_path, "w") as fh:
+    with open(vars_path, "w", encoding="utf-8", errors="surrogateescape") as fh:
         fh.write(vars_text)
     if not fresh_session_keyring():
         print("walls: warning: could not give the job's box its own session keyring", file=sys.stderr)
@@ -912,7 +1317,7 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
     probe = build(aliases=[], host_prompt="")  # only its mounts and image are looked at
     apptainer = shutil.which(probe.argv[0]) or probe.argv[0]
     apptainer = os.path.realpath(apptainer)
-    check_safe(probe, tools, apptainer)
+    check_safe(probe, tools, apptainer, cfg)
     if not image_has_perl(apptainer, probe.image):
         raise LaunchError(
             f"Slurm access is on (slurm.enabled), but the image {probe.image} has no perl with the "
@@ -922,7 +1327,7 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
     job = build(slurm_bin=str(stubs), pass_env=False, command=(), aliases=[], host_prompt="",
                 apptainer=apptainer, private_pid=True)
     template = JobTemplate(argv=job.box_argv, rcfile_text=job.rcfile_text, scaffold=job.scaffold)
-    run_dir = make_run_dir()
+    run_dir = make_run_dir([str(probe.cwd), *probe.mounts])
     try:
         launch = build(slurm_bin=str(run_dir / "bin"), slurm_run=str(run_dir / "run"))
         broker = Broker(limits, tools, template, run_dir)

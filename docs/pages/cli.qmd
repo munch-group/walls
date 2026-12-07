@@ -49,8 +49,10 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 | [`walls config`](#walls-config) | Show and change settings in \~/.walls/config.toml. |
 | [`walls doctor`](#walls-doctor) | Check the runtime, image, box home folder and the current folder. |
 | [`walls image`](#walls-image) | Download, build, list and select .sif images. |
+| [`walls job-run`](#walls-job-run) | Run a job submitted from a box (called by the job itself, not by hand). |
 | [`walls run`](#walls-run) | Start a box in the current folder: `walls [DIRS...] [-- CMD...]`. |
 | [`walls setup`](#walls-setup) | One-time setup: folders, config file, default image and Claude Code. |
+| [`walls slurm`](#walls-slurm) | Look at the jobs that boxes have submitted to Slurm. |
 
 ### `walls claude` {#walls-claude}
 
@@ -106,6 +108,10 @@ Keys:
   shell.import_aliases, shell.import_color_aliases, shell.prompt,
   shell.prompt_prefix, shell.env_pass
   path.mount_host_path, path.exclude
+  slurm.enabled, slurm.max_jobs, slurm.max_submissions_per_day,
+  slurm.max_time, slurm.max_cpus, slurm.max_mem, slurm.max_array,
+  slurm.partitions, slurm.account,
+  slurm.bin_dir, slurm.keep_days   (global only)
 ```
 
 Changes apply to the current folder only (--folder DIR for another one);
@@ -345,6 +351,16 @@ Takes `NAME`.
 | `--global` | Apply globally instead of to the current folder. |
 | `--folder DIR` | Apply to the folder DIR instead of the current folder. |
 
+### `walls job-run` {#walls-job-run}
+
+```console
+walls job-run [OPTIONS] SPEC_DIR
+```
+
+Run a job submitted from a box (called by the job itself, not by hand).
+
+Takes `SPEC_DIR`.
+
 ### `walls run` {#walls-run}
 
 ```console
@@ -367,6 +383,7 @@ Takes `[RO_DIRS]...`.
 | `--host-path / --no-host-path` | Mount the folders on the host PATH read-only and add them to the box PATH (default: on, see path.mount_host_path). |
 | `--private-pid / --no-private-pid` | Override apptainer.private_pid. |
 | <code>--workdir host&#124;PATH</code> | Where the folder is mounted in the box: 'host' for its real path (the default), or an absolute path such as /work. |
+| `--slurm / --no-slurm` | Give the box controlled access to Slurm, or none (default: slurm.enabled). |
 | `--dry-run` | Print the apptainer command and rcfile; start nothing. |
 
 ### `walls setup` {#walls-setup}
@@ -386,3 +403,63 @@ version left files elsewhere, setup offers to move them there.
 | `--no-image` | Skip pulling an image. |
 | `--no-claude` | Skip installing Claude Code. |
 | `--private-pid / --no-private-pid` | Override apptainer.private_pid for the box this command runs in. |
+
+### `walls slurm` {#walls-slurm}
+
+```console
+walls slurm [OPTIONS] COMMAND [ARGS]...
+```
+
+Look at the jobs that boxes have submitted to Slurm.
+
+These commands are for the host: a box cannot run them. Slurm access
+itself is turned on with 'walls --slurm' or 'walls config set
+slurm.enabled true', and its limits are the slurm.\* settings.
+
+| Subcommand | |
+|---|---|
+| [`walls slurm jobs`](#walls-slurm-jobs) | List the jobs submitted from boxes, with their state in Slurm. |
+| [`walls slurm log`](#walls-slurm-log) | Show the Slurm requests boxes have made, accepted or not. |
+| [`walls slurm prune`](#walls-slurm-prune) | Remove the records of old finished jobs. |
+
+#### `walls slurm jobs` {#walls-slurm-jobs}
+
+```console
+walls slurm jobs [OPTIONS]
+```
+
+List the jobs submitted from boxes, with their state in Slurm.
+
+| Option | |
+|---|---|
+| `-n, --last INTEGER RANGE` | Show this many of the latest submissions. \[default: 20; x>=1\] |
+
+#### `walls slurm log` {#walls-slurm-log}
+
+```console
+walls slurm log [OPTIONS]
+```
+
+Show the Slurm requests boxes have made, accepted or not.
+
+| Option | |
+|---|---|
+| `-n, --last INTEGER RANGE` | Show this many of the latest requests. \[default: 30; x>=1\] |
+| `--refused` | Show only requests that were refused or failed. |
+
+#### `walls slurm prune` {#walls-slurm-prune}
+
+```console
+walls slurm prune [OPTIONS]
+```
+
+Remove the records of old finished jobs.
+
+A record holds the job's script, environment and Slurm's own messages
+about it (what 'walls-job-log' shows). Records of pending and running
+jobs are never removed. walls also does this each time a box with Slurm
+access starts.
+
+| Option | |
+|---|---|
+| `--days INTEGER RANGE` | Remove records of jobs submitted longer ago than this (default: slurm.keep_days). \[x>=0\] |

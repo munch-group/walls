@@ -16,13 +16,12 @@ import os
 from pathlib import Path
 
 #: Commands that are passed to the broker.
-COMMANDS = ("sbatch", "squeue", "scancel", "sacct", "sinfo", "walls-job-log")
+COMMANDS = ("sbatch", "squeue", "scancel", "sacct", "sinfo", "scontrol", "walls-job-log")
 #: Commands that only explain why they are not there.
 UNAVAILABLE = {
-    "srun": "srun is not available in a walls box. Submit with sbatch instead, for example: "
-            "sbatch --wrap 'command'",
+    "srun": "srun is not available in a walls box. Submit with sbatch instead; to wait for the "
+            "result: sbatch --wait --wrap 'command'",
     "salloc": "salloc is not available in a walls box. Submit with sbatch instead.",
-    "scontrol": "scontrol is not available in a walls box yet. Use squeue and sacct to look at jobs.",
 }
 
 #: What the image needs for the commands to work; run as ``perl <this> -e1``.

@@ -75,6 +75,7 @@ DEFAULTS: Config = {
         "partitions": [],
         "account": "",
         "bin_dir": "/usr/bin",
+        "keep_days": 14,
     },
 }
 
@@ -83,7 +84,7 @@ PATH_LIST_KEYS = {"mounts.ro", "mounts.rw"}
 #: Scalar keys whose values are filesystem paths (``~`` is kept, expanded on use).
 PATH_KEYS = {"paths.home", "paths.work", "paths.images"}
 #: Keys that may not be overridden per folder.
-GLOBAL_ONLY_KEYS = {"paths.home", "paths.work", "paths.images", "slurm.bin_dir"}
+GLOBAL_ONLY_KEYS = {"paths.home", "paths.work", "paths.images", "slurm.bin_dir", "slurm.keep_days"}
 #: List keys where a folder's list replaces the global one instead of adding
 #: to it (an allowlist must be narrowable per folder).
 REPLACE_LIST_KEYS = {"slurm.partitions"}
@@ -191,7 +192,7 @@ def _check_format(key: str, value: str) -> None:
             slurm.parse_time(value)
         elif key == "slurm.max_mem":
             slurm.parse_mem(value)
-        elif key == "slurm.account" and value and not slurm.NAME_RE.match(value):
+        elif key == "slurm.account" and value and not slurm.NAME_RE.fullmatch(value):
             raise slurm.PolicyError(f"{value!r} is not a valid account name")
         elif key == "slurm.bin_dir" and not value.startswith("/"):
             raise slurm.PolicyError("it must be an absolute path")

@@ -277,6 +277,7 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
             out.append((None, f"{item.what}: {item.old} is no longer used, since {item.new} exists; "
                               "delete it if you do not need it"))
 
+    app: Optional[str] = None
     try:
         app = find_apptainer(cfg)
         ver = subprocess.run([app, "--version"], capture_output=True, text=True, timeout=20)
@@ -310,6 +311,8 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
         if cfg["path"]["mount_host_path"]:
             out.append((True, f"host PATH: {len(launch.path_mounts)} read-only mount(s)"))
             out.append(_glibc_check(cfg, launch.image, launch.path_entries))
+        from . import broker  # imported here: only this check needs it
+        out.append(broker.doctor_check(cfg, launch, app))
     except LaunchError as exc:
         out.append((False, f"this folder: {exc}"))
     return out

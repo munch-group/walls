@@ -235,6 +235,122 @@ def job_run(spec_dir: str) -> None:
 
 
 # --------------------------------------------------------------------------
+# slurm
+# --------------------------------------------------------------------------
+
+@walls.group("slurm")
+def slurm_group() -> None:
+    """Look at the jobs that boxes have submitted to Slurm.
+
+    These commands are for the host: a box cannot run them. Slurm access
+    itself is turned on with 'walls --slurm' or 'walls config set
+    slurm.enabled true', and its limits are the slurm.* settings.
+    """
+
+
+def _ledger_lock():
+    """Open and lock the ledger, so that no box submits meanwhile."""
+    import fcntl
+
+    from . import broker as B
+
+    root = B.ledger_root()
+    (root / "jobs").mkdir(parents=True, exist_ok=True)
+    fh = open(root / "lock", "a")
+    fcntl.flock(fh, fcntl.LOCK_EX)
+    return fh
+
+
+@slurm_group.command("jobs")
+@click.option("-n", "--last", "count", type=click.IntRange(min=1), default=20, show_default=True,
+              help="Show this many of the latest submissions.")
+def slurm_jobs(count: int) -> None:
+    """List the jobs submitted from boxes, with their state in Slurm."""
+    import datetime
+
+    from . import broker as B
+
+    jobs = B.ledger_jobs()[-count:]
+    if not jobs:
+        click.echo("No jobs have been submitted from a box (or their records were pruned).")
+        return
+    try:
+        tools, run = B.host_slurm(_cfg())
+        states, _live = B.job_states(jobs, tools, run)
+    except LaunchError:
+        states = {}
+    rows = [("JOBID", "STATE", "SUBMITTED", "NAME", "FOLDER")]
+    for j in jobs:
+        when = datetime.datetime.fromtimestamp(j.submitted).strftime("%Y-%m-%d %H:%M")
+        rows.append((j.job_id, states.get(j.job_id, "unknown"), when, B.printable(j.name), B.printable(j.folder)))
+    widths = [max(len(r[i]) for r in rows) for i in range(4)]
+    for r in rows:
+        click.echo("  ".join(r[i].ljust(widths[i]) for i in range(4)) + "  " + r[4])
+
+
+@slurm_group.command("log")
+@click.option("-n", "--last", "count", type=click.IntRange(min=1), default=30, show_default=True,
+              help="Show this many of the latest requests.")
+@click.option("--refused", is_flag=True, help="Show only requests that were refused or failed.")
+def slurm_log(count: int, refused: bool) -> None:
+    """Show the Slurm requests boxes have made, accepted or not."""
+    import json
+    import shlex
+
+    from . import broker as B
+
+    try:
+        lines = (B.ledger_root() / "broker.log").read_text().splitlines()
+    except OSError:
+        lines = []
+    entries = []
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and (entry.get("exit") or not refused):
+            entries.append(entry)
+    if not entries:
+        click.echo("No requests recorded.")
+        return
+    for e in entries[-count:]:
+        mark = "ok  " if not e.get("exit") else f"x{e.get('exit'):<3}"
+        # the log is written by walls, but what is in it came from a box
+        args = " ".join(shlex.quote(B.printable(str(a))) for a in e.get("args", []))
+        click.echo(f"{B.printable(str(e.get('time', '')))}  {mark} {B.printable(str(e.get('cmd', '')))} {args}".rstrip())
+        if e.get("message"):
+            for part in str(e["message"]).strip().splitlines():
+                click.echo(f"    {B.printable(part)}")
+
+
+@slurm_group.command("prune")
+@click.option("--days", type=click.IntRange(min=0), default=None,
+              help="Remove records of jobs submitted longer ago than this (default: slurm.keep_days).")
+def slurm_prune(days: Optional[int]) -> None:
+    """Remove the records of old finished jobs.
+
+    A record holds the job's script, environment and Slurm's own messages
+    about it (what 'walls-job-log' shows). Records of pending and running
+    jobs are never removed. walls also does this each time a box with Slurm
+    access starts.
+    """
+    from . import broker as B
+
+    cfg = _cfg()
+    try:
+        tools, run = B.host_slurm(cfg)
+    except LaunchError as exc:
+        _fail(str(exc))
+    with _ledger_lock():
+        _states, live = B.job_states([], tools, run)
+        if live is None:
+            _fail("could not list your jobs with squeue, so nothing was removed")
+        removed = B.prune(B.ledger_root(), live, cfg["slurm"]["keep_days"] if days is None else days)
+    click.echo(f"Removed {removed} job record(s).")
+
+
+# --------------------------------------------------------------------------
 # setup / doctor / claude
 # --------------------------------------------------------------------------
 
@@ -510,7 +626,8 @@ def config() -> None:
       path.mount_host_path, path.exclude
       slurm.enabled, slurm.max_jobs, slurm.max_submissions_per_day,
       slurm.max_time, slurm.max_cpus, slurm.max_mem, slurm.max_array,
-      slurm.partitions, slurm.account, slurm.bin_dir (global only)
+      slurm.partitions, slurm.account,
+      slurm.bin_dir, slurm.keep_days   (global only)
 
     Changes apply to the current folder only (--folder DIR for another one);
     add --global to make them apply to all folders. Folder settings are stored

@@ -14,6 +14,7 @@ box sends is passed on as it came.
 
 from __future__ import annotations
 
+import posixpath
 import re
 import shlex
 from dataclasses import dataclass, field
@@ -155,7 +156,7 @@ def _text(limit: int = 4096) -> Callable[[str], str]:
 
 
 def _name(v: str) -> str:
-    if not NAME_RE.match(v):
+    if not NAME_RE.fullmatch(v):
         raise PolicyError(f"{v!r} has characters walls does not accept (letters, digits and . _ + - only)")
     return v
 
@@ -207,7 +208,7 @@ _DEP_TYPES = ("after", "afterany", "afterok", "afternotok", "aftercorr")
 def _dependency(v: str) -> str:
     for part in v.split(","):
         kind, _, ids = part.partition(":")
-        if kind not in _DEP_TYPES or not ids or not all(JOBID_RE.match(i) for i in ids.split(":")):
+        if kind not in _DEP_TYPES or not ids or not all(JOBID_RE.fullmatch(i) for i in ids.split(":")):
             raise PolicyError(
                 f"{v!r} is not a dependency walls accepts ({', '.join(_DEP_TYPES)}, "
                 "each followed by :jobid[:jobid...])")
@@ -284,6 +285,7 @@ SBATCH = _table(
     Opt("wrap", check=_text(65536)),
     Opt("parsable", arg="no"),
     Opt("test-only", arg="no"),
+    Opt("wait", "W", arg="no"),
     Opt("quiet", "Q", arg="no", action="drop"),
     Opt("verbose", "v", arg="no", action="drop"),
     Opt("mail-type", action="ignore"),
@@ -351,6 +353,10 @@ SINFO = _table(
     Opt("yaml", arg="optional", check=_word("A-Za-z0-9_.+-")),
 )
 
+SCONTROL = _table(
+    Opt("details", "d", arg="no"),
+)
+
 SCANCEL = _table(
     Opt("signal", "s", check=_signal),
     Opt("verbose", "v", arg="no"),
@@ -361,7 +367,7 @@ SCANCEL = _table(
 
 #: Why some options people commonly try are refused.
 _REFUSAL_HINTS = {
-    "wait": "waiting for a job is not supported from a box yet; poll with squeue instead",
+    "oneliner": "one-line output is not available in a box",
     "gres": "GPUs and other generic resources cannot be requested from a box yet",
     "gpus": "GPUs cannot be requested from a box yet",
     "qos": "a QOS cannot be chosen from a box",
@@ -491,6 +497,10 @@ def parse_options(
                 break
             positionals.append(a)
         i += 1
+    if cmd != "sbatch":  # sbatch's are a script path (never used on the host) and its arguments
+        for a in positionals:
+            if any(c in a for c in "\n\r\0"):
+                raise PolicyError(f"walls: {cmd}: an argument has a line break or NUL")
     return options, ignored, positionals, first
 
 
@@ -548,9 +558,80 @@ def plan_scancel(args: Sequence[str]) -> Tuple[List[str], List[str]]:
     if not ids:
         raise PolicyError("walls: scancel: give the ids of the jobs to cancel")
     for i in ids:
-        if not JOBID_RE.match(i):
+        if not JOBID_RE.fullmatch(i):
             raise PolicyError(f"walls: scancel: {i!r} is not a job id")
     return build_options(options), ids
+
+
+def plan_scontrol(args: Sequence[str]) -> Tuple[List[str], str]:
+    """Return ``(options, job id)`` for the real ``scontrol show job``.
+
+    Only ``scontrol [--details] show job ID`` is accepted.  Whether the job
+    was submitted from a box is checked by the broker.
+    """
+    options, _, words, _ = parse_options("scontrol", args, SCONTROL)
+    if len(words) != 3 or words[0].lower() != "show" or words[1].lower() not in ("job", "jobid", "jobs"):
+        raise PolicyError("walls: scontrol: only 'scontrol show job JOBID' is available in a box")
+    if not JOBID_RE.fullmatch(words[2]):
+        raise PolicyError(f"walls: scontrol: {words[2]!r} is not a job id")
+    return build_options(options), words[2]
+
+
+_RECORD_FIELD_RE = re.compile(r"(?:^|\s)(JobId|ArrayJobId|ArrayTaskId|BatchHost|UserId)=(\S+)")
+
+
+def _one_line(text: str) -> str:
+    return "".join(c if c.isprintable() else " " for c in text)
+
+
+def rewrite_job_records(text: str, spec: dict, user: str) -> str:
+    """Make ``scontrol show job`` output describe the job as the box submitted it.
+
+    The real job runs walls' wrapper from a folder outside the box and
+    writes to a log there.  The lines that show this (``Command``,
+    ``WorkDir``, ``StdOut``, ``StdErr``, ``StdIn``) are replaced with what
+    the job does inside its box, taken from *spec* (the job's ``spec.json``),
+    and ``SubmitLine`` is left out.
+
+    Raises
+    ------
+    PolicyError
+        If a record belongs to another user.
+    """
+    cwd = spec["cwd"]
+    script = spec.get("script_path") or ""
+    command = "(null)"
+    if script:
+        command = " ".join([posixpath.normpath(posixpath.join(spec["submit_dir"], script)), *spec["args"]])
+    out: List[str] = []
+    for record in text.split("\n\n"):
+        fields = dict(_RECORD_FIELD_RE.findall(record))
+        if not fields.get("JobId"):
+            out.append(record)
+            continue
+        if fields.get("UserId", "").split("(")[0] != user:
+            raise PolicyError(f"scontrol: job {fields['JobId']} is not one of your jobs")
+        task = fields.get("ArrayTaskId")
+        names = dict(
+            job_id=fields["JobId"], array_job_id=fields.get("ArrayJobId"),
+            array_task_id=task if task is None or task.isdigit() else "%a",
+            job_name=spec["job_name"], user=user, node=fields.get("BatchHost", "%N"))
+
+        def path(pattern: str) -> str:
+            return posixpath.join(cwd, expand_pattern(pattern, **names))
+
+        new = {"Command": command, "WorkDir": cwd, "StdOut": path(spec["output"]),
+               "StdErr": path(spec["error"]), "StdIn": path(spec["input"])}
+        lines = []
+        for line in record.split("\n"):
+            key = line.strip().split("=", 1)[0]
+            if key == "SubmitLine":
+                continue
+            if key in new:
+                line = line[:len(line) - len(line.lstrip())] + f"{key}={_one_line(new[key])}"
+            lines.append(line)
+        out.append("\n".join(lines))
+    return "\n\n".join(out)
 
 
 # --------------------------------------------------------------------------
@@ -636,7 +717,7 @@ def job_environment(export: Optional[str], client_env: Iterable[Tuple[str, str]]
         valid shell variable names and the ones in the skip list are left
         out.
     """
-    client = {k: v for k, v in client_env if _ENV_NAME_RE.match(k)}
+    client = {k: v for k, v in client_env if _ENV_NAME_RE.fullmatch(k)}
     tokens = ["ALL"] if export is None else [t for t in export.split(",") if t]
     chosen: Dict[str, str] = {}
     if tokens in (["NONE"], ["NIL"]):
@@ -645,7 +726,7 @@ def job_environment(export: Optional[str], client_env: Iterable[Tuple[str, str]]
         name, eq, value = tok.partition("=")
         if tok == "ALL":
             chosen.update(client)
-        elif not _ENV_NAME_RE.match(name):
+        elif not _ENV_NAME_RE.fullmatch(name):
             raise PolicyError(f"walls: sbatch --export: {name!r} is not a variable name")
         elif eq:
             chosen[name] = value
@@ -679,6 +760,7 @@ class Limits:
     max_array: int = 4
     partitions: Tuple[str, ...] = ()
     account: str = ""
+    keep_days: int = 14         # how long a finished job's folder is kept
 
     @classmethod
     def from_config(cls, section: dict) -> "Limits":
@@ -692,6 +774,7 @@ class Limits:
             max_array=section["max_array"],
             partitions=tuple(section["partitions"]),
             account=section["account"],
+            keep_days=section.get("keep_days", 14),
         )
 
 
@@ -724,11 +807,15 @@ class SbatchPlan:
     error: str
     input: str
     append: bool
+    #: The script file as named on the command line ("" for --wrap and stdin).
+    script_path: str
     #: Working directory in the box, or None for where sbatch was run.
     chdir: Optional[str]
     export: Optional[str]
     parsable: bool
     test_only: bool
+    #: Whether sbatch returns only when the job has ended, with its exit code.
+    wait: bool
     #: Job ids named in ``--dependency`` (the broker checks they are the user's).
     dependencies: List[str]
     warnings: List[str]
@@ -833,12 +920,13 @@ def plan_sbatch(cmd: SbatchCommand, script: Optional[str], limits: Limits) -> Sb
         in_script, ignored, extra, _ = parse_options("sbatch", script_directives(script), SBATCH)
         if extra:
             raise PolicyError(f"walls: sbatch: unexpected word {extra[0]!r} in a #SBATCH line")
-        if any(n in ("wrap", "test-only", "parsable") for n, _ in in_script):
-            raise PolicyError("walls: sbatch: --wrap, --test-only and --parsable cannot be given in a #SBATCH line")
+        if any(n in ("wrap", "test-only", "parsable", "wait") for n, _ in in_script):
+            raise PolicyError("walls: sbatch: --wrap, --test-only, --parsable and --wait cannot be given "
+                              "in a #SBATCH line")
         warnings += [f"walls: sbatch: {o} (in the script) is ignored for jobs submitted from a box" for o in ignored]
         opts = {**dict(in_script), **opts}  # the command line wins
         default_name = cmd.script_path.rsplit("/", 1)[-1] if cmd.source == "file" else "sbatch"
-        if not NAME_RE.match(default_name):
+        if not NAME_RE.fullmatch(default_name):
             default_name = "sbatch"
 
     # --- size of the job --------------------------------------------------
@@ -901,6 +989,7 @@ def plan_sbatch(cmd: SbatchCommand, script: Optional[str], limits: Limits) -> Sb
         job_name=job_name,
         script=script,
         script_args=list(cmd.script_args),
+        script_path=cmd.script_path if cmd.source == "file" else "",
         output=output,
         error=opts.get("error") or output,
         input=opts.get("input") or "/dev/null",
@@ -909,6 +998,7 @@ def plan_sbatch(cmd: SbatchCommand, script: Optional[str], limits: Limits) -> Sb
         export=opts.get("export"),
         parsable="parsable" in opts,
         test_only="test-only" in opts,
+        wait="wait" in opts,
         dependencies=dependency_ids(opts["dependency"] or "") if "dependency" in opts else [],
         warnings=warnings,
         is_array=is_array,
@@ -921,6 +1011,33 @@ def plan_sbatch(cmd: SbatchCommand, script: Optional[str], limits: Limits) -> Sb
 
 #: The squeue format the broker uses to list jobs: id, state, comment.
 JOBS_FORMAT = "%i|%T|%k"
+#: Job states after which a job does not run again.
+FINISHED_STATES = frozenset({
+    "COMPLETED", "FAILED", "CANCELLED", "TIMEOUT", "OUT_OF_MEMORY", "NODE_FAIL", "BOOT_FAIL",
+    "DEADLINE", "PREEMPTED", "SPECIAL_EXIT", "REVOKED"})
+
+
+def final_exit_code(sacct_text: str) -> Optional[int]:
+    """The exit code of a finished job from ``sacct -n -P -X --format=state,exitcode``.
+
+    As ``sbatch --wait`` does: the highest exit code of the job's tasks, and
+    not zero for a job that did not complete.  None if there is no record
+    yet or a task has not finished.
+    """
+    worst: Optional[int] = None
+    for line in sacct_text.splitlines():
+        parts = line.strip().split("|")
+        if len(parts) != 2 or not parts[0]:
+            continue
+        state = parts[0].split()[0]
+        if state not in FINISHED_STATES:
+            return None
+        m = re.fullmatch(r"(\d+):(\d+)", parts[1])
+        code = int(m.group(1)) or (128 + int(m.group(2)) if int(m.group(2)) else 0) if m else 0
+        if state != "COMPLETED" and code == 0:
+            code = 1
+        worst = code if worst is None else max(worst, code)
+    return None if worst is None else min(worst, 255)
 #: Comment the broker puts on every job it submits, followed by the ledger number.
 COMMENT_PREFIX = "walls:"
 
@@ -960,7 +1077,7 @@ def parse_jobs(text: str) -> List[LiveJob]:
         if len(parts) != 3:
             raise PolicyError(f"cannot read squeue line {line!r}")
         raw, state, comment = parts
-        m = re.fullmatch(r"(\d+)(?:_(\d+|\[([^\]]+)\]))?", raw)
+        m = re.fullmatch(r"(\d+)(?:\+\d+)?(?:_(\d+|\[([^\]]+)\]))?", raw)
         if not m:
             raise PolicyError(f"cannot read job id {raw!r} from squeue")
         tasks = 1

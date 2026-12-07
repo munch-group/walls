@@ -91,6 +91,44 @@ walls config add mounts.ro /faststorage/project/ref   # only walls run in this f
 walls config show --effective
 ```
 
+## Slurm from a box
+
+A box cannot reach Slurm. With `--slurm`, walls gives it controlled access:
+
+```bash
+walls --slurm -- claude                    # this once
+walls config set slurm.enabled true        # always, for this folder
+walls config set slurm.account myproject   # the account jobs are charged to
+```
+
+The box then has `sbatch`, `squeue`, `scancel`, `sacct`, `sinfo` and `scontrol show job`. They pass each request to walls outside the box, which checks it, refuses any option it does not know, and submits the job itself. A job runs in a box of its own on the compute node, with the same folders mounted as the box that submitted it, so it can write only where that box could. A job has no Slurm access of its own.
+
+The limits are deliberately small by default. Raise them per folder, on the host:
+
+| Setting | Default | Limits |
+|---|---|---|
+| `slurm.max_jobs` | 4 | pending and running jobs from boxes, array tasks counted |
+| `slurm.max_submissions_per_day` | 20 | submissions a day |
+| `slurm.max_time` | 00:15:00 | time limit of a job |
+| `slurm.max_cpus` | 1 | CPUs of a job |
+| `slurm.max_mem` | 1G | memory of a job |
+| `slurm.max_array` | 4 | tasks in an array job |
+| `slurm.partitions` | none | partitions a job may name (none: the cluster default only) |
+| `slurm.account` | none | the account every job is submitted under |
+
+```bash
+walls config set slurm.max_time 04:00:00
+walls config set slurm.max_mem 16G
+```
+
+The limits count for you as a user, not per folder. Jobs are single-node batch jobs: there is no `srun` or `salloc` and no GPUs. `sbatch --wait --wrap 'command'` runs one command as a job and returns its exit code. `squeue` and `sacct` show all your jobs; `scancel` and `scontrol show job` work only on jobs submitted from a box. Messages from Slurm about a job, such as a time limit reached, are shown by `walls-job-log JOBID` in the box.
+
+On the host, `walls slurm jobs` lists what boxes have submitted, `walls slurm log` shows every request and why any was refused, and `walls doctor` tells whether Slurm access works for the current folder.
+
+::: {.callout-note}
+On a front end, where a box needs `--no-private-pid`, the box can see the host's processes. Start boxes on a compute node when you can.
+:::
+
 ## Claude Code
 
 Start Claude Code on a compute node to run for (at most) eight hours:

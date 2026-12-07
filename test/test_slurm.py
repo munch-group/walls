@@ -105,7 +105,7 @@ def test_parse_options_forms():
 
 @pytest.mark.parametrize("args", [
     ["--tim=10"],                      # abbreviations are not accepted
-    ["--uid=0"], ["--gres=gpu:1"], ["--wait"], ["--qos=x"], ["--exclusive"], ["--nodelist=a"],
+    ["--uid=0"], ["--gres=gpu:1"], ["--qos=x"], ["--exclusive"], ["--nodelist=a"],
     ["--container=x"], ["--bcast=/x"], ["--propagate"], ["--begin=now"], ["--hold"], ["-H"],
     ["--signal=B:USR1"], ["--requeue"], ["--reservation=r"], ["-M", "c"], ["--prolog=x"],
     ["--time"],                        # missing value
@@ -286,15 +286,20 @@ class FakeSlurm:
         self.calls = []
         self.queue = ""
         self.next_id = 500
-        self.readback = "15:00|1|1"
+        self.readback = "15:00|1|1|1G"
         self.squeue_fails = False
+        self.states = []          # answers to 'squeue --format=%T', one per call; then empty
+        self.sacct = ""
+        self.scontrol = ""
 
     def __call__(self, argv):
         self.calls.append(argv)
         tool = os.path.basename(argv[0])
         if tool == "squeue":
-            if any(a.startswith("--jobs=") for a in argv) and "--format=%l|%C|%D" in argv:
+            if any(a.startswith("--jobs=") for a in argv) and "--format=%l|%C|%D|%m" in argv:
                 return 0, (self.readback + "\n").encode(), b""
+            if "--format=%T" in argv:
+                return 0, (self.states.pop(0) if self.states else "").encode(), b""
             if self.squeue_fails:
                 return 1, b"", b"slurm_load_jobs error: Unable to contact slurm controller\n"
             return 0, self.queue.encode(), b""
@@ -303,6 +308,10 @@ class FakeSlurm:
                 return 0, b"", b"sbatch: Job 1 to start at ...\n"
             self.next_id += 1
             return 0, f"{self.next_id}\n".encode(), b""
+        if tool == "sacct":
+            return 0, self.sacct.encode(), b""
+        if tool == "scontrol":
+            return 0, self.scontrol.encode(), b""
         return 0, b"", b""
 
     def of(self, tool):
@@ -322,6 +331,7 @@ def broker(env):
     b = B.Broker(S.Limits(max_jobs=3, max_submissions_per_day=4), tools, template, run, runner=fake,
                  rate=1000.0, burst=1000)
     b.fake = fake
+    b.wait_poll = (0.0, 0.0)
     yield b
     b.close()
 
@@ -396,10 +406,13 @@ def test_broker_dependency_must_be_own_live_job(broker):
 
 
 def test_broker_read_back_cancels_job_over_limit(broker):
-    broker.fake.readback = "7-00:00:00|1|1"
+    broker.fake.readback = "7-00:00:00|1|1|1G"
     with pytest.raises(B.Refused, match="cancelled again"):
         _sbatch(broker, ["--wrap", "true"])
     assert broker.fake.of("scancel")[0][1:] == ["501"]
+    broker.fake.readback = "15:00|1|1|64G"
+    with pytest.raises(B.Refused, match="memory became 64G"):
+        _sbatch(broker, ["--wrap", "true"])
 
 
 def test_broker_test_only_leaves_no_trace(broker):
@@ -424,7 +437,7 @@ def test_broker_queries_and_unknown_command(broker):
     broker.handle("sacct", "/", ["-j", "5"], [], None)
     assert broker.fake.calls[-1] == ["/usr/bin/sacct", f"--user={broker.user}", "--jobs=5"]
     with pytest.raises(B.Refused):
-        broker.handle("scontrol", "/", ["show", "job"], [], None)
+        broker.handle("srun", "/", ["hostname"], [], None)
 
 
 def test_broker_job_log(broker):
@@ -465,6 +478,12 @@ def test_shim_round_trip_over_socket(broker, env):
     assert res.returncode == 0
     res = run(str(bin_dir / "srun"), "hostname")
     assert res.returncode == 1 and "not available" in res.stderr
+    broker.fake.states = ["RUNNING\n"]
+    broker.fake.sacct = "FAILED|3:0\n"
+    res = run(str(bin_dir / "sbatch"), "--wait", "--wrap", "exit 3")
+    assert (res.returncode, res.stdout) == (3, "Submitted batch job 503\n"), res.stderr
+    res = run(str(bin_dir / "scontrol"), "show", "job", "999")
+    assert res.returncode == 1 and "not submitted from a walls box" in res.stderr
     log = [json.loads(line) for line in (broker.root / "broker.log").read_text().splitlines()]
     assert [e["cmd"] for e in log][:2] == ["sbatch", "sbatch"]
 
@@ -561,7 +580,7 @@ def test_check_safe(env, monkeypatch):
     with pytest.raises(LaunchError, match="sbatch"):
         B.check_safe(launch, {**tools, "sbatch": str(env["proj"] / "sbatch")}, "/usr/bin/apptainer")
     monkeypatch.setattr(B, "package_parent", lambda: str(env["proj"] / "src"))
-    with pytest.raises(LaunchError, match="walls package"):
+    with pytest.raises(LaunchError, match="walls is installed in"):
         B.check_safe(launch, tools, "/usr/bin/apptainer")
     monkeypatch.undo()
     monkeypatch.setenv("WALLS_HOME", str(env["home"] / "my walls"))
@@ -593,3 +612,350 @@ def test_cli_dry_run_with_slurm(env, monkeypatch):
     assert "slurm.account" in res.output
     res = CliRunner().invoke(walls, ["--no-slurm", "--workdir", "/work", "--no-aliases", "--dry-run"])
     assert "/walls/slurm" not in res.output
+
+
+# --------------------------------------------------------------------------
+# sbatch --wait, scontrol show job, pruning, 'walls slurm'
+# --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("text,expected", [
+    ("COMPLETED|0:0\n", 0),
+    ("FAILED|7:0\n", 7),
+    ("CANCELLED by 6358|0:0\n", 1),
+    ("TIMEOUT|0:0\n", 1),
+    ("FAILED|0:9\n", 137),
+    ("COMPLETED|0:0\nFAILED|3:0\nFAILED|5:0\n", 5),   # an array: the highest
+    ("COMPLETED|0:0\nRUNNING|0:0\n", None),
+    ("", None),
+])
+def test_final_exit_code(text, expected):
+    assert S.final_exit_code(text) == expected
+
+
+def test_wait_is_not_a_real_sbatch_option_and_not_for_the_script(broker):
+    plan = S.plan_sbatch(S.parse_sbatch(["-W", "--wrap", "true"]), None, S.Limits())
+    assert plan.wait and not any("wait" in o for o in plan.options)
+    with pytest.raises(S.PolicyError, match="#SBATCH"):
+        S.plan_sbatch(S.parse_sbatch(["job.sh"]), "#!/bin/sh\n#SBATCH --wait\n", S.Limits())
+
+
+def test_broker_wait_returns_the_exit_code_and_sends_the_id_first(broker):
+    broker.fake.states = ["PENDING\n", "RUNNING\n", "COMPLETING\n", "FAILED\n"]
+    broker.fake.sacct = "FAILED|7:0\n"
+    peer = B.Peer()
+    code, out, err = broker.handle("sbatch", "/proj", ["--wait", "--wrap", "exit 7"], [], None, peer)
+    assert (code, out, err) == (7, b"", b"")
+    assert peer.sent[0][0] == b"Submitted batch job 501\n"
+    assert not any("--wait" in a for a in broker.fake.of("sbatch")[0])
+    assert len([c for c in broker.fake.of("squeue") if "--format=%T" in c]) == 4
+    assert broker.fake.of("sacct")[-1][-2:] == ["--jobs=501", "--format=state,exitcode"]
+
+
+def test_broker_wait_when_the_job_has_left_squeue(broker):
+    broker.fake.sacct = "COMPLETED|0:0\n"
+    assert broker.handle("sbatch", "/proj", ["-W", "--parsable", "--wrap", "true"], [], None)[0] == 0
+
+
+def test_broker_wait_gives_up_when_the_state_cannot_be_read(broker):
+    code, _out, err = broker.handle("sbatch", "/proj", ["-W", "--wrap", "true"], [], None)
+    assert code == 1 and b"stopped waiting for job 501" in err
+    assert len(broker.fake.of("sacct")) == 6
+
+
+def test_broker_wait_stops_when_the_command_goes_away(broker):
+    class Gone(B.Peer):
+        def gone(self, timeout):
+            return True
+
+    broker.fake.states = ["RUNNING\n"] * 50
+    assert broker.handle("sbatch", "/proj", ["-W", "--wrap", "true"], [], None, Gone())[0] == 1
+    assert not broker.fake.of("scancel") and not broker.fake.of("sacct")
+
+
+RECORD = """JobId={id} {array}JobName=n1
+   UserId={user}(1000) GroupId=g(1000) MCS_label=default
+   JobState=RUNNING Reason=None Dependency=(null)
+   BatchHost=cn-1
+   Command=/home/u/.walls/slurm/wrapper-abc.sh /home/u/.walls/slurm/jobs/1
+   SubmitLine=sbatch --parsable --export=NIL /home/u/.walls/slurm/wrapper-abc.sh
+   WorkDir=/home/u/.walls/slurm/jobs/1
+   StdErr=/home/u/.walls/slurm/jobs/1/wrapper-{id}.log
+   StdIn=/dev/null
+   StdOut=/home/u/.walls/slurm/jobs/1/wrapper-{id}.log
+   Comment=walls:1
+"""
+
+
+def test_plan_scontrol():
+    assert S.plan_scontrol(["show", "job", "12"]) == ([], "12")
+    assert S.plan_scontrol(["-d", "show", "jobid", "12_3"]) == (["--details"], "12_3")
+    for bad in (["show", "job"], ["show", "node", "x"], ["update", "job", "12"], ["show", "job", "12", "13"],
+                ["show", "job", "x"], ["-o", "show", "job", "12"], ["show", "job", "12", "TimeLimit=9"],
+                ["hold", "12"], ["--uid=0", "show", "job", "12"]):
+        with pytest.raises(S.PolicyError):
+            S.plan_scontrol(bad)
+
+
+def test_broker_scontrol_shows_the_job_as_the_box_knows_it(broker):
+    _sbatch(broker, ["--parsable", "-o", "out/%x-%j.txt", "sub/job.sh", "a b"])
+    broker.fake.scontrol = RECORD.format(id="501", array="", user=broker.user)
+    code, out, _ = broker.handle("scontrol", "/", ["show", "job", "501"], [], None)
+    text = out.decode()
+    assert code == 0 and broker.fake.calls[-1] == ["/usr/bin/scontrol", "show", "job", "501"]
+    assert "   Command=/proj/sub/job.sh a b\n" in text
+    assert "   WorkDir=/proj\n" in text
+    assert "   StdOut=/proj/out/job.sh-501.txt\n" in text and "   StdErr=/proj/out/job.sh-501.txt\n" in text
+    assert "   StdIn=/dev/null\n" in text
+    assert ".walls" not in text and "SubmitLine" not in text and "JobState=RUNNING" in text
+
+
+def test_broker_scontrol_array_tasks_and_wrap(broker):
+    _sbatch(broker, ["--parsable", "--array=0-1", "--wrap", "true"], script=None)
+    one = RECORD.format(id="502", array="ArrayJobId=501 ArrayTaskId=1 ", user=broker.user)
+    pending = RECORD.format(id="501", array="ArrayJobId=501 ArrayTaskId=0-1 ", user=broker.user)
+    broker.fake.scontrol = one + "\n" + pending
+    text = broker.handle("scontrol", "/", ["show", "job", "501"], [], None)[1].decode()
+    assert "Command=(null)" in text
+    assert "StdOut=/proj/slurm-501_1.out" in text and "StdOut=/proj/slurm-501_%a.out" in text
+
+
+def test_broker_scontrol_refuses_other_jobs(broker):
+    with pytest.raises(B.Refused, match="not submitted from a walls box"):
+        broker.handle("scontrol", "/", ["show", "job", "77"], [], None)
+    assert not broker.fake.of("scontrol")
+    _sbatch(broker, ["--parsable", "job.sh"])
+    broker.fake.scontrol = RECORD.format(id="501", array="", user="someoneelse")
+    with pytest.raises(S.PolicyError, match="not one of your jobs"):
+        broker.handle("scontrol", "/", ["show", "job", "501"], [], None)
+
+
+def test_prune_removes_old_finished_jobs_only(broker):
+    for _ in range(3):
+        _sbatch(broker, ["--parsable", "job.sh"])
+    jobs = broker.root / "jobs"
+    (jobs / "9").mkdir()                       # a submission that failed half way
+    old = 1_000_000.0
+    for n in ("1", "2"):
+        os.utime(jobs / n / "jobid", (old, old))
+    os.utime(jobs / "9", (old, old))
+    (broker.root / "broker.log").write_text("x" * (B.MAX_BROKER_LOG + 1))
+    removed = B.prune(broker.root, {"502"}, 14)
+    assert removed == 2
+    assert sorted(p.name for p in jobs.iterdir()) == ["2", "3"]   # 2 is live, 3 is recent
+    assert (broker.root / "broker.log.1").exists() and not (broker.root / "broker.log").exists()
+    assert [j.job_id for j in B.ledger_jobs(broker.root)] == ["502", "503"]
+
+
+def test_broker_prunes_when_it_starts(broker):
+    _sbatch(broker, ["--parsable", "job.sh"])
+    os.utime(broker.root / "jobs" / "1" / "jobid", (1_000_000.0, 1_000_000.0))
+    broker._prune()
+    assert not (broker.root / "jobs" / "1").exists()
+    _sbatch(broker, ["--parsable", "job.sh"])
+    # a number is not used again
+    os.utime(broker.root / "jobs" / "2" / "jobid", (1_000_000.0, 1_000_000.0))
+    broker.fake.squeue_fails = True            # live jobs unknown: nothing is removed
+    broker._prune()
+    assert (broker.root / "jobs" / "2").exists()
+
+
+def test_cli_slurm_jobs_log_and_prune(broker, env, monkeypatch):
+    _sbatch(broker, ["--parsable", "-J", "first", "job.sh"])
+    _sbatch(broker, ["--parsable", "-J", "second", "job.sh"])
+    broker._log("sbatch", ["--uid=0", "a b"], 1, b"walls: sbatch option --uid is not allowed in a box\n")
+    broker._log("squeue", [], 0, b"")
+    broker.fake.queue = "502|RUNNING|walls:2\n"
+    broker.fake.sacct = "501|COMPLETED\n"
+    monkeypatch.setattr(B, "host_slurm", lambda cfg: ({t: f"/usr/bin/{t}" for t in B.TOOLS}, broker.fake))
+    runner = CliRunner()
+    res = runner.invoke(walls, ["slurm", "jobs"])
+    assert res.exit_code == 0, res.output
+    lines = res.output.splitlines()
+    assert lines[0].split() == ["JOBID", "STATE", "SUBMITTED", "NAME", "FOLDER"]
+    assert lines[1].split()[:2] == ["501", "COMPLETED"] and lines[1].split()[-2:] == ["first", "/proj"]
+    assert lines[2].split()[:2] == ["502", "RUNNING"]
+    res = runner.invoke(walls, ["slurm", "log", "--refused"])
+    assert "sbatch --uid=0 'a b'" in res.output and "--uid is not allowed" in res.output
+    assert "squeue" not in res.output
+    assert "squeue" in runner.invoke(walls, ["slurm", "log"]).output
+    res = runner.invoke(walls, ["slurm", "prune", "--days", "0"])
+    assert res.exit_code == 0 and "Removed 1 job record(s)." in res.output
+    assert [j.job_id for j in B.ledger_jobs()] == ["502"]
+    broker.fake.squeue_fails = True
+    res = runner.invoke(walls, ["slurm", "prune", "--days", "0"])
+    assert res.exit_code != 0 and "nothing was removed" in res.output
+
+
+def test_doctor_line(env):
+    cfg = C.effective({}, str(env["proj"]))
+    cfg["mounts"]["workdir"] = "/work"
+    launch = build_command(cfg, env["proj"], apptainer="apptainer", aliases=[], host_prompt="")
+    ok, msg = B.doctor_check(cfg, launch, None)
+    assert ok is True and "off" in msg
+    cfg["slurm"]["enabled"] = True
+    cfg["slurm"]["bin_dir"] = str(env["tmp"] / "nowhere")
+    ok, msg = B.doctor_check(cfg, launch, None)
+    assert ok is False and "was not found" in msg
+
+
+# --------------------------------------------------------------------------
+# Findings of the adversarial review of the plan
+# --------------------------------------------------------------------------
+
+def test_trailing_newline_is_not_accepted():
+    for bad in (["12\n"], ["12_3\n"]):
+        with pytest.raises(S.PolicyError):
+            S.plan_scancel(bad)
+        with pytest.raises(S.PolicyError):
+            S.plan_scontrol(["show", "job", *bad])
+    assert S.plan_sbatch(S.parse_sbatch(["job\n"]), SCRIPT, S.Limits()).job_name == "sbatch"
+    assert S.job_environment(None, [("A\n", "1"), ("B", "2")]) == [("B", "2")]
+
+
+def test_parse_jobs_reads_hetjobs():
+    assert [j.job_id for j in S.parse_jobs("123+0|RUNNING|\n123+1|RUNNING|\n")] == ["123", "123"]
+    assert B.clean_env()["SLURM_BITSTR_LEN"] == "0"
+
+
+def test_log_is_bounded_and_printable(broker):
+    broker._log("squ\neue\x1b[2K", ["a" * 5000, "\x1b[1A", *["x"] * 100], 1, b"bad\x1b[2K\nline two\n")
+    entry = json.loads((broker.root / "broker.log").read_text())
+    assert entry["cmd"] == "squ?eue?[2K"
+    assert len(entry["args"]) == B.LOG_ARGS + 1 and len(entry["args"][0]) == B.LOG_ARG + 3
+    assert entry["args"][1] == "?[1A" and entry["message"] == "bad?[2K\nline two\n"
+    (broker.root / "broker.log").write_text("x" * (B.MAX_BROKER_LOG + 1))
+    broker._log("squeue", [], 0, b"")
+    assert (broker.root / "broker.log.1").stat().st_size > B.MAX_BROKER_LOG
+    assert len((broker.root / "broker.log").read_text().splitlines()) == 1
+
+
+def test_cli_log_shows_no_control_characters(broker):
+    (broker.root / "broker.log").write_text(json.dumps(
+        {"time": "t", "cmd": "x\nforged", "args": ["\x1b[1A"], "exit": 1, "message": "m\x1b[2K"}) + "\n")
+    out = CliRunner().invoke(walls, ["slurm", "log"]).output
+    assert "\x1b" not in out and "x?forged" in out and len(out.splitlines()) == 2
+
+
+def test_a_waiting_client_that_sends_data_counts_as_gone():
+    import socket as so
+    a, b = so.socketpair()
+    peer = B._SocketPeer(a, threading.BoundedSemaphore(1))
+    assert peer.gone(0.01) is False
+    b.sendall(b"x")
+    assert peer.gone(5.0) is True
+    a.close(), b.close()
+
+
+def test_wait_keeps_waiting_while_slurm_does_not_answer(broker):
+    answers = iter([(1, ""), (0, "RUNNING|0:0\n"), (1, ""), (0, "COMPLETED|0:0\n")])
+    fake = broker.fake
+
+    def runner(argv):
+        if os.path.basename(argv[0]) == "sacct":
+            fake.calls.append(argv)
+            code, text = next(answers)
+            return code, text.encode(), b""
+        return fake(argv)
+
+    broker._run = runner
+    assert broker.handle("sbatch", "/proj", ["-W", "--wrap", "true"], [], None)[0] == 0
+    assert len(fake.of("sacct")) == 4
+
+
+def test_bytes_that_are_not_utf8_do_not_break_a_submission(broker):
+    raw = b"#!/bin/sh\necho \xff\n".decode("utf-8", "surrogateescape")
+    code, _out, _err, _ = _sbatch(broker, ["--parsable", "job.sh"], script=raw,
+                                  env=(("V", b"\xfe".decode("utf-8", "surrogateescape")),))
+    assert code == 0
+    assert (broker.root / "jobs" / "1" / "script").read_bytes() == b"#!/bin/sh\necho \xff\n"
+    assert b"\xfe" in (broker.root / "jobs" / "1" / "env").read_bytes()
+
+
+def test_failed_write_leaves_no_job_folder(broker, monkeypatch):
+    real = B._write_atomic
+
+    def failing(path, text, mode):
+        if path.name == "env":
+            raise OSError("disk full")
+        real(path, text, mode)
+
+    monkeypatch.setattr(B, "_write_atomic", failing)
+    with pytest.raises(OSError):
+        _sbatch(broker, ["job.sh"])
+    assert list((broker.root / "jobs").iterdir()) == []
+
+
+def test_sbatch_timeout_keeps_the_job_folder_and_its_number(broker):
+    fake = broker.fake
+    broker._run = lambda argv: (B.TIMED_OUT, b"", b"late\n") if argv[0].endswith("sbatch") else fake(argv)
+    code, _out, err = broker.handle("sbatch", "/proj", ["--wrap", "true"], [], None)
+    assert code == B.TIMED_OUT and b"not known whether the job was submitted" in err
+    assert (broker.root / "jobs" / "1" / "script").exists()
+    broker._run = fake
+    _sbatch(broker, ["--parsable", "job.sh"])
+    assert (broker.root / "jobs" / "2" / "jobid").exists()
+
+
+def test_daily_count_that_cannot_be_read_refuses(broker):
+    (broker.root / "submissions.json").write_text("{not json")
+    with pytest.raises(B.Refused, match="cannot be read"):
+        _sbatch(broker, ["job.sh"])
+    assert not broker.fake.of("sbatch")
+
+
+def test_dependency_on_a_box_job_that_has_ended(broker):
+    _sbatch(broker, ["--parsable", "job.sh"])          # 501, not in the queue any more
+    assert _sbatch(broker, ["--parsable", "--dependency=afterok:501", "job.sh"])[0] == 0
+    with pytest.raises(B.Refused, match="--dependency"):
+        _sbatch(broker, ["--parsable", "--dependency=afterok:77", "job.sh"])
+
+
+def test_job_log_matches_the_task_exactly_and_reads_only_the_end(broker):
+    _sbatch(broker, ["--parsable", "--array=1-3", "job.sh"])
+    d = broker.root / "jobs" / "1"
+    (d / "wrapper-501_1.log").write_text("one\n")
+    (d / "wrapper-501_10.log").write_text("ten\n")
+    assert broker.handle("walls-job-log", "/", ["501_1"], [], None)[1] == b"one\n"
+    assert b"ten" in broker.handle("walls-job-log", "/", ["501"], [], None)[1]
+    (d / "wrapper-501_1.log").write_bytes(b"a" * (B.MAX_LOG + 10) + b"end\n")
+    out = broker.handle("walls-job-log", "/", ["501_1"], [], None)[1]
+    assert len(out) == B.MAX_LOG and out.endswith(b"end\n")
+
+
+def test_check_safe_covers_box_home_and_mounts_inside_an_installation(env, monkeypatch):
+    cfg = C.effective({}, str(env["proj"]))
+    cfg["mounts"]["workdir"] = "/work"
+    launch = build_command(cfg, env["proj"], apptainer="apptainer", aliases=[], host_prompt="")
+    tools = {t: f"/usr/bin/{t}" for t in B.TOOLS}
+    home = os.path.realpath(os.path.expanduser(cfg["paths"]["home"]))
+    with pytest.raises(LaunchError, match="Apptainer"):
+        B.check_safe(launch, tools, os.path.join(home, "bin", "apptainer"), cfg)
+    inst = env["tmp"] / "inst"
+    (inst / "lib").mkdir(parents=True)
+    monkeypatch.setattr(B, "package_parent", lambda: str(inst))
+    launch.mounts[str(inst / "lib")] = "rw"
+    with pytest.raises(LaunchError, match="walls is installed in"):
+        B.check_safe(launch, tools, "/usr/bin/apptainer", cfg)
+
+
+def test_run_folder_is_refused_inside_a_mount(env, monkeypatch):
+    monkeypatch.setenv("TMPDIR", str(env["tmp"]))
+    with pytest.raises(LaunchError, match="temporary files"):
+        B.make_run_dir([str(env["tmp"])])
+    run = B.make_run_dir(["/somewhere/else"])
+    shutil.rmtree(run)
+
+
+def test_wrapper_passes_walls_home_and_keeps_the_python_as_started(monkeypatch):
+    import sys
+    monkeypatch.setenv("WALLS_HOME", "/data/my walls")
+    text = B.wrapper_text("/home/u", "u")
+    assert "export WALLS_HOME='/data/my walls'\n" in text
+    assert f"exec {os.path.abspath(sys.executable)} -I" in text
+    monkeypatch.delenv("WALLS_HOME")
+    assert "WALLS_HOME" not in B.wrapper_text("/home/u", "u")
+
+
+def test_job_shell_opens_the_output_before_reading_anything_of_the_box():
+    shell = B._JOB_SHELL
+    assert shell.index('exec >"$WALLS_OUT"') < shell.index(". /walls/bashrc") < shell.index(". /walls/job/env")
