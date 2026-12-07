@@ -1,0 +1,595 @@
+"""Tests for Slurm access from a box: the policy, the broker and the job runner."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import threading
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from walls import broker as B
+from walls import config as C
+from walls import shim
+from walls import slurm as S
+from walls.cli import walls
+from walls.launch import LaunchError, build_command, check_writable
+
+SCRIPT = "#!/bin/bash\necho hi\n"
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    """An isolated HOME and walls folder, and a project folder to wall in."""
+    home = tmp_path / "home"
+    proj = tmp_path / "shared" / "proj"
+    proj.mkdir(parents=True)
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("WALLS_HOME", str(home / ".walls"))
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    return {"home": Path(os.path.realpath(home)), "proj": Path(os.path.realpath(proj)),
+            "tmp": Path(os.path.realpath(tmp_path))}
+
+
+# --------------------------------------------------------------------------
+# Values
+# --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("text,minutes", [
+    ("30", 30), ("90:30", 91), ("1:30:00", 90), ("1-12", 2160), ("1-0:30", 1470),
+    ("0-00:00:01", 1), ("00:15:00", 15),
+])
+def test_parse_time(text, minutes):
+    assert S.parse_time(text) == minutes
+
+
+@pytest.mark.parametrize("text", ["0", "00:00:00", "UNLIMITED", "INFINITE", "-5", "1h", "", "1:2:3:4", "1.5"])
+def test_parse_time_refuses(text):
+    with pytest.raises(S.PolicyError):
+        S.parse_time(text)
+
+
+@pytest.mark.parametrize("text,mb", [("800", 800), ("800M", 800), ("4G", 4096), ("4g", 4096),
+                                     ("1T", 1048576), ("2048K", 2), ("1GB", 1024)])
+def test_parse_mem(text, mb):
+    assert S.parse_mem(text) == mb
+
+
+@pytest.mark.parametrize("text", ["0", "0G", "1.5G", "-1", "all", "", "4X"])
+def test_parse_mem_refuses(text):
+    with pytest.raises(S.PolicyError):
+        S.parse_mem(text)
+
+
+@pytest.mark.parametrize("text,count", [("0-3", 4), ("5", 1), ("1,3,5-9", 7), ("0-15:4", 4),
+                                        ("0-15%4", 16), ("1,1,2", 2)])
+def test_parse_array(text, count):
+    assert S.parse_array(text) == count
+
+
+@pytest.mark.parametrize("text", ["", "3-1", "0-3%0", "a", "0-3%2%2", "0-99999999", "1;2", "0-3:0"])
+def test_parse_array_refuses(text):
+    with pytest.raises(S.PolicyError):
+        S.parse_array(text)
+
+
+def test_patterns():
+    S.check_pattern("logs/%x-%A_%4a.%j.out")
+    S.check_pattern("100%%")
+    for bad in ("%s.out", "x%", "%t", "%999a"):
+        with pytest.raises(S.PolicyError):
+            S.check_pattern(bad)
+    kw = dict(job_id="77", array_job_id="70", array_task_id="3", job_name="n", user="u", node="cn1")
+    assert S.expand_pattern("%x-%A_%4a-%j-%u-%N-%%", **kw) == "n-70_0003-77-u-cn1-%"
+    kw.update(array_job_id=None, array_task_id=None)
+    assert S.expand_pattern("%A_%a", **kw) == f"77_{S.NO_ARRAY_TASK}"
+
+
+# --------------------------------------------------------------------------
+# Option parsing
+# --------------------------------------------------------------------------
+
+def test_parse_options_forms():
+    opts, ignored, pos, first = S.parse_options(
+        "sbatch", ["-c4", "-n", "2", "--time=10", "--mem", "1G", "-Qv", "--mail-type=ALL", "job.sh", "-x", "a"],
+        S.SBATCH, stop_at_positional=True)
+    assert opts == [("cpus-per-task", "4"), ("ntasks", "2"), ("time", "10"), ("mem", "1024M")]
+    assert ignored == ["--mail-type"]
+    assert pos == ["job.sh", "-x", "a"] and first == 8
+
+
+@pytest.mark.parametrize("args", [
+    ["--tim=10"],                      # abbreviations are not accepted
+    ["--uid=0"], ["--gres=gpu:1"], ["--wait"], ["--qos=x"], ["--exclusive"], ["--nodelist=a"],
+    ["--container=x"], ["--bcast=/x"], ["--propagate"], ["--begin=now"], ["--hold"], ["-H"],
+    ["--signal=B:USR1"], ["--requeue"], ["--reservation=r"], ["-M", "c"], ["--prolog=x"],
+    ["--time"],                        # missing value
+    ["--parsable=1"],                  # value where none is taken
+    ["--job-name=a b"], ["--job-name=$(id)"], ["--job-name=a\nb"],
+    ["--time=0"], ["--time=UNLIMITED"], ["--mem=0"], ["--nodes=2"], ["-N", "1-4"],
+    ["--constraint=a*2"], ["--dependency=expand:1"], ["--dependency=singleton"],
+    ["--dependency=afterok:1?afterok:2"], ["--output=%s"], ["--open-mode=x"],
+    ["--partition=a b"], ["--account=x;y"], ["--array=0-3%0"], ["--cpus-per-task=0"],
+])
+def test_sbatch_refuses(args):
+    with pytest.raises(S.PolicyError):
+        cmd = S.parse_sbatch([*args, "--wrap", "true"])
+        S.plan_sbatch(cmd, None, S.Limits(max_cpus=64, max_time=10 ** 6, max_mem=10 ** 9, max_array=10 ** 4,
+                                          partitions=("p",), account="acc"))
+
+
+def test_sbatch_sources():
+    assert S.parse_sbatch(["--wrap", "echo hi"]).source == "wrap"
+    assert S.parse_sbatch(["-c", "1"]).source == "stdin"
+    cmd = S.parse_sbatch(["-J", "x", "job.sh", "a", "--b"])
+    assert (cmd.source, cmd.script_index, cmd.script_path, cmd.script_args) == ("file", 2, "job.sh", ["a", "--b"])
+    with pytest.raises(S.PolicyError):
+        S.parse_sbatch(["--wrap", "x", "job.sh"])
+
+
+def test_sbatch_plan_defaults_are_explicit():
+    plan = S.plan_sbatch(S.parse_sbatch(["dir/job.sh"]), SCRIPT, S.Limits(account="acc"))
+    assert plan.options == ["--time=15", "--ntasks=1", "--cpus-per-task=1", "--mem=1024M", "--account=acc"]
+    assert (plan.job_name, plan.output, plan.error, plan.input) == ("job.sh", "slurm-%j.out", "slurm-%j.out", "/dev/null")
+    assert plan.njobs == 1 and not plan.append and plan.chdir is None
+
+
+def test_sbatch_directives_and_precedence():
+    script = ("#!/bin/bash\n# a comment\n\n#SBATCH --time=5 -c 2   # two cores\n#SBATCH --job-name=fromscript\n"
+              "#SBATCH --mail-user=a@b\n#SBATCHX --time=99\necho run\n#SBATCH --time=99\n")
+    limits = S.Limits(max_cpus=4, max_time=60)
+    plan = S.plan_sbatch(S.parse_sbatch(["--job-name=cli", "job.sh"]), script, limits)
+    assert "--time=5" in plan.options and "--cpus-per-task=2" in plan.options
+    assert plan.job_name == "cli"
+    assert any("--mail-user" in w for w in plan.warnings)
+    assert not any("error:" in w for w in plan.warnings)   # gwf treats "error:" as a failure
+    with pytest.raises(S.PolicyError):
+        S.plan_sbatch(S.parse_sbatch(["job.sh"]), "#!/bin/bash\n#SBATCH --uid=0\n", limits)
+    with pytest.raises(S.PolicyError):
+        S.plan_sbatch(S.parse_sbatch(["job.sh"]), "#!/bin/bash\n#SBATCH --wrap=x\n", limits)
+
+
+@pytest.mark.parametrize("args,key", [
+    (["--time=16"], "max_time"), (["-c", "2"], "max_cpus"), (["-n", "2"], "max_cpus"),
+    (["--mem=2G"], "max_mem"), (["--mem-per-cpu=2G"], "max_mem"), (["--array=0-4"], "max_array"),
+])
+def test_sbatch_limits(args, key):
+    with pytest.raises(S.PolicyError, match=f"slurm.{key}"):
+        S.plan_sbatch(S.parse_sbatch([*args, "--wrap", "true"]), None, S.Limits())
+    # exactly at the limit is fine
+    at = {"max_time": ["--time=15"], "max_cpus": ["-c", "1"], "max_mem": ["--mem=1G"], "max_array": ["--array=0-3"]}[key]
+    S.plan_sbatch(S.parse_sbatch([*at, "--wrap", "true"]), None, S.Limits())
+
+
+def test_sbatch_partition_and_account():
+    limits = S.Limits(partitions=("short", "normal"), account="proj")
+    plan = S.plan_sbatch(S.parse_sbatch(["-p", "short,normal", "-A", "proj", "--wrap", "x"]), None, limits)
+    assert "--partition=short,normal" in plan.options and "--account=proj" in plan.options
+    for bad in (["-p", "gpu"], ["-A", "other"]):
+        with pytest.raises(S.PolicyError):
+            S.plan_sbatch(S.parse_sbatch([*bad, "--wrap", "x"]), None, limits)
+    with pytest.raises(S.PolicyError):
+        S.plan_sbatch(S.parse_sbatch(["-p", "short", "--wrap", "x"]), None, S.Limits())
+
+
+@pytest.mark.parametrize("script", ["", "echo no shebang\n", "#!/bin/sh\r\necho x\r\n", "#!/bin/sh\n\0"])
+def test_sbatch_script_checks(script):
+    with pytest.raises(S.PolicyError):
+        S.plan_sbatch(S.parse_sbatch(["job.sh"]), script, S.Limits())
+
+
+def test_gwf_submission():
+    """The command line and script gwf's Slurm backend produces."""
+    script = ("#!/proj/.pixi/envs/default/bin/python -mgwf.exec\n#SBATCH --job-name=align_1\n#SBATCH -c 1\n"
+              "#SBATCH --mem=1g\n#SBATCH -t 00:10:00\n#SBATCH -A proj\n#SBATCH --mail-type=FAIL\n"
+              "#SBATCH --output=/proj/.gwf/logs/align_1.stdout\n#SBATCH --error=/proj/.gwf/logs/align_1.stderr\n"
+              "\n#GWF TARGET align_1\n")
+    cmd = S.parse_sbatch(["--parsable", "--dependency=afterok:101:102"])
+    plan = S.plan_sbatch(cmd, script, S.Limits(account="proj"))
+    assert plan.parsable and plan.dependencies == ["101", "102"]
+    assert (plan.output, plan.error) == ("/proj/.gwf/logs/align_1.stdout", "/proj/.gwf/logs/align_1.stderr")
+    assert S.plan_query("squeue", ["--noheader", "--format=%i;%t", "--all"], "u") == \
+        ["--me", "--noheader", "--format=%i;%t", "--all"]
+    assert S.plan_query("sacct", ["--noheader", "--parsable2", "--format=jobid,state", "--allocations",
+                                  "--jobs", "101,102"], "u") == \
+        ["--user=u", "--noheader", "--parsable2", "--format=jobid,state", "--allocations", "--jobs=101,102"]
+    assert S.plan_scancel(["--verbose", "101"]) == (["--verbose"], ["101"])
+
+
+@pytest.mark.parametrize("cmd,args", [
+    ("squeue", ["-u", "someoneelse"]), ("squeue", ["--iterate=5"]), ("squeue", ["-i", "5"]),
+    ("squeue", ["-M", "all"]), ("squeue", ["extra"]), ("squeue", ["-j", "1;id"]),
+    ("sacct", ["--file=/etc/passwd"]), ("sacct", ["-f", "/x"]), ("sacct", ["-a"]),
+    ("sacct", ["--allusers"]), ("sacct", ["-u", "root"]), ("sacct", ["--format=a b"]),
+    ("sinfo", ["--iterate=1"]), ("sinfo", ["-M", "x"]),
+])
+def test_queries_refuse(cmd, args):
+    with pytest.raises(S.PolicyError):
+        S.plan_query(cmd, args, "me")
+
+
+def test_queries_keep_own_user():
+    assert S.plan_query("squeue", ["-u", "me", "--me", "-h"], "me") == ["--me", "--noheader"]
+    assert S.plan_query("sacct", ["-u", "me", "-X"], "me") == ["--user=me", "--allocations"]
+
+
+@pytest.mark.parametrize("args", [[], ["-u", "me"], ["--name=x"], ["-p", "short"], ["1;2"], ["--signal=SEGV", "1"],
+                                  ["abc"]])
+def test_scancel_refuses(args):
+    with pytest.raises(S.PolicyError):
+        S.plan_scancel(args)
+
+
+def test_job_environment():
+    client = [("A", "1"), ("B", "two words"), ("PWD", "/x"), ("SLURM_JOB_ID", "9"), ("bad-name", "x"),
+              ("BASH_FUNC_f%%", "() { :; }"), ("TMPDIR", "/t")]
+    assert S.job_environment(None, client) == [("A", "1"), ("B", "two words")]
+    assert S.job_environment("ALL,C=3", client) == [("A", "1"), ("B", "two words"), ("C", "3")]
+    assert S.job_environment("B,C=3,MISSING", client) == [("B", "two words"), ("C", "3")]
+    assert S.job_environment("NONE", client) == [] and S.job_environment("NIL", client) == []
+    with pytest.raises(S.PolicyError):
+        S.job_environment("A;B=1", client)
+    text = S.render_env_file([("X", "a'b $(id) `id`\nnext")])
+    out = subprocess.run(["bash", "-c", f"{text}printf %s \"$X\""], capture_output=True, text=True).stdout
+    assert out == "a'b $(id) `id`\nnext"
+
+
+def test_parse_jobs():
+    jobs = S.parse_jobs("10|RUNNING|walls:3\n11_2|PENDING|(null)\n12_[0-9%2]|PENDING|walls:4\n\n13|PENDING|a|b\n")
+    assert [(j.job_id, j.tasks, j.from_box) for j in jobs] == [
+        ("10", 1, True), ("11", 1, False), ("12", 10, True), ("13", 1, False)]
+    for bad in ("garbage", "x|RUNNING|c", "1_[a]|PENDING|c"):
+        with pytest.raises(S.PolicyError):
+            S.parse_jobs(bad)
+
+
+# --------------------------------------------------------------------------
+# Configuration
+# --------------------------------------------------------------------------
+
+def test_config_slurm_keys(env):
+    raw: C.Config = {}
+    assert C.parse_value("slurm.max_jobs", ["12"]) == 12
+    for key, bad in (("slurm.max_jobs", "many"), ("slurm.max_jobs", "-1"), ("slurm.max_time", "0"),
+                     ("slurm.max_mem", "lots"), ("slurm.account", "a b")):
+        with pytest.raises(C.ConfigError):
+            C.parse_value(key, [bad])
+    C.set_value(raw, "slurm.max_jobs", 12, None)
+    C.set_value(raw, "slurm.partitions", ["short", "normal"], None)
+    C.set_value(raw, "slurm.partitions", ["short"], str(env["proj"]))
+    C.save_raw(raw)
+    assert C.effective(C.load_raw())["slurm"]["partitions"] == ["short", "normal"]
+    eff = C.effective(C.load_raw(), env["proj"])
+    assert eff["slurm"]["partitions"] == ["short"]          # replaced, not added to
+    assert eff["slurm"]["max_jobs"] == 12 and eff["slurm"]["enabled"] is False
+    with pytest.raises(C.ConfigError):
+        C.validate_table({"slurm": {"max_jobs": True}}, "x")
+    with pytest.raises(C.ConfigError):
+        C.validate_table({"slurm": {"max_time": "UNLIMITED"}}, "x")
+    with pytest.raises(C.ConfigError):
+        C.set_value({}, "slurm.bin_dir", "/opt/slurm/bin", str(env["proj"]))
+
+
+# --------------------------------------------------------------------------
+# Broker
+# --------------------------------------------------------------------------
+
+class FakeSlurm:
+    """Stands in for the Slurm commands: records what is run."""
+
+    def __init__(self):
+        self.calls = []
+        self.queue = ""
+        self.next_id = 500
+        self.readback = "15:00|1|1"
+        self.squeue_fails = False
+
+    def __call__(self, argv):
+        self.calls.append(argv)
+        tool = os.path.basename(argv[0])
+        if tool == "squeue":
+            if any(a.startswith("--jobs=") for a in argv) and "--format=%l|%C|%D" in argv:
+                return 0, (self.readback + "\n").encode(), b""
+            if self.squeue_fails:
+                return 1, b"", b"slurm_load_jobs error: Unable to contact slurm controller\n"
+            return 0, self.queue.encode(), b""
+        if tool == "sbatch":
+            if "--test-only" in argv:
+                return 0, b"", b"sbatch: Job 1 to start at ...\n"
+            self.next_id += 1
+            return 0, f"{self.next_id}\n".encode(), b""
+        return 0, b"", b""
+
+    def of(self, tool):
+        return [c for c in self.calls if os.path.basename(c[0]) == tool]
+
+
+@pytest.fixture
+def broker(env):
+    fake = FakeSlurm()
+    run = env["tmp"] / "run"
+    (run / "run").mkdir(parents=True)
+    (run / "bin").mkdir()
+    template = B.JobTemplate(argv=["/usr/bin/apptainer", "exec", "--workdir", "/w", "--bind",
+                                   "/x/walls.bashrc:/walls/bashrc:ro", "/img.sif"],
+                             rcfile_text="# rc\n", scaffold=None)
+    tools = {t: f"/usr/bin/{t}" for t in B.TOOLS}
+    b = B.Broker(S.Limits(max_jobs=3, max_submissions_per_day=4), tools, template, run, runner=fake,
+                 rate=1000.0, burst=1000)
+    b.fake = fake
+    yield b
+    b.close()
+
+
+def _sbatch(b, args, script=SCRIPT, cwd="/proj", env=(("A", "1"),)):
+    asked = []
+
+    def ask(question):
+        asked.append(question)
+        return script
+
+    code, out, err = b.handle("sbatch", cwd, list(args), list(env), ask)
+    return code, out.decode(), err.decode(), asked
+
+
+def test_broker_sbatch_writes_job_and_fixed_arguments(broker):
+    code, out, err, asked = _sbatch(broker, ["--parsable", "-J", "n1", "sub/job.sh", "arg 1"])
+    assert (code, out, asked) == (0, "501\n", ["want file 3"])
+    argv = broker.fake.of("sbatch")[0]
+    job_dir = broker.root / "jobs" / "1"
+    assert argv[0] == "/usr/bin/sbatch" and argv[-2:] == [str(broker.wrapper), str(job_dir)]
+    for fixed in ("--export=NIL", "--nodes=1", f"--chdir={job_dir}", "--output=wrapper-%j.log",
+                  "--error=wrapper-%j.log", "--comment=walls:1", "--job-name=n1", "--time=15"):
+        assert fixed in argv
+    assert not any("job.sh" in a or "arg 1" in a or "/proj" in a for a in argv)  # nothing of the box's
+    spec = json.loads((job_dir / "spec.json").read_text())
+    assert spec["cwd"] == "/proj" and spec["args"] == ["arg 1"] and spec["output"] == "slurm-%j.out"
+    assert (job_dir / "script").read_text() == SCRIPT
+    assert (job_dir / "env").read_text() == "export A=1\n"
+    assert (job_dir / "jobid").read_text() == "501\n"
+    assert "python" in broker.wrapper.read_text() and " -I " in broker.wrapper.read_text()
+
+
+def test_broker_sbatch_plain_output_and_stdin(broker):
+    code, out, err, asked = _sbatch(broker, [])
+    assert (code, out, asked) == (0, "Submitted batch job 501\n", ["want stdin"])
+    assert "walls-job-log 501" in err and "error:" not in err
+
+
+def test_broker_job_limit_counts_from_slurm(broker):
+    broker.fake.queue = "1|RUNNING|walls:9\n2_[0-1]|PENDING|walls:8\n3|RUNNING|(null)\n"
+    with pytest.raises(B.Refused, match="slurm.max_jobs"):
+        _sbatch(broker, ["--wrap", "true"])
+    assert broker.fake.of("sbatch") == []
+    broker.fake.queue = "1|RUNNING|walls:9\n3|RUNNING|(null)\n3|RUNNING|other\n"
+    assert _sbatch(broker, ["--wrap", "true"])[0] == 0
+
+
+def test_broker_refuses_when_squeue_fails(broker):
+    broker.fake.squeue_fails = True
+    with pytest.raises(B.Refused):
+        _sbatch(broker, ["--wrap", "true"])
+    broker.fake.squeue_fails = False
+    broker.fake.queue = "not a job line\n"
+    with pytest.raises(B.Refused):
+        _sbatch(broker, ["--wrap", "true"])
+    assert broker.fake.of("sbatch") == []
+
+
+def test_broker_daily_limit(broker):
+    for _ in range(4):
+        assert _sbatch(broker, ["--wrap", "true"])[0] == 0
+    with pytest.raises(B.Refused, match="max_submissions_per_day"):
+        _sbatch(broker, ["--wrap", "true"])
+
+
+def test_broker_dependency_must_be_own_live_job(broker):
+    broker.fake.queue = "7|RUNNING|(null)\n"
+    assert _sbatch(broker, ["--dependency=afterok:7", "--wrap", "x"])[0] == 0
+    with pytest.raises(B.Refused):
+        _sbatch(broker, ["--dependency=afterok:8", "--wrap", "x"])
+
+
+def test_broker_read_back_cancels_job_over_limit(broker):
+    broker.fake.readback = "7-00:00:00|1|1"
+    with pytest.raises(B.Refused, match="cancelled again"):
+        _sbatch(broker, ["--wrap", "true"])
+    assert broker.fake.of("scancel")[0][1:] == ["501"]
+
+
+def test_broker_test_only_leaves_no_trace(broker):
+    code, out, err, _ = _sbatch(broker, ["--test-only", "--wrap", "true"])
+    assert code == 0 and "to start at" in err
+    assert list((broker.root / "jobs").iterdir()) == []
+
+
+def test_broker_scancel_only_box_jobs(broker):
+    broker.fake.queue = "5|RUNNING|walls:1\n6|RUNNING|(null)\n"
+    assert broker.handle("scancel", "/", ["--verbose", "5"], [], None)[0] == 0
+    assert broker.fake.of("scancel")[0] == ["/usr/bin/scancel", "--verbose", "5"]
+    for foreign in ("6", "99"):
+        with pytest.raises(B.Refused):
+            broker.handle("scancel", "/", [foreign], [], None)
+    assert len(broker.fake.of("scancel")) == 1
+
+
+def test_broker_queries_and_unknown_command(broker):
+    broker.handle("squeue", "/", ["-h"], [], None)
+    assert broker.fake.calls[-1] == ["/usr/bin/squeue", "--me", "--noheader"]
+    broker.handle("sacct", "/", ["-j", "5"], [], None)
+    assert broker.fake.calls[-1] == ["/usr/bin/sacct", f"--user={broker.user}", "--jobs=5"]
+    with pytest.raises(B.Refused):
+        broker.handle("scontrol", "/", ["show", "job"], [], None)
+
+
+def test_broker_job_log(broker):
+    _sbatch(broker, ["--wrap", "true"])
+    assert b"no log yet" in broker.handle("walls-job-log", "/", ["501"], [], None)[2]
+    (broker.root / "jobs" / "1" / "wrapper-501.log").write_bytes(b"line\n\x1b[31mred\x07\n")
+    assert broker.handle("walls-job-log", "/", ["501"], [], None)[1] == b"line\n[31mred\n"
+    with pytest.raises(B.Refused):
+        broker.handle("walls-job-log", "/", ["777"], [], None)
+    with pytest.raises(B.Refused):
+        broker.handle("walls-job-log", "/", ["../1"], [], None)
+
+
+@pytest.mark.skipif(not shutil.which("perl"), reason="needs perl")
+def test_shim_round_trip_over_socket(broker, env):
+    """The perl client against a live broker socket."""
+    if subprocess.run(["perl", *shim.PERL_MODULES, "-e1"], capture_output=True).returncode:
+        pytest.skip("perl lacks the modules")
+    broker.start()
+    bin_dir = env["tmp"] / "shims"
+    bin_dir.mkdir()
+    shim.install(bin_dir, str(broker.run_dir / "run" / "sock"))
+    script = env["proj"] / "job.sh"
+    script.write_text(SCRIPT)
+    run = lambda *a, **kw: subprocess.run(list(a), capture_output=True, text=True, cwd=env["proj"],
+                                          env={"PATH": os.environ["PATH"], "MYVAR": "v w"}, **kw)
+    res = run(str(bin_dir / "sbatch"), "--parsable", "job.sh")
+    assert (res.returncode, res.stdout) == (0, "501\n"), res.stderr
+    assert "export MYVAR='v w'\n" in (broker.root / "jobs" / "1" / "env").read_text()
+    assert json.loads((broker.root / "jobs" / "1" / "spec.json").read_text())["cwd"] == str(env["proj"])
+    res = run(str(bin_dir / "sbatch"), "--parsable", input=SCRIPT)
+    assert (res.returncode, res.stdout) == (0, "502\n"), res.stderr
+    res = run(str(bin_dir / "sbatch"), "missing.sh")
+    assert res.returncode == 1 and "Unable to open file missing.sh" in res.stderr
+    res = run(str(bin_dir / "sbatch"), "--uid=0", "job.sh")
+    assert res.returncode == 1 and "--uid is not allowed" in res.stderr
+    res = run(str(bin_dir / "squeue"), "--me")
+    assert res.returncode == 0
+    res = run(str(bin_dir / "srun"), "hostname")
+    assert res.returncode == 1 and "not available" in res.stderr
+    log = [json.loads(line) for line in (broker.root / "broker.log").read_text().splitlines()]
+    assert [e["cmd"] for e in log][:2] == ["sbatch", "sbatch"]
+
+
+def test_protocol_refuses_malformed_requests(broker):
+    import io
+
+    for raw in (b"hello\n", b"walls-slurm 1\ncmd !!!\nend\n", b"walls-slurm 1\nend\n",
+                b"walls-slurm 1\nbogus eA==\nend\n", b"walls-slurm 1\ncmd eA==\n"):
+        with pytest.raises(B.Refused):
+            B._read_request(io.BytesIO(raw))
+    with pytest.raises(B.Refused):
+        B._read_script(io.BytesIO(b"noscript " + b"bm8=" + b"\n"))
+
+
+# --------------------------------------------------------------------------
+# The job runner
+# --------------------------------------------------------------------------
+
+def test_job_argv(broker, env):
+    _sbatch(broker, ["-o", "out-%j.txt", "-D", "sub", "job.sh", "x"])
+    job_dir = str(broker.root / "jobs" / "1")
+    environ = {"SLURM_JOB_ID": "501", "SLURM_ARRAY_TASK_ID": "2", "SLURM_CONF": "/etc/slurm/slurm.conf",
+               "SLURM_SUBMIT_DIR": "/ledger", "SLURM_JWT": "secret", "TMPDIR": "/tmp/501", "USER": "u",
+               "LD_PRELOAD": "/evil.so"}
+    argv, vars_path, vars_text = B.job_argv(job_dir, environ)
+    assert argv[:2] == ["/usr/bin/apptainer", "exec"]
+    assert argv[argv.index("--workdir") + 1] == "/tmp/501/walls-work"
+    assert f"{job_dir}/rcfile:/walls/bashrc:ro" in argv and "/x/walls.bashrc:/walls/bashrc:ro" not in argv
+    assert "--pid" in argv and "--ipc" in argv
+    assert f"{job_dir}/script:/walls/job/script:ro" in argv
+    k = argv.index("/img.sif")
+    assert argv[k + 1:k + 3] == ["bash", "-c"] and argv[k + 4:] == ["walls", "/walls/job/script", "x"]
+    assert vars_path == "/tmp/501/walls-job-vars"
+    assert "export SLURM_JOB_ID=501\n" in vars_text and "export SLURM_SUBMIT_DIR=/proj\n" in vars_text
+    assert "export WALLS_CWD=/proj/sub\n" in vars_text and "export WALLS_OUT=out-501.txt\n" in vars_text
+    for leaked in ("SLURM_CONF", "SLURM_JWT", "LD_PRELOAD", "/ledger"):
+        assert leaked not in vars_text and leaked not in " ".join(argv)
+
+
+def test_job_argv_only_reads_the_ledger(broker, env):
+    outside = env["tmp"] / "fake"
+    outside.mkdir()
+    (outside / "spec.json").write_text(json.dumps({"version": 1, "argv": ["/bin/sh"]}))
+    with pytest.raises(LaunchError):
+        B.job_argv(str(outside), {})
+    with pytest.raises(LaunchError):
+        B.job_argv(str(broker.root / "jobs"), {})
+
+
+def test_wrapper_does_not_import_from_the_current_folder(env):
+    """A walls package planted in the job's working folder must not be run."""
+    planted = env["proj"] / "walls"
+    planted.mkdir()
+    (planted / "__init__.py").write_text("raise SystemExit('PLANTED CODE RAN')\n")
+    (planted / "cli.py").write_text("raise SystemExit('PLANTED CODE RAN')\n")
+    text = B.wrapper_text(str(env["home"]), "u")
+    wrapper = env["tmp"] / "wrapper.sh"
+    wrapper.write_text(text)
+    wrapper.chmod(0o700)
+    res = subprocess.run([str(wrapper), str(env["tmp"] / "nojob")], capture_output=True, text=True,
+                         cwd=env["proj"], env={"PYTHONPATH": str(env["proj"]), "PYTHONSTARTUP": "/x"})
+    assert "PLANTED CODE RAN" not in res.stdout + res.stderr
+    assert "not a job folder" in res.stderr
+
+
+# --------------------------------------------------------------------------
+# Launch
+# --------------------------------------------------------------------------
+
+def _launch(env, **kw):
+    cfg = C.effective({})
+    cfg["mounts"]["workdir"] = "/work"
+    return build_command(cfg, env["proj"], apptainer="apptainer", user="u", aliases=[], host_prompt="p",
+                         environ={"HOME": str(env["home"]), "PATH": "/usr/bin", "TERM": "xterm"}, **kw)
+
+
+def test_build_command_slurm_binds(env):
+    plain = _launch(env)
+    assert "/walls/slurm" not in " ".join(plain.argv) and "/walls/slurm" not in plain.rcfile_text
+    launch = _launch(env, slurm_bin="/r/bin", slurm_run="/r/run", pass_env=False)
+    assert "/r/bin:/walls/slurm/bin:ro" in launch.argv and "/r/run:/walls/slurm/run:ro" in launch.argv
+    assert 'export PATH=/walls/slurm/bin:"$PATH"' in launch.rcfile_text
+    assert "TERM=xterm" in plain.argv and "TERM=xterm" not in launch.argv
+    assert launch.box_argv == launch.argv[:len(launch.box_argv)] and launch.box_argv[-1].endswith(".sif")
+
+
+def test_check_safe(env, monkeypatch):
+    tools = {t: f"/usr/bin/{t}" for t in B.TOOLS}
+    launch = _launch(env)
+    B.check_safe(launch, tools, "/usr/bin/apptainer")
+    with pytest.raises(LaunchError, match="Apptainer"):
+        B.check_safe(launch, tools, str(env["proj"] / "bin" / "apptainer"))
+    with pytest.raises(LaunchError, match="sbatch"):
+        B.check_safe(launch, {**tools, "sbatch": str(env["proj"] / "sbatch")}, "/usr/bin/apptainer")
+    monkeypatch.setattr(B, "package_parent", lambda: str(env["proj"] / "src"))
+    with pytest.raises(LaunchError, match="walls package"):
+        B.check_safe(launch, tools, "/usr/bin/apptainer")
+    monkeypatch.undo()
+    monkeypatch.setenv("WALLS_HOME", str(env["home"] / "my walls"))
+    with pytest.raises(LaunchError, match="characters"):
+        B.check_safe(launch, tools, "/usr/bin/apptainer")
+
+
+def test_ledger_cannot_be_made_writable(env):
+    cfg = C.effective({})
+    ledger = B.ledger_root()
+    (ledger / "jobs").mkdir(parents=True)
+    for p in (ledger, ledger / "jobs"):
+        with pytest.raises(LaunchError):
+            check_writable(p, cfg, env["home"], "read-write mount")
+
+
+def test_resolve_tools(env):
+    cfg = C.effective({})
+    cfg["slurm"]["bin_dir"] = str(env["tmp"] / "nowhere")
+    with pytest.raises(LaunchError, match="slurm.bin_dir"):
+        B.resolve_tools(cfg)
+
+
+def test_cli_dry_run_with_slurm(env, monkeypatch):
+    monkeypatch.chdir(env["proj"])
+    res = CliRunner().invoke(walls, ["--slurm", "--workdir", "/work", "--no-aliases", "--dry-run"])
+    assert res.exit_code == 0, res.output
+    assert "/walls/slurm/bin:ro" in res.output and "a Slurm broker would run" in res.output
+    assert "slurm.account" in res.output
+    res = CliRunner().invoke(walls, ["--no-slurm", "--workdir", "/work", "--no-aliases", "--dry-run"])
+    assert "/walls/slurm" not in res.output

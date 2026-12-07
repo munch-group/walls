@@ -1,0 +1,973 @@
+"""What a box may ask Slurm for: option tables, parsers and limit checks.
+
+Everything here is a pure function.  Nothing reads a file, starts a process
+or looks at the environment, so the rules can be tested exhaustively.  The
+broker (`walls.broker`) calls these functions and runs the real Slurm
+commands.
+
+The approach is the same for every command: the arguments a box sends are
+parsed with walls' own table of known options, anything not in the table is
+refused by name, every value is checked and brought to a canonical form, and
+the real command line is then built from those canonical values.  Nothing a
+box sends is passed on as it came.
+"""
+
+from __future__ import annotations
+
+import re
+import shlex
+from dataclasses import dataclass, field
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+
+
+class PolicyError(Exception):
+    """A request that is malformed or asks for more than a box may have."""
+
+
+#: Names of jobs, partitions, accounts and the like.
+NAME_RE = re.compile(r"^[A-Za-z0-9._+-]{1,128}$")
+#: A job id, optionally with an array task: ``123`` or ``123_4``.
+JOBID_RE = re.compile(r"^\d{1,12}(_\d{1,7})?$")
+_ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+#: Largest script a box may submit (Slurm's own default limit is 4 MiB).
+MAX_SCRIPT = 4 * 1024 * 1024
+#: Largest environment carried into a job.
+MAX_ENV = 1024 * 1024
+
+#: What Slurm puts in ``%a`` for a job that is not an array task.
+NO_ARRAY_TASK = "4294967294"
+
+
+# --------------------------------------------------------------------------
+# Values
+# --------------------------------------------------------------------------
+
+def parse_time(text: str) -> int:
+    """Return a Slurm time limit in whole minutes (rounded up).
+
+    Accepts the formats of ``sbatch --time``: ``minutes``,
+    ``minutes:seconds``, ``hours:minutes:seconds``, ``days-hours``,
+    ``days-hours:minutes`` and ``days-hours:minutes:seconds``.  Zero,
+    ``UNLIMITED`` and ``INFINITE`` mean "no limit" to Slurm and are refused.
+    """
+    m = re.fullmatch(r"(?:(\d{1,4})-)?(\d{1,7})(?::(\d{1,7}))?(?::(\d{1,7}))?", text.strip())
+    if not m:
+        raise PolicyError(f"{text!r} is not a time limit walls accepts (for example 30, 1:30:00 or 1-12)")
+    days, a, b, c = m.groups()
+    if days is not None:
+        hours, minutes, seconds = int(a), int(b or 0), int(c or 0)
+    elif c is not None:
+        hours, minutes, seconds = int(a), int(b), int(c)
+    elif b is not None:
+        hours, minutes, seconds = 0, int(a), int(b)
+    else:
+        hours, minutes, seconds = 0, int(a), 0
+    total = ((int(days or 0) * 24 + hours) * 60 + minutes) * 60 + seconds
+    if total <= 0:
+        raise PolicyError("a time limit of zero means 'no limit' to Slurm and is not allowed")
+    return -(-total // 60)
+
+
+def format_time(minutes: int) -> str:
+    """Return *minutes* as ``[D-]HH:MM:00``, for messages."""
+    days, rest = divmod(minutes, 24 * 60)
+    text = f"{rest // 60:02d}:{rest % 60:02d}:00"
+    return f"{days}-{text}" if days else text
+
+
+def parse_mem(text: str) -> int:
+    """Return a Slurm memory size in megabytes (rounded up).
+
+    Accepts a whole number with an optional unit ``K``, ``M``, ``G`` or ``T``
+    (megabytes without one).  Zero means "all memory of the node" to Slurm
+    and is refused.
+    """
+    m = re.fullmatch(r"(\d{1,12})([KMGT]?)B?", text.strip().upper())
+    if not m:
+        raise PolicyError(f"{text!r} is not a memory size walls accepts (for example 800M or 4G)")
+    n, unit = int(m.group(1)), m.group(2)
+    mb = {"K": -(-n // 1024), "": n, "M": n, "G": n * 1024, "T": n * 1024 * 1024}[unit]
+    if mb <= 0:
+        raise PolicyError("a memory size of zero means 'all memory of the node' to Slurm and is not allowed")
+    return mb
+
+
+def format_mem(mb: int) -> str:
+    """Return *mb* megabytes as ``4G`` or ``800M``, for messages."""
+    return f"{mb // 1024}G" if mb % 1024 == 0 else f"{mb}M"
+
+
+def parse_array(text: str) -> int:
+    """Return the number of tasks in an ``sbatch --array`` specification.
+
+    Accepts lists of indexes and ranges with an optional step, and a
+    trailing ``%N`` limit on tasks running at once: ``0-15``, ``1,3,5-9``,
+    ``0-15:4``, ``0-15%4``.
+    """
+    bad = PolicyError(f"{text!r} is not an array specification walls accepts (for example 0-15 or 1,3,5-9%2)")
+    spec, sep, throttle = text.partition("%")
+    if sep and not re.fullmatch(r"[1-9]\d{0,6}", throttle):
+        raise bad
+    indexes: set = set()
+    for part in spec.split(","):
+        m = re.fullmatch(r"(\d{1,7})(?:-(\d{1,7})(?::([1-9]\d{0,6}))?)?", part)
+        if not m:
+            raise bad
+        lo = int(m.group(1))
+        hi = int(m.group(2)) if m.group(2) is not None else lo
+        step = int(m.group(3) or 1)
+        if hi < lo:
+            raise bad
+        if (hi - lo) // step + len(indexes) > 1_000_000:
+            raise PolicyError("the array is too large")
+        indexes.update(range(lo, hi + 1, step))
+    return len(indexes)
+
+
+# --------------------------------------------------------------------------
+# Option tables
+# --------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Opt:
+    """One command-line option walls knows.
+
+    ``arg`` is ``"yes"``, ``"no"`` or ``"optional"`` (a value only as
+    ``--name=value``).  ``action`` is ``"allow"``, ``"drop"`` (accepted and
+    left out, silently) or ``"ignore"`` (left out with a warning).  ``check``
+    returns the canonical form of a value or raises `PolicyError`.
+    """
+
+    name: str
+    short: str = ""
+    arg: str = "yes"
+    action: str = "allow"
+    check: Optional[Callable[[str], str]] = None
+
+
+def _text(limit: int = 4096) -> Callable[[str], str]:
+    def check(v: str) -> str:
+        if not v or len(v) > limit:
+            raise PolicyError("the value is empty or too long")
+        return v
+    return check
+
+
+def _name(v: str) -> str:
+    if not NAME_RE.match(v):
+        raise PolicyError(f"{v!r} has characters walls does not accept (letters, digits and . _ + - only)")
+    return v
+
+
+def _names(v: str) -> str:
+    return ",".join(_name(x) for x in v.split(","))
+
+
+def _posint(v: str) -> str:
+    if not re.fullmatch(r"[1-9]\d{0,5}", v):
+        raise PolicyError(f"{v!r} is not a positive whole number")
+    return v
+
+
+def _time(v: str) -> str:
+    return str(parse_time(v))
+
+
+def _mem(v: str) -> str:
+    return f"{parse_mem(v)}M"
+
+
+def _array(v: str) -> str:
+    parse_array(v)
+    return v
+
+
+def _one_node(v: str) -> str:
+    if v not in ("1", "1-1"):
+        raise PolicyError("only single-node jobs can be submitted from a box (--nodes=1)")
+    return "1"
+
+
+def _constraint(v: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9_.&|-]{1,256}", v):
+        raise PolicyError(f"{v!r} is not a constraint walls accepts (feature names joined by & or |)")
+    return v
+
+
+def _open_mode(v: str) -> str:
+    if v not in ("append", "truncate"):
+        raise PolicyError("--open-mode must be append or truncate")
+    return v
+
+
+_DEP_TYPES = ("after", "afterany", "afterok", "afternotok", "aftercorr")
+
+
+def _dependency(v: str) -> str:
+    for part in v.split(","):
+        kind, _, ids = part.partition(":")
+        if kind not in _DEP_TYPES or not ids or not all(JOBID_RE.match(i) for i in ids.split(":")):
+            raise PolicyError(
+                f"{v!r} is not a dependency walls accepts ({', '.join(_DEP_TYPES)}, "
+                "each followed by :jobid[:jobid...])")
+    return v
+
+
+def dependency_ids(value: str) -> List[str]:
+    """Return the job ids (without array task) named in a checked dependency."""
+    return [i.split("_")[0] for part in value.split(",") for i in part.split(":")[1:]]
+
+
+def _jobids(v: str) -> str:
+    for i in v.split(","):
+        if not re.fullmatch(r"\d{1,12}(_\d{1,7})?(\.(batch|extern|\d{1,7}))?", i):
+            raise PolicyError(f"{i!r} is not a job id")
+    return v
+
+
+def _pattern(v: str) -> str:
+    check_pattern(v)
+    return _text()(v)
+
+
+def _signal(v: str) -> str:
+    s = v.upper()
+    s = s[3:] if s.startswith("SIG") else s
+    if s not in ("TERM", "INT", "KILL", "USR1", "USR2", "CONT", "STOP"):
+        raise PolicyError(f"signal {v!r} is not allowed")
+    return s
+
+
+def _printable(limit: int = 1024) -> Callable[[str], str]:
+    def check(v: str) -> str:
+        if not v or len(v) > limit or any(ord(c) < 32 or ord(c) == 127 for c in v):
+            raise PolicyError("the value is empty, too long or has control characters")
+        return v
+    return check
+
+
+def _word(chars: str, limit: int = 1024) -> Callable[[str], str]:
+    pattern = re.compile(rf"[{chars}]{{1,{limit}}}")
+
+    def check(v: str) -> str:
+        if not pattern.fullmatch(v):
+            raise PolicyError(f"{v!r} has characters walls does not accept here")
+        return v
+    return check
+
+
+def _table(*opts: Opt) -> Dict[str, Opt]:
+    return {o.name: o for o in opts}
+
+
+SBATCH = _table(
+    Opt("job-name", "J", check=_name),
+    Opt("time", "t", check=_time),
+    Opt("cpus-per-task", "c", check=_posint),
+    Opt("ntasks", "n", check=_posint),
+    Opt("ntasks-per-node", check=_posint),
+    Opt("nodes", "N", check=_one_node),
+    Opt("mem", check=_mem),
+    Opt("mem-per-cpu", check=_mem),
+    Opt("partition", "p", check=_names),
+    Opt("account", "A", check=_name),
+    Opt("array", "a", check=_array),
+    Opt("dependency", "d", check=_dependency),
+    Opt("output", "o", check=_pattern),
+    Opt("error", "e", check=_pattern),
+    Opt("input", "i", check=_pattern),
+    Opt("open-mode", check=_open_mode),
+    Opt("chdir", "D", check=_text()),
+    Opt("export", check=_text(65536)),
+    Opt("constraint", "C", check=_constraint),
+    Opt("wrap", check=_text(65536)),
+    Opt("parsable", arg="no"),
+    Opt("test-only", arg="no"),
+    Opt("quiet", "Q", arg="no", action="drop"),
+    Opt("verbose", "v", arg="no", action="drop"),
+    Opt("mail-type", action="ignore"),
+    Opt("mail-user", action="ignore"),
+    Opt("comment", action="ignore"),
+    Opt("get-user-env", arg="optional", action="ignore"),
+)
+
+SQUEUE = _table(
+    Opt("format", "o", check=_printable()),
+    Opt("Format", "O", check=_printable()),
+    Opt("noheader", "h", arg="no"),
+    Opt("long", "l", arg="no"),
+    Opt("array", "r", arg="no"),
+    Opt("all", "a", arg="no"),
+    Opt("start", arg="no"),
+    Opt("states", "t", check=_word("A-Za-z_,")),
+    Opt("sort", "S", check=_word("A-Za-z,+-")),
+    Opt("jobs", "j", check=_jobids),
+    Opt("name", "n", check=_names),
+    Opt("partition", "p", check=_names),
+    Opt("account", "A", check=_names),
+    Opt("json", arg="optional", check=_word("A-Za-z0-9_.+-")),
+    Opt("yaml", arg="optional", check=_word("A-Za-z0-9_.+-")),
+    # walls always asks for the user's own jobs; these are accepted and left out
+    Opt("me", arg="no", action="drop"),
+    Opt("user", "u", action="drop"),
+)
+
+SACCT = _table(
+    Opt("jobs", "j", check=_jobids),
+    Opt("format", "o", check=_word("A-Za-z0-9%,._+-")),
+    Opt("noheader", "n", arg="no"),
+    Opt("parsable2", "P", arg="no"),
+    Opt("parsable", "p", arg="no"),
+    Opt("allocations", "X", arg="no"),
+    Opt("long", "l", arg="no"),
+    Opt("brief", "b", arg="no"),
+    Opt("starttime", "S", check=_word("A-Za-z0-9:/.+-")),
+    Opt("endtime", "E", check=_word("A-Za-z0-9:/.+-")),
+    Opt("state", "s", check=_word("A-Za-z_,")),
+    Opt("name", check=_names),
+    Opt("units", check=_word("KMGTP", 1)),
+    Opt("delimiter", check=_printable(8)),
+    Opt("json", arg="optional", check=_word("A-Za-z0-9_.+-")),
+    Opt("yaml", arg="optional", check=_word("A-Za-z0-9_.+-")),
+    Opt("user", "u", action="drop"),
+)
+
+SINFO = _table(
+    Opt("format", "o", check=_printable()),
+    Opt("Format", "O", check=_printable()),
+    Opt("noheader", "h", arg="no"),
+    Opt("Node", "N", arg="no"),
+    Opt("summarize", "s", arg="no"),
+    Opt("long", "l", arg="no"),
+    Opt("all", "a", arg="no"),
+    Opt("exact", "e", arg="no"),
+    Opt("responding", "r", arg="no"),
+    Opt("list-reasons", "R", arg="no"),
+    Opt("partition", "p", check=_names),
+    Opt("states", "t", check=_word("A-Za-z_,*~#$@+-")),
+    Opt("nodes", "n", check=_word(r"A-Za-z0-9_.,\[\]-")),
+    Opt("json", arg="optional", check=_word("A-Za-z0-9_.+-")),
+    Opt("yaml", arg="optional", check=_word("A-Za-z0-9_.+-")),
+)
+
+SCANCEL = _table(
+    Opt("signal", "s", check=_signal),
+    Opt("verbose", "v", arg="no"),
+    Opt("quiet", "Q", arg="no"),
+    Opt("batch", "b", arg="no"),
+    Opt("full", "f", arg="no"),
+)
+
+#: Why some options people commonly try are refused.
+_REFUSAL_HINTS = {
+    "wait": "waiting for a job is not supported from a box yet; poll with squeue instead",
+    "gres": "GPUs and other generic resources cannot be requested from a box yet",
+    "gpus": "GPUs cannot be requested from a box yet",
+    "qos": "a QOS cannot be chosen from a box",
+    "iterate": "repeating output is not available in a box; call the command again instead",
+}
+
+
+def _refuse(cmd: str, shown: str, name: str) -> PolicyError:
+    hint = _REFUSAL_HINTS.get(name)
+    return PolicyError(f"walls: {cmd} option {shown} is not allowed in a box" + (f": {hint}" if hint else ""))
+
+
+Parsed = List[Tuple[str, Optional[str]]]
+
+
+def parse_options(
+    cmd: str,
+    args: Sequence[str],
+    table: Dict[str, Opt],
+    stop_at_positional: bool = False,
+) -> Tuple[Parsed, List[str], List[str], Optional[int]]:
+    """Parse *args* against *table*.
+
+    Long options must be written in full (``--time``, not ``--tim``), with
+    the value after ``=`` or as the next argument.  Short options may be
+    bundled, with a value attached or as the next argument.
+
+    Parameters
+    ----------
+    cmd
+        The command name, for messages.
+    args
+        The arguments as the box sent them.
+    table
+        The options known for this command.
+    stop_at_positional
+        If True, parsing ends at the first argument that is not an option
+        (as ``sbatch`` does at the script name).
+
+    Returns
+    -------
+    :
+        ``(options, ignored, positionals, first)``: the allowed options in
+        order as ``(name, canonical value or None)``, the options left out
+        with a warning as they were written, the positional arguments, and
+        the index in *args* of the first positional (or None).
+
+    Raises
+    ------
+    PolicyError
+        For an option not in the table, a missing or unexpected value, or a
+        value that fails its check.
+    """
+    short = {o.short: o for o in table.values() if o.short}
+    options: Parsed = []
+    ignored: List[str] = []
+    positionals: List[str] = []
+    first: Optional[int] = None
+
+    def take(opt: Opt, shown: str, value: Optional[str]) -> None:
+        if value is not None:
+            if any(c in value for c in "\n\r\0"):
+                raise PolicyError(f"walls: {cmd}: the value of {shown} has a line break or NUL")
+            if opt.action == "allow" and opt.check:
+                try:
+                    value = opt.check(value)
+                except PolicyError as exc:
+                    raise PolicyError(f"walls: {cmd} {shown}: {exc}") from exc
+        if opt.action == "ignore":
+            ignored.append(shown)
+        elif opt.action == "allow":
+            options.append((opt.name, value))
+        elif opt.check and value is not None:  # dropped, but still checked
+            try:
+                opt.check(value)
+            except PolicyError as exc:
+                raise PolicyError(f"walls: {cmd} {shown}: {exc}") from exc
+
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--":
+            if i + 1 < len(args):
+                first = i + 1
+                positionals.extend(args[i + 1:])
+            break
+        if a.startswith("--"):
+            name, eq, value = a[2:].partition("=")
+            opt = table.get(name)
+            if opt is None:
+                raise _refuse(cmd, f"--{name}", name)
+            if opt.arg == "no":
+                if eq:
+                    raise PolicyError(f"walls: {cmd}: --{name} takes no value")
+                take(opt, f"--{name}", None)
+            elif opt.arg == "optional":
+                take(opt, f"--{name}", value if eq else None)
+            else:
+                if not eq:
+                    i += 1
+                    if i >= len(args):
+                        raise PolicyError(f"walls: {cmd}: --{name} needs a value")
+                    value = args[i]
+                take(opt, f"--{name}", value)
+        elif a.startswith("-") and len(a) > 1:
+            j = 1
+            while j < len(a):
+                opt = short.get(a[j])
+                if opt is None:
+                    raise _refuse(cmd, f"-{a[j]}", "")
+                if opt.arg == "yes":
+                    value = a[j + 1:]
+                    if not value:
+                        i += 1
+                        if i >= len(args):
+                            raise PolicyError(f"walls: {cmd}: -{opt.short} needs a value")
+                        value = args[i]
+                    take(opt, f"-{opt.short}", value)
+                    break
+                take(opt, f"-{opt.short}", None)
+                j += 1
+        else:
+            if first is None:
+                first = i
+            if stop_at_positional:
+                positionals.extend(args[i:])
+                break
+            positionals.append(a)
+        i += 1
+    return options, ignored, positionals, first
+
+
+def build_options(options: Parsed) -> List[str]:
+    """Return *options* as long-form arguments (``--name=value`` or ``--name``)."""
+    return [f"--{n}" if v is None else f"--{n}={v}" for n, v in options]
+
+
+# --------------------------------------------------------------------------
+# Read-only commands and scancel
+# --------------------------------------------------------------------------
+
+def plan_query(cmd: str, args: Sequence[str], user: str) -> List[str]:
+    """Return the options for the real ``squeue``, ``sacct`` or ``sinfo``.
+
+    ``squeue`` is always restricted to the user's own jobs (``--me``) and
+    ``sacct`` to the user's own records (``--user``).  A job selection the
+    box gives is kept, so the result is the intersection.
+
+    Raises
+    ------
+    PolicyError
+        For an option that is not allowed, a positional argument, or a
+        ``--user`` other than the user's own name.
+    """
+    table = {"squeue": SQUEUE, "sacct": SACCT, "sinfo": SINFO}[cmd]
+    raw = list(args)
+    options, _, positionals, _ = parse_options(cmd, raw, table)
+    if positionals:
+        raise PolicyError(f"walls: {cmd}: unexpected argument {positionals[0]!r}")
+    _check_user_option(cmd, raw, table, user)
+    forced = {"squeue": ["--me"], "sacct": [f"--user={user}"], "sinfo": []}[cmd]
+    return forced + build_options(options)
+
+
+def _check_user_option(cmd: str, args: Sequence[str], table: Dict[str, Opt], user: str) -> None:
+    """Refuse ``--user``/``-u`` naming anyone but *user* (the option is dropped)."""
+    if "user" not in table:
+        return
+    probe = dict(table)
+    probe["user"] = Opt("user", "u", check=lambda v: v)
+    for name, value in parse_options(cmd, args, probe)[0]:
+        if name == "user" and value != user:
+            raise PolicyError(f"walls: {cmd}: only your own jobs ({user}) can be shown in a box")
+
+
+def plan_scancel(args: Sequence[str]) -> Tuple[List[str], List[str]]:
+    """Return ``(options, job ids)`` for the real ``scancel``.
+
+    Job ids are required: cancelling by user, name, partition or account is
+    refused, as is ``scancel`` without ids.  Whether the ids belong to jobs
+    submitted from a box is checked by the broker.
+    """
+    options, _, ids, _ = parse_options("scancel", args, SCANCEL)
+    if not ids:
+        raise PolicyError("walls: scancel: give the ids of the jobs to cancel")
+    for i in ids:
+        if not JOBID_RE.match(i):
+            raise PolicyError(f"walls: scancel: {i!r} is not a job id")
+    return build_options(options), ids
+
+
+# --------------------------------------------------------------------------
+# Output file patterns
+# --------------------------------------------------------------------------
+
+_PATTERN_RE = re.compile(r"%(%|(\d{0,2})([A-Za-z]))")
+_PATTERN_LETTERS = "jJAaxuN"
+
+
+def check_pattern(pattern: str) -> None:
+    """Refuse a filename pattern with a ``%`` sequence walls does not replace."""
+    pos = 0
+    while True:
+        k = pattern.find("%", pos)
+        if k < 0:
+            return
+        m = _PATTERN_RE.match(pattern, k)
+        if not m or (m.group(1) != "%" and m.group(3) not in _PATTERN_LETTERS):
+            raise PolicyError(
+                f"the filename pattern {pattern!r} uses a % sequence walls does not support "
+                "(supported: %j %J %A %a %x %u %N %%)")
+        pos = m.end()
+
+
+def expand_pattern(
+    pattern: str, *, job_id: str, array_job_id: Optional[str], array_task_id: Optional[str],
+    job_name: str, user: str, node: str,
+) -> str:
+    """Replace the ``%`` sequences of a checked filename pattern, as Slurm does."""
+    values = {
+        "j": job_id,
+        "J": job_id,
+        "A": array_job_id or job_id,
+        "a": array_task_id if array_task_id is not None else NO_ARRAY_TASK,
+        "x": job_name,
+        "u": user,
+        "N": node,
+    }
+
+    def repl(m: "re.Match[str]") -> str:
+        if m.group(1) == "%":
+            return "%"
+        value = values.get(m.group(3), m.group(0))
+        width = m.group(2)
+        return value.zfill(int(width)) if width and value.isdigit() else value
+
+    return _PATTERN_RE.sub(repl, pattern)
+
+
+# --------------------------------------------------------------------------
+# Environment of a job
+# --------------------------------------------------------------------------
+
+#: Variables of the submitting shell that are not carried into a job: Slurm's
+#: own (the job gets fresh ones), per-shell bookkeeping, and names bash treats
+#: as read-only.
+_ENV_SKIP = {
+    "PWD", "OLDPWD", "SHLVL", "_", "TMPDIR", "TMP", "TEMP", "TEMPDIR",
+    "UID", "EUID", "PPID", "BASHOPTS", "SHELLOPTS", "BASH_VERSINFO", "BOX",
+}
+_ENV_SKIP_PREFIX = ("SLURM_", "SBATCH_", "SLURMD_", "WALLS_")
+
+
+def job_environment(export: Optional[str], client_env: Iterable[Tuple[str, str]]) -> List[Tuple[str, str]]:
+    """Return the variables to set in a job's box, per ``sbatch --export``.
+
+    Parameters
+    ----------
+    export
+        The value of ``--export``, or None when it was not given (which
+        means ``ALL``, as in Slurm).  ``NONE`` and ``NIL`` give no
+        variables; a list such as ``A=1,B`` gives ``A`` with that value and
+        ``B`` from the submitting environment; ``ALL,A=1`` gives everything
+        plus ``A``.
+    client_env
+        The environment of the process that ran ``sbatch`` in the box.
+
+    Returns
+    -------
+    :
+        ``(name, value)`` pairs in a stable order.  Names that are not
+        valid shell variable names and the ones in the skip list are left
+        out.
+    """
+    client = {k: v for k, v in client_env if _ENV_NAME_RE.match(k)}
+    tokens = ["ALL"] if export is None else [t for t in export.split(",") if t]
+    chosen: Dict[str, str] = {}
+    if tokens in (["NONE"], ["NIL"]):
+        tokens = []
+    for tok in tokens:
+        name, eq, value = tok.partition("=")
+        if tok == "ALL":
+            chosen.update(client)
+        elif not _ENV_NAME_RE.match(name):
+            raise PolicyError(f"walls: sbatch --export: {name!r} is not a variable name")
+        elif eq:
+            chosen[name] = value
+        elif name in client:
+            chosen[name] = client[name]
+    out = [(k, v) for k, v in sorted(chosen.items())
+           if k not in _ENV_SKIP and not k.startswith(_ENV_SKIP_PREFIX) and "\0" not in v]
+    if sum(len(k) + len(v) + 12 for k, v in out) > MAX_ENV:
+        raise PolicyError("walls: sbatch: the environment to pass to the job is too large")
+    return out
+
+
+def render_env_file(pairs: Iterable[Tuple[str, str]]) -> str:
+    """Return a bash file that exports *pairs* (values quoted, never evaluated)."""
+    return "".join(f"export {k}={shlex.quote(v)}\n" for k, v in pairs)
+
+
+# --------------------------------------------------------------------------
+# sbatch
+# --------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Limits:
+    """The limits for jobs submitted from boxes (see the ``slurm`` settings)."""
+
+    max_jobs: int = 4
+    max_submissions_per_day: int = 20
+    max_time: int = 15          # minutes
+    max_cpus: int = 1
+    max_mem: int = 1024         # megabytes
+    max_array: int = 4
+    partitions: Tuple[str, ...] = ()
+    account: str = ""
+
+    @classmethod
+    def from_config(cls, section: dict) -> "Limits":
+        """Build the limits from the ``slurm`` section of the configuration."""
+        return cls(
+            max_jobs=section["max_jobs"],
+            max_submissions_per_day=section["max_submissions_per_day"],
+            max_time=parse_time(section["max_time"]),
+            max_cpus=section["max_cpus"],
+            max_mem=parse_mem(section["max_mem"]),
+            max_array=section["max_array"],
+            partitions=tuple(section["partitions"]),
+            account=section["account"],
+        )
+
+
+@dataclass
+class SbatchCommand:
+    """An ``sbatch`` command line, parsed but not yet checked against limits."""
+
+    options: Dict[str, Optional[str]]
+    ignored: List[str]
+    #: ``"wrap"``, ``"file"`` or ``"stdin"``: where the script comes from.
+    source: str
+    #: Index in the original arguments of the script file (``source == "file"``).
+    script_index: Optional[int] = None
+    script_path: str = ""
+    script_args: List[str] = field(default_factory=list)
+
+
+@dataclass
+class SbatchPlan:
+    """A checked submission: what to pass to the real ``sbatch`` and to the job."""
+
+    #: Options for the real sbatch, canonical, without the ones the broker adds.
+    options: List[str]
+    #: Number of jobs this submission creates (array tasks counted).
+    njobs: int
+    job_name: str
+    script: str
+    script_args: List[str]
+    output: str
+    error: str
+    input: str
+    append: bool
+    #: Working directory in the box, or None for where sbatch was run.
+    chdir: Optional[str]
+    export: Optional[str]
+    parsable: bool
+    test_only: bool
+    #: Job ids named in ``--dependency`` (the broker checks they are the user's).
+    dependencies: List[str]
+    warnings: List[str]
+    is_array: bool
+
+
+def _over(what: str, asked: str, key: str, limit: str) -> PolicyError:
+    return PolicyError(
+        f"walls: sbatch: the job asks for {what} {asked}, over the limit for jobs from a box "
+        f"(slurm.{key} = {limit}). To raise it, run on the host: walls config set slurm.{key} VALUE")
+
+
+def parse_sbatch(args: Sequence[str]) -> SbatchCommand:
+    """Parse an ``sbatch`` command line and say where its script comes from.
+
+    Raises
+    ------
+    PolicyError
+        For an option that is not allowed, or ``--wrap`` together with a
+        script file.
+    """
+    options, ignored, positionals, first = parse_options("sbatch", args, SBATCH, stop_at_positional=True)
+    opts = dict(options)
+    if "wrap" in opts:
+        if positionals:
+            raise PolicyError("walls: sbatch: --wrap cannot be combined with a script file")
+        return SbatchCommand(opts, ignored, "wrap")
+    if positionals:
+        return SbatchCommand(opts, ignored, "file", first, positionals[0], list(positionals[1:]))
+    return SbatchCommand(opts, ignored, "stdin")
+
+
+def script_directives(script: str) -> List[str]:
+    """Return the option words of the ``#SBATCH`` lines of *script*.
+
+    As in Slurm, only lines before the first command count.  A word that
+    starts with ``#`` begins a comment.
+    """
+    words: List[str] = []
+    for line in script.split("\n")[1:]:
+        if not line.strip():
+            continue
+        if not line.startswith("#"):
+            break
+        if line.startswith("#SBATCH") and (len(line) == 7 or line[7] in " \t"):
+            try:
+                toks = shlex.split(line[7:])
+            except ValueError as exc:
+                raise PolicyError(f"walls: sbatch: cannot read the line {line!r}: {exc}") from exc
+            for tok in toks:
+                if tok.startswith("#"):
+                    break
+                words.append(tok)
+    return words
+
+
+def plan_sbatch(cmd: SbatchCommand, script: Optional[str], limits: Limits) -> SbatchPlan:
+    """Check a submission against *limits* and work out what to run.
+
+    Parameters
+    ----------
+    cmd
+        The parsed command line (see `parse_sbatch`).
+    script
+        The text of the script file or of standard input; None with
+        ``--wrap``.
+    limits
+        The limits in force.
+
+    Returns
+    -------
+    :
+        The plan.  Its ``options`` always state the time limit, tasks, CPUs
+        per task and memory, so that no cluster default can exceed a limit.
+
+    Raises
+    ------
+    PolicyError
+        If the script is not a batch script, an option in a ``#SBATCH`` line
+        is not allowed, or the job is over a limit.
+    """
+    opts = dict(cmd.options)
+    warnings = [f"walls: sbatch: {o} is ignored for jobs submitted from a box" for o in cmd.ignored]
+    if cmd.source == "wrap":
+        script = "#!/bin/sh\n# This script was created by sbatch --wrap.\n\n" + (opts.pop("wrap") or "") + "\n"
+        default_name = "wrap"
+    else:
+        if script is None or not script.strip():
+            raise PolicyError("sbatch: error: Batch script is empty!")
+        if len(script.encode("utf-8", "surrogateescape")) > MAX_SCRIPT:
+            raise PolicyError("sbatch: error: Batch script is too large")
+        if "\0" in script:
+            raise PolicyError("sbatch: error: The Slurm controller does not allow scripts that contain a NULL character '\\0'.")
+        if not script.startswith("#!"):
+            raise PolicyError(
+                "sbatch: error: This does not look like a batch script.  The first\n"
+                "sbatch: error: line must start with #! followed by the path to an interpreter.\n"
+                "sbatch: error: For instance: #!/bin/sh")
+        if "\r\n" in script:
+            raise PolicyError("sbatch: error: Batch script contains DOS line breaks (\\r\\n)\n"
+                              "sbatch: error: instead of expected UNIX line breaks (\\n).")
+        in_script, ignored, extra, _ = parse_options("sbatch", script_directives(script), SBATCH)
+        if extra:
+            raise PolicyError(f"walls: sbatch: unexpected word {extra[0]!r} in a #SBATCH line")
+        if any(n in ("wrap", "test-only", "parsable") for n, _ in in_script):
+            raise PolicyError("walls: sbatch: --wrap, --test-only and --parsable cannot be given in a #SBATCH line")
+        warnings += [f"walls: sbatch: {o} (in the script) is ignored for jobs submitted from a box" for o in ignored]
+        opts = {**dict(in_script), **opts}  # the command line wins
+        default_name = cmd.script_path.rsplit("/", 1)[-1] if cmd.source == "file" else "sbatch"
+        if not NAME_RE.match(default_name):
+            default_name = "sbatch"
+
+    # --- size of the job --------------------------------------------------
+    minutes = int(opts["time"]) if "time" in opts else limits.max_time
+    if minutes > limits.max_time:
+        raise _over("a time limit of", format_time(minutes), "max_time", format_time(limits.max_time))
+    cpus_per_task = int(opts.get("cpus-per-task") or 1)
+    ntasks = opts.get("ntasks")
+    per_node = opts.get("ntasks-per-node")
+    if ntasks and per_node and ntasks != per_node:
+        raise PolicyError("walls: sbatch: --ntasks and --ntasks-per-node differ, but a job from a box has one node")
+    ntasks_n = int(ntasks or per_node or 1)
+    cpus = ntasks_n * cpus_per_task
+    if cpus > limits.max_cpus:
+        raise _over("", f"{cpus} CPUs", "max_cpus", str(limits.max_cpus))
+    if "mem" in opts and "mem-per-cpu" in opts:
+        raise PolicyError("walls: sbatch: give --mem or --mem-per-cpu, not both")
+    if "mem" in opts:
+        mem = int(opts["mem"][:-1])
+    elif "mem-per-cpu" in opts:
+        mem = int(opts["mem-per-cpu"][:-1]) * cpus
+    else:
+        mem = min(limits.max_mem, 1024 * cpus)
+    if mem > limits.max_mem:
+        raise _over("", f"{format_mem(mem)} of memory", "max_mem", format_mem(limits.max_mem))
+    njobs = 1
+    if "array" in opts:
+        njobs = parse_array(opts["array"] or "")
+        if njobs > limits.max_array:
+            raise _over("an array of", f"{njobs} tasks", "max_array", str(limits.max_array))
+
+    # --- where it runs ----------------------------------------------------
+    real = [f"--time={minutes}", f"--ntasks={ntasks_n}", f"--cpus-per-task={cpus_per_task}", f"--mem={mem}M"]
+    if "partition" in opts:
+        asked = (opts["partition"] or "").split(",")
+        bad = [p for p in asked if p not in limits.partitions]
+        if bad:
+            allowed = ", ".join(limits.partitions) or "none; jobs go to the cluster's default partition"
+            raise PolicyError(
+                f"walls: sbatch: partition {bad[0]} is not allowed for jobs from a box (allowed: {allowed}). "
+                f"To allow it, run on the host: walls config add slurm.partitions {bad[0]}")
+        real.append(f"--partition={opts['partition']}")
+    if "account" in opts and opts["account"] != limits.account:
+        allowed = limits.account or "none set"
+        raise PolicyError(
+            f"walls: sbatch: account {opts['account']} is not the one set for jobs from a box ({allowed}). "
+            f"To use it, run on the host: walls config set slurm.account {opts['account']}")
+    if limits.account:
+        real.append(f"--account={limits.account}")
+    for name in ("array", "dependency", "constraint"):
+        if name in opts:
+            real.append(f"--{name}={opts[name]}")
+
+    job_name = opts.get("job-name") or default_name
+    is_array = "array" in opts
+    output = opts.get("output") or ("slurm-%A_%a.out" if is_array else "slurm-%j.out")
+    return SbatchPlan(
+        options=real,
+        njobs=njobs,
+        job_name=job_name,
+        script=script,
+        script_args=list(cmd.script_args),
+        output=output,
+        error=opts.get("error") or output,
+        input=opts.get("input") or "/dev/null",
+        append=opts.get("open-mode") == "append",
+        chdir=opts.get("chdir"),
+        export=opts.get("export"),
+        parsable="parsable" in opts,
+        test_only="test-only" in opts,
+        dependencies=dependency_ids(opts["dependency"] or "") if "dependency" in opts else [],
+        warnings=warnings,
+        is_array=is_array,
+    )
+
+
+# --------------------------------------------------------------------------
+# Reading squeue
+# --------------------------------------------------------------------------
+
+#: The squeue format the broker uses to list jobs: id, state, comment.
+JOBS_FORMAT = "%i|%T|%k"
+#: Comment the broker puts on every job it submits, followed by the ledger number.
+COMMENT_PREFIX = "walls:"
+
+
+@dataclass(frozen=True)
+class LiveJob:
+    """One line of ``squeue`` output: a job or array task that is not finished."""
+
+    job_id: str      # base job id, without array task
+    tasks: int       # 1, or the number of pending tasks a line stands for
+    state: str
+    comment: str
+
+    @property
+    def from_box(self) -> bool:
+        """Whether the broker submitted this job."""
+        return self.comment.startswith(COMMENT_PREFIX)
+
+
+def parse_jobs(text: str) -> List[LiveJob]:
+    """Parse ``squeue -h -r -o '%i|%T|%k'`` output.
+
+    A pending array that squeue shows on one line (``123_[0-9%2]``) counts
+    as that many tasks.
+
+    Raises
+    ------
+    PolicyError
+        If a line cannot be read.  The caller must then refuse to submit:
+        the count is what the job limit rests on.
+    """
+    jobs: List[LiveJob] = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        parts = line.strip().split("|", 2)
+        if len(parts) != 3:
+            raise PolicyError(f"cannot read squeue line {line!r}")
+        raw, state, comment = parts
+        m = re.fullmatch(r"(\d+)(?:_(\d+|\[([^\]]+)\]))?", raw)
+        if not m:
+            raise PolicyError(f"cannot read job id {raw!r} from squeue")
+        tasks = 1
+        if m.group(3):
+            try:
+                tasks = parse_array(m.group(3))
+            except PolicyError as exc:
+                raise PolicyError(f"cannot read job id {raw!r} from squeue") from exc
+        jobs.append(LiveJob(m.group(1), tasks, state, comment))
+    return jobs

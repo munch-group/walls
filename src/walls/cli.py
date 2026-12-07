@@ -14,7 +14,7 @@ from . import config as C
 from . import glibc as G
 from . import images as I
 from . import provision as P
-from .launch import NO_PRIVATE_PID, LaunchError, build_command, execute
+from .launch import NO_PRIVATE_PID, Launch, LaunchError, build_command, execute
 
 _FOLDER_HELP = "Apply to the folder DIR instead of the current folder."
 _GLOBAL_HELP = "Apply globally instead of to the current folder."
@@ -147,11 +147,14 @@ def walls() -> None:
 @click.option("--workdir", "workdir", default=None, metavar="host|PATH",
               help="Where the folder is mounted in the box: 'host' for its real "
                    "path (the default), or an absolute path such as /work.")
+@click.option("--slurm/--no-slurm", "slurm", default=None,
+              help="Give the box controlled access to Slurm, or none (default: slurm.enabled).")
 @click.option("--dry-run", is_flag=True, help="Print the apptainer command and rcfile; start nothing.")
 @click.pass_context
 def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Sequence[str],
         image: Optional[str], aliases: Optional[bool], host_path: Optional[bool],
-        private_pid: Optional[bool], workdir: Optional[str], dry_run: bool) -> None:
+        private_pid: Optional[bool], workdir: Optional[str], slurm: Optional[bool],
+        dry_run: bool) -> None:
     """Start a box in the current folder: `walls [DIRS...] [-- CMD...]`.
 
     DIRS are extra folders mounted read-only at their real paths. Anything
@@ -171,15 +174,32 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
         if workdir != "host" and not workdir.startswith("/"):
             _fail("--workdir must be 'host' or an absolute path")
         cfg["mounts"]["workdir"] = workdir
+    if slurm is not None:
+        cfg["slurm"]["enabled"] = slurm
     command = ctx.meta.get("walls.command", [])
+
+    def build(**kw) -> Launch:
+        """Build the launch; the Slurm session adds or overrides arguments."""
+        build_cfg = cfg
+        if kw.pop("private_pid", False):
+            build_cfg = C.merge(cfg, {"apptainer": {"private_pid": True}})
+        kw.setdefault("command", command)
+        kw.setdefault("apptainer", "apptainer" if dry_run else None)
+        return build_command(build_cfg, cwd, [*ro_dirs, *ro], rw, kw.pop("command"), image, **kw)
+
+    broker = None
+    session_warnings: List[str] = []
     try:
-        launch = build_command(
-            cfg, cwd, [*ro_dirs, *ro], rw, command, image,
-            apptainer="apptainer" if dry_run else None,
-        )
+        if cfg["slurm"]["enabled"]:
+            from . import broker as B  # only needed for a box with Slurm access
+
+            session = B.open_session(build, cfg, dry_run=dry_run)
+            launch, broker, session_warnings = session.launch, session.broker, session.warnings
+        else:
+            launch = build()
     except LaunchError as exc:
         _fail(str(exc))
-    warnings = list(launch.warnings)
+    warnings = [*launch.warnings, *session_warnings]
     if launch.path_entries:
         # a dry run starts nothing, so it only uses a remembered image version
         have = G.image_glibc(launch.image, None if dry_run else launch.argv[0])
@@ -195,9 +215,23 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
         click.echo(launch.shell_command())
         return
     try:
-        execute(launch)
+        execute(launch, broker)
     except LaunchError as exc:
+        if broker is not None:
+            broker.close()
         _fail(str(exc))
+
+
+@walls.command("job-run", hidden=True)
+@click.argument("spec_dir")
+def job_run(spec_dir: str) -> None:
+    """Run a job submitted from a box (called by the job itself, not by hand)."""
+    from . import broker as B
+
+    try:
+        B.job_run(spec_dir)
+    except (LaunchError, OSError, ValueError, KeyError) as exc:
+        _fail(f"cannot start the job's box: {exc}")
 
 
 # --------------------------------------------------------------------------
@@ -474,6 +508,9 @@ def config() -> None:
       shell.import_aliases, shell.import_color_aliases, shell.prompt,
       shell.prompt_prefix, shell.env_pass
       path.mount_host_path, path.exclude
+      slurm.enabled, slurm.max_jobs, slurm.max_submissions_per_day,
+      slurm.max_time, slurm.max_cpus, slurm.max_mem, slurm.max_array,
+      slurm.partitions, slurm.account, slurm.bin_dir (global only)
 
     Changes apply to the current folder only (--folder DIR for another one);
     add --global to make them apply to all folders. Folder settings are stored

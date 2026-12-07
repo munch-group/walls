@@ -14,7 +14,7 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence
 
 from .config import Config, expand, walls_home
 from .shellenv import (
@@ -68,6 +68,10 @@ class Launch:
     warnings: List[str] = field(default_factory=list)
     #: Empty scaffold directory tree to create before launch (host mode).
     scaffold: Optional[str] = None
+    #: Every folder mounted from the host at its own path, with ``ro`` or ``rw``.
+    mounts: Dict[str, str] = field(default_factory=dict)
+    #: The argv up to and including the image (without the command to run).
+    box_argv: List[str] = field(default_factory=list)
 
     def shell_command(self) -> str:
         """The argv as a copy-pasteable shell command."""
@@ -129,6 +133,12 @@ def check_writable(path: Path, cfg: Config, home: Path, what: str) -> None:
         raise LaunchError(
             f"refusing to give write access to your whole home folder ({what}); "
             "cd into a project folder first"
+        )
+    ledger = str(Path(os.path.realpath(walls_home())) / "slurm")
+    if _is_within(p, ledger):
+        raise LaunchError(
+            f"refusing to give write access to {p} ({what}): it is inside {ledger}, where walls "
+            "keeps what jobs submitted from boxes run"
         )
     for d in protected_dirs(cfg):
         if _is_within(str(d), p):
@@ -201,6 +211,9 @@ def build_command(
     user: Optional[str] = None,
     aliases: Optional[List[str]] = None,
     host_prompt: Optional[str] = None,
+    slurm_bin: Optional[str] = None,
+    slurm_run: Optional[str] = None,
+    pass_env: bool = True,
 ) -> Launch:
     """Build (without side effects) the command that starts a box in *cwd*.
 
@@ -230,6 +243,15 @@ def build_command(
     host_prompt
         The host's ``PS1`` (mainly for testing).  If None and
         ``shell.prompt`` is ``host``, it is read from the host bash.
+
+    slurm_bin, slurm_run
+        Host folders to mount read-only at ``/walls/slurm/bin`` (put first
+        on the box ``PATH``) and ``/walls/slurm/run``: the Slurm commands of
+        a box with Slurm access and the folder with the broker's socket
+        (see `walls.broker`).
+    pass_env
+        If False, the variables in ``shell.env_pass`` are not passed in (a
+        batch job has no terminal to take them from).
 
     Returns
     -------
@@ -305,7 +327,8 @@ def build_command(
         aliases = color_aliases(aliases)
 
     prompt = box_prompt(cfg["shell"]["prompt"], cfg["shell"]["prompt_prefix"], host_prompt)
-    rc_text = render_rcfile(display, prompt, path_in_box, aliases)
+    rc_text = render_rcfile(display, prompt, path_in_box, aliases,
+                            path_prepend=["/walls/slurm/bin"] if slurm_bin else [])
 
     # --- argv -------------------------------------------------------------
     argv = [
@@ -323,7 +346,7 @@ def build_command(
         "--env", f"PREPEND_PATH={box_home}/.local/bin",
         "--env", f"BOX={display}",
     ]
-    for var in cfg["shell"]["env_pass"]:
+    for var in cfg["shell"]["env_pass"] if pass_env else []:
         if var in environ:
             argv += ["--env", f"{var}={environ[var]}"]
     # With mounts.workdir = "host" (the default) the walled folder is mounted
@@ -374,6 +397,10 @@ def build_command(
         argv += ["--bind", f"{cwd}:{work_at}"]
     argv += ["--pwd", work_at]
     argv += ["--bind", f"{rcfile}:{RCFILE_IN_BOX}:ro"]
+    if slurm_bin:
+        argv += ["--bind", f"{slurm_bin}:/walls/slurm/bin:ro"]
+    if slurm_run:
+        argv += ["--bind", f"{slurm_run}:/walls/slurm/run:ro"]
     # rw wins over ro for the same path; parents are bound before children so
     # that a nested mount is not hidden by its parent's mount.  In "host" mode
     # the walled folder joins this set too, after its read-only scaffold above.
@@ -390,6 +417,7 @@ def build_command(
         argv += ["--pid", "--ipc"]
     argv += list(cfg["apptainer"]["extra_args"])
     argv.append(str(img))
+    box_argv = list(argv)
     if command:
         argv += ["bash", "-c", f'. {RCFILE_IN_BOX}; exec "$@"', "walls", *command]
     else:
@@ -408,6 +436,8 @@ def build_command(
         path_entries=path_append,
         warnings=warnings,
         scaffold=scaffold_leaf,
+        mounts=dict(modes),
+        box_argv=box_argv,
     )
 
 
@@ -518,7 +548,16 @@ def prepare(launch: Launch) -> None:
         print(f"walls: warning: {KEYRING_WARNING}", file=sys.stderr)
 
 
-def execute(launch: Launch) -> None:
-    """Prepare and replace the current process with the box."""
+def execute(launch: Launch, broker: Optional[object] = None) -> None:
+    """Prepare and start the box.
+
+    Without a *broker* the current process is replaced by the box.  With
+    one (a `walls.broker.Broker`, for a box with Slurm access) walls stays
+    alive as the parent of the box, serves its Slurm requests, and exits
+    with the box's exit code when it ends.
+    """
     prepare(launch)
-    os.execvp(launch.argv[0], launch.argv)
+    if broker is None:
+        os.execvp(launch.argv[0], launch.argv)
+    broker.start()  # type: ignore[attr-defined]
+    sys.exit(broker.run_box(launch.argv))  # type: ignore[attr-defined]

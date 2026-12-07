@@ -62,6 +62,20 @@ DEFAULTS: Config = {
         "mount_host_path": True,
         "exclude": ["/bin", "/sbin", "/usr/*", "/opt/apptainer*", "/opt/singularity*"],
     },
+    # Slurm access from a box, through a broker that walls runs outside the
+    # box.  The limits apply to everything submitted from boxes by this user.
+    "slurm": {
+        "enabled": False,
+        "max_jobs": 4,
+        "max_submissions_per_day": 20,
+        "max_time": "00:15:00",
+        "max_cpus": 1,
+        "max_mem": "1G",
+        "max_array": 4,
+        "partitions": [],
+        "account": "",
+        "bin_dir": "/usr/bin",
+    },
 }
 
 #: List-valued keys whose entries are filesystem paths (resolved on input).
@@ -69,7 +83,10 @@ PATH_LIST_KEYS = {"mounts.ro", "mounts.rw"}
 #: Scalar keys whose values are filesystem paths (``~`` is kept, expanded on use).
 PATH_KEYS = {"paths.home", "paths.work", "paths.images"}
 #: Keys that may not be overridden per folder.
-GLOBAL_ONLY_KEYS = {"paths.home", "paths.work", "paths.images"}
+GLOBAL_ONLY_KEYS = {"paths.home", "paths.work", "paths.images", "slurm.bin_dir"}
+#: List keys where a folder's list replaces the global one instead of adding
+#: to it (an allowlist must be narrowable per folder).
+REPLACE_LIST_KEYS = {"slurm.partitions"}
 
 
 class ConfigError(Exception):
@@ -157,7 +174,29 @@ def parse_value(key: str, values: List[str]) -> Any:
         if low in _FALSE:
             return False
         raise ConfigError(f"{key} expects a boolean (true/false), got {v!r}")
+    if isinstance(default, int):
+        if not v.isdigit():
+            raise ConfigError(f"{key} expects a whole number, got {v!r}")
+        return int(v)
+    _check_format(key, v)
     return v
+
+
+def _check_format(key: str, value: str) -> None:
+    """Check the format of the string keys that hold a time or a memory size."""
+    from . import slurm  # imported here: slurm.py does not import this module
+
+    try:
+        if key == "slurm.max_time":
+            slurm.parse_time(value)
+        elif key == "slurm.max_mem":
+            slurm.parse_mem(value)
+        elif key == "slurm.account" and value and not slurm.NAME_RE.match(value):
+            raise slurm.PolicyError(f"{value!r} is not a valid account name")
+        elif key == "slurm.bin_dir" and not value.startswith("/"):
+            raise slurm.PolicyError("it must be an absolute path")
+    except slurm.PolicyError as exc:
+        raise ConfigError(f"{key}: {exc}") from exc
 
 
 def os_path_value(v: str) -> str:
@@ -187,6 +226,8 @@ def validate_table(table: Dict[str, Any], where: str, folder: bool = False) -> N
                 raise ConfigError(f"{where}: {key} can only be set globally")
             if isinstance(default, bool):
                 ok = isinstance(value, bool)
+            elif isinstance(default, int):
+                ok = isinstance(value, int) and not isinstance(value, bool) and value >= 0
             elif isinstance(default, list):
                 ok = isinstance(value, list) and all(isinstance(x, str) for x in value)
             else:
@@ -195,6 +236,11 @@ def validate_table(table: Dict[str, Any], where: str, folder: bool = False) -> N
                 raise ConfigError(
                     f"{where}: {key} must be of type {type(default).__name__}"
                 )
+            if isinstance(value, str):
+                try:
+                    _check_format(key, value)
+                except ConfigError as exc:
+                    raise ConfigError(f"{where}: {exc}") from exc
             if key == "mounts.workdir" and value != "host" and not value.startswith("/"):
                 raise ConfigError(
                     f"{where}: {key} must be 'host' or an absolute path"
@@ -271,6 +317,7 @@ def merge(base: Config, override: Config) -> Config:
 
     Scalars are replaced; lists are concatenated (duplicates removed, order
     kept) so that, e.g., a folder's ``mounts.ro`` adds to the global list.
+    The lists in `REPLACE_LIST_KEYS` are replaced instead.
     """
     out = copy.deepcopy(base)
     for section, entries in override.items():
@@ -278,7 +325,8 @@ def merge(base: Config, override: Config) -> Config:
             continue
         tgt = out.setdefault(section, {})
         for k, v in entries.items():
-            if isinstance(v, list) and isinstance(tgt.get(k), list):
+            if (isinstance(v, list) and isinstance(tgt.get(k), list)
+                    and f"{section}.{k}" not in REPLACE_LIST_KEYS):
                 tgt[k] = _dedup(tgt[k] + list(v))
             else:
                 tgt[k] = copy.deepcopy(v)
