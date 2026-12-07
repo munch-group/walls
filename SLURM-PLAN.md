@@ -168,8 +168,7 @@ Found, to fold into the build:
   empty walls says so at launch, since on this cluster the default account
   queues for a long time.
 
-Still open: gwf run for real through the broker; the read-back check
-against the controller's `job_submit.lua`.
+Still open: the read-back check against the controller's `job_submit.lua`.
 
 ## 3. Design
 
@@ -447,9 +446,10 @@ Changes this forces elsewhere in the plan:
   them does not work from a box yet.
 
 Tests: the exact command lines and `#SBATCH` block above as fixtures for the
-policy tests (done). Acceptance test on the cluster, not yet run: a
-three-target gwf workflow with one dependency, `gwf run`, `gwf status`,
-`gwf cancel`, logs under `.gwf/logs`.
+policy tests (done). Acceptance test on the cluster, run on 2026-12-07 with
+gwf 3.0.0: a three-target workflow with one dependency, `gwf run`,
+`gwf status`, `gwf cancel`, logs under `.gwf/logs`; all worked (details in
+OPEN-ITEMS.md).
 
 ### 3.8 Configuration
 
