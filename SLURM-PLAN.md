@@ -521,9 +521,10 @@ workflow managers.
 - Launch: enable-time refusals; exit code and signals with walls as parent;
   nothing changes when `slurm.enabled` is off.
 
-Not written yet (found by the third review): tests for the connection cap,
-the rate limit (the tests run with a high rate), the lock, and exit code and
-signals with walls as the parent of the box.
+The tests the third review found missing (connection cap, rate limit, the
+lock, exit code and signals with walls as the parent of the box, nothing
+changing without Slurm access) have been written. What was run against real
+Slurm, and what cannot be, is listed in OPEN-ITEMS.md.
 
 ## 6. Decisions taken
 

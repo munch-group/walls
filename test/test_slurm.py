@@ -959,3 +959,135 @@ def test_wrapper_passes_walls_home_and_keeps_the_python_as_started(monkeypatch):
 def test_job_shell_opens_the_output_before_reading_anything_of_the_box():
     shell = B._JOB_SHELL
     assert shell.index('exec >"$WALLS_OUT"') < shell.index(". /walls/bashrc") < shell.index(". /walls/job/env")
+
+
+# --------------------------------------------------------------------------
+# Connection cap, request rate, the lock, and walls as the parent of the box
+# --------------------------------------------------------------------------
+
+def _request(path, cmd, args=()):
+    """Send one request to a broker socket; return the open socket."""
+    import base64
+    import socket as so
+
+    b64 = lambda t: base64.b64encode(t.encode()).decode()
+    s = so.socket(so.AF_UNIX, so.SOCK_STREAM)
+    s.connect(path)
+    lines = ["walls-slurm 1", f"cmd {b64(cmd)}", f"cwd {b64('/')}", *[f"arg {b64(a)}" for a in args], "end"]
+    s.sendall(("\n".join(lines) + "\n").encode())
+    return s
+
+
+def _answer(sock):
+    import base64
+
+    data = b""
+    while not data.endswith(b"\n") or b"\nx " not in b"\n" + data:
+        chunk = sock.recv(65536)
+        if not chunk:
+            break
+        data += chunk
+    sock.close()
+    err = b"".join(base64.b64decode(l[2:]) for l in data.splitlines() if l.startswith(b"e "))
+    code = [int(l[2:]) for l in data.splitlines() if l.startswith(b"x ")]
+    return (code[0] if code else None), err.decode()
+
+
+def test_connection_cap(broker):
+    gate = threading.Event()
+    fake = broker.fake
+
+    def slow(argv):
+        gate.wait(10)
+        return fake(argv)
+
+    broker._run = slow
+    broker.start()
+    path = str(broker.run_dir / "run" / "sock")
+    held = [_request(path, "squeue") for _ in range(B.MAX_CONNECTIONS)]
+    import time
+    deadline = time.time() + 5
+    while broker._slots._value and time.time() < deadline:   # all eight are being served
+        time.sleep(0.01)
+    code, err = _answer(_request(path, "squeue"))
+    assert code == 1 and "too many Slurm requests at once" in err
+    gate.set()
+    assert [_answer(s)[0] for s in held] == [0] * B.MAX_CONNECTIONS
+    assert _answer(_request(path, "squeue"))[0] == 0          # and the slots come back
+
+
+def test_request_rate_delays_and_does_not_refuse(env):
+    import time
+    fake = FakeSlurm()
+    run = env["tmp"] / "run2"
+    (run / "run").mkdir(parents=True)
+    b = B.Broker(S.Limits(), {t: f"/usr/bin/{t}" for t in B.TOOLS},
+                 B.JobTemplate(argv=["/a", "exec", "/i.sif"], rcfile_text="", scaffold=None), run,
+                 runner=fake, rate=20.0, burst=2)
+    try:
+        b.start()
+        path = str(run / "run" / "sock")
+        start = time.monotonic()
+        codes = [_answer(_request(path, "squeue"))[0] for _ in range(6)]
+        took = time.monotonic() - start
+    finally:
+        b.close()
+    assert codes == [0] * 6                 # none refused
+    assert took >= 0.15                     # 2 at once, 4 more at 20 a second
+
+
+def test_submissions_wait_for_the_ledger_lock(broker):
+    import fcntl
+    import time
+    done = []
+    with open(broker.root / "lock", "a") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        t = threading.Thread(target=lambda: done.append(_sbatch(broker, ["--parsable", "job.sh"])[0]))
+        t.start()
+        time.sleep(0.3)
+        assert not done and not broker.fake.of("sbatch")     # nothing counted or submitted meanwhile
+        fcntl.flock(fh, fcntl.LOCK_UN)
+    t.join(5)
+    assert done == [0]
+
+
+def test_walls_as_parent_returns_the_exit_code_and_cleans_up(broker):
+    import sys
+    broker.start()
+    assert broker.run_box([sys.executable, "-c", "import sys; sys.exit(7)"]) == 7
+    assert not broker.run_dir.exists()
+
+
+@pytest.mark.parametrize("signame,expected", [("SIGTERM", 143), ("SIGHUP", 129), ("SIGINT", 0), ("SIGQUIT", 0)])
+def test_walls_as_parent_signals(broker, signame, expected):
+    """TERM and HUP are passed on to the box; INT and QUIT are left to the terminal."""
+    import signal
+    import sys
+    signum = getattr(signal, signame)
+    before = signal.getsignal(signum)
+    timer = threading.Timer(0.4, lambda: os.kill(os.getpid(), signum))
+    timer.start()
+    try:
+        rc = broker.run_box([sys.executable, "-c", "import time; time.sleep(1.2)"])
+    finally:
+        timer.cancel()
+    assert rc == expected
+    assert signal.getsignal(signum) is before
+
+
+def test_nothing_changes_without_slurm_access(env, monkeypatch):
+    cfg = C.effective({}, str(env["proj"]))
+    cfg["mounts"]["workdir"] = "/work"
+    launch = build_command(cfg, env["proj"], apptainer="apptainer", aliases=[], host_prompt="")
+    assert not any("/walls/slurm" in a for a in launch.argv) and "/walls/slurm" not in launch.rcfile_text
+    called = []
+    monkeypatch.setattr("walls.launch.prepare", lambda l: None)
+    def execvp(prog, argv):
+        called.append(prog)
+        raise SystemExit(0)                  # the real one does not return
+
+    monkeypatch.setattr(os, "execvp", execvp)
+    from walls.launch import execute
+    with pytest.raises(SystemExit):
+        execute(launch)
+    assert called == ["apptainer"]           # replaced by the box, no broker, no child
