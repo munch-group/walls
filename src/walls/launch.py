@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import ctypes
 import getpass
 import hashlib
 import os
+import platform
 import re
 import shlex
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional, Sequence
@@ -448,8 +451,49 @@ def private_pid_supported(timeout: float = 20.0) -> Optional[bool]:
     return res.returncode == 0
 
 
+#: Number of the ``keyctl`` system call per machine type.
+_KEYCTL_SYSCALL = {"x86_64": 250, "aarch64": 219, "ppc64le": 271, "s390x": 280}
+_KEYCTL_JOIN_SESSION_KEYRING = 1
+
+#: Printed when the box could not be given a session keyring of its own.
+KEYRING_WARNING = (
+    "could not give the box its own session keyring; it can read the keys in the "
+    "session keyring of this shell (a Kerberos ticket kept there, for example)"
+)
+
+
+def fresh_session_keyring() -> bool:
+    """Replace this process's session keyring with a new, empty one.
+
+    A box started afterwards inherits the empty keyring.  Without this it
+    inherits the session keyring of the shell that started walls and can
+    read every key reachable from it, such as a Kerberos ticket cache
+    (``KEYRING:persistent``) linked there: the user namespace does not stop
+    that, because the keys come with the process, not with its user id.
+
+    Returns
+    -------
+    :
+        True if the keyring was replaced, False if this machine type is not
+        known or the kernel refused (no keyring support, or the call is
+        filtered, as in some containers).
+    """
+    nr = _KEYCTL_SYSCALL.get(platform.machine())
+    if nr is None:
+        return False
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        return libc.syscall(nr, _KEYCTL_JOIN_SESSION_KEYRING, None) > 0
+    except (OSError, AttributeError):
+        return False
+
+
 def prepare(launch: Launch) -> None:
     """Check that *launch* can start, create its scratch dir and write its rcfile.
+
+    The process also gets a new, empty session keyring, which the box then
+    inherits (see `fresh_session_keyring`); a warning is printed if that
+    fails.
 
     Raises
     ------
@@ -470,6 +514,8 @@ def prepare(launch: Launch) -> None:
         # including the project's own mount point (the deepest dir).
         Path(launch.scaffold).mkdir(parents=True, exist_ok=True)
     launch.rcfile.write_text(launch.rcfile_text)
+    if not fresh_session_keyring():
+        print(f"walls: warning: {KEYRING_WARNING}", file=sys.stderr)
 
 
 def execute(launch: Launch) -> None:

@@ -941,3 +941,38 @@ def test_setup_and_claude_commands_can_run_without_private_pid(env, fake_pull, m
                  ["claude", "update", "--no-private-pid"]):
         assert CliRunner().invoke(walls, args).exit_code == 0
     assert len(seen) == 3 and all("--pid" not in argv for argv in seen)
+
+
+def test_fresh_session_keyring_unknown_machine(monkeypatch):
+    """On a machine type without a known syscall number nothing is attempted."""
+    from walls import launch as L
+
+    monkeypatch.setattr(L.platform, "machine", lambda: "riscv128")
+    assert L.fresh_session_keyring() is False
+
+
+def test_fresh_session_keyring_replaces_keyring():
+    """A key in the old session keyring is out of reach after the call."""
+    import shutil
+    import subprocess
+
+    from walls import launch as L
+
+    keyctl = shutil.which("keyctl")
+    if not keyctl or L.platform.machine() not in L._KEYCTL_SYSCALL:
+        pytest.skip("needs keyctl and a known machine type")
+    code = (
+        "import subprocess, sys\n"
+        "from walls import launch as L\n"
+        "k = subprocess.run([sys.argv[1], 'add', 'user', 'walls_unit_test', 'x', '@s'],"
+        " capture_output=True, text=True)\n"
+        "if k.returncode: sys.exit(77)\n"
+        "ok = L.fresh_session_keyring()\n"
+        "r = subprocess.run([sys.argv[1], 'print', k.stdout.strip()], capture_output=True)\n"
+        "sys.exit(0 if ok and r.returncode != 0 else 1)\n"
+    )
+    res = subprocess.run(["keyctl", "session", "-", os.sys.executable, "-c", code, keyctl],
+                         capture_output=True, text=True)
+    if res.returncode == 77:
+        pytest.skip("keyrings are not usable here")
+    assert res.returncode == 0, res.stderr
