@@ -191,6 +191,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#quick-start" id="toc-quick-start" class="nav-link" data-scroll-target="#quick-start">Quick start</a></li>
   <li><a href="#what-the-walled-of-folder-can-touch" id="toc-what-the-walled-of-folder-can-touch" class="nav-link" data-scroll-target="#what-the-walled-of-folder-can-touch">What the walled of folder can touch</a></li>
   <li><a href="#settings" id="toc-settings" class="nav-link" data-scroll-target="#settings">Settings</a></li>
+  <li><a href="#slurm-from-a-box" id="toc-slurm-from-a-box" class="nav-link" data-scroll-target="#slurm-from-a-box">Slurm from a box</a></li>
   <li><a href="#claude-code" id="toc-claude-code" class="nav-link" data-scroll-target="#claude-code">Claude Code</a></li>
   </ul>
 </nav>
@@ -283,23 +284,105 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config add mounts.ro /faststorage/project/ref   <span class="co"># only walls run in this folder</span></span>
 <span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config show <span class="at">--effective</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
+<section id="slurm-from-a-box" class="level2">
+<h2 class="anchored" data-anchor-id="slurm-from-a-box">Slurm from a box</h2>
+<p>A box cannot reach Slurm. With <code>--slurm</code>, walls gives it controlled access:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> <span class="at">--slurm</span> <span class="at">--</span> claude                    <span class="co"># this once</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.enabled true        <span class="co"># always, for this folder</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.account myproject   <span class="co"># the account jobs are charged to</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The box then has <code>sbatch</code>, <code>squeue</code>, <code>scancel</code>, <code>sacct</code>, <code>sinfo</code> and <code>scontrol show job</code>. They pass each request to walls outside the box, which checks it, refuses any option it does not know, and submits the job itself. A job runs in a box of its own on the compute node, with the same folders mounted as the box that submitted it, so it can write only where that box could. A job has no Slurm access of its own.</p>
+<p>The limits are deliberately small by default. Raise them per folder, on the host:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Default</th>
+<th>Limits</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>slurm.max_jobs</code></td>
+<td>4</td>
+<td>pending and running jobs from boxes, array tasks counted</td>
+</tr>
+<tr class="even">
+<td><code>slurm.max_submissions_per_day</code></td>
+<td>20</td>
+<td>submissions a day</td>
+</tr>
+<tr class="odd">
+<td><code>slurm.max_time</code></td>
+<td>00:15:00</td>
+<td>time limit of a job</td>
+</tr>
+<tr class="even">
+<td><code>slurm.max_cpus</code></td>
+<td>1</td>
+<td>CPUs of a job</td>
+</tr>
+<tr class="odd">
+<td><code>slurm.max_mem</code></td>
+<td>1G</td>
+<td>memory of a job</td>
+</tr>
+<tr class="even">
+<td><code>slurm.max_array</code></td>
+<td>4</td>
+<td>tasks in an array job</td>
+</tr>
+<tr class="odd">
+<td><code>slurm.partitions</code></td>
+<td>none</td>
+<td>partitions a job may name (none: the cluster default only)</td>
+</tr>
+<tr class="even">
+<td><code>slurm.account</code></td>
+<td>none</td>
+<td>the account every job is submitted under</td>
+</tr>
+</tbody>
+</table>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.max_time 04:00:00</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.max_mem 16G</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The limits count for you as a user, not per folder. Jobs are single-node batch jobs: there is no <code>srun</code> or <code>salloc</code> and no GPUs. <code>sbatch --wait --wrap 'command'</code> runs one command as a job and returns its exit code. <code>squeue</code> and <code>sacct</code> show all your jobs; <code>scancel</code> and <code>scontrol show job</code> work only on jobs submitted from a box. Messages from Slurm about a job, such as a time limit reached, are shown by <code>walls-job-log JOBID</code> in the box.</p>
+<p>On the host, <code>walls slurm jobs</code> lists what boxes have submitted, <code>walls slurm log</code> shows every request and why any was refused, and <code>walls doctor</code> tells whether Slurm access works for the current folder.</p>
+<div class="callout callout-style-default callout-note callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+Note
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>On a front end, where a box needs <code>--no-private-pid</code>, the box can see the host’s processes. Start boxes on a compute node when you can.</p>
+</div>
+</div>
+</section>
 <section id="claude-code" class="level2">
 <h2 class="anchored" data-anchor-id="claude-code">Claude Code</h2>
 <p>Start Claude Code on a compute node to run for (at most) eight hours:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--pty</span> walls <span class="at">--</span> claude</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--pty</span> walls <span class="at">--</span> claude</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Replace <code>claude</code> with <code>pixi run claude</code> to run it in a pixi env. You can of course also add <code>srun</code> options right after “srun”, <code>walls</code> options right after “walls”, and <code>claude</code> options right after “claude”.</p>
 <p>Here is how you let Claude work and write files in</p>
 <pre><code>/faststorage/project/primatediversity/people/kmt</code></pre>
 <p>and be able to read (but not write) files in</p>
 <pre><code>/faststorage/project/primatediversity/data</code></pre>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> /faststorage/project/primatediversity/people/kmt</span>
-<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--time</span> 08:00:00 <span class="at">--mem</span> 8g <span class="at">--account</span> primatediversity <span class="at">--pty</span> walls /faststorage/project/primatediversity/data <span class="at">--</span> claude</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> /faststorage/project/primatediversity/people/kmt</span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--time</span> 08:00:00 <span class="at">--mem</span> 8g <span class="at">--account</span> primatediversity <span class="at">--pty</span> walls /faststorage/project/primatediversity/data <span class="at">--</span> claude</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>--time 08:00:00 --mem 8g --account primatediversity</code> makes it run for (at most) eight hours with 8g memory under the primatediversity account. The <code>pwd</code> in the container is the same as on the host.</p>
 <p>If you always use the same walls options in a folder, you can set them as folder configs:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> /faststorage/project/primatediversity/people/kmt</span>
-<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config add mounts.ro /faststorage/project/primatediversity/data</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> /faststorage/project/primatediversity/people/kmt</span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config add mounts.ro /faststorage/project/primatediversity/data</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>That way the command above becomes:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--time</span> 08:00:00 <span class="at">--mem</span> 8g <span class="at">--account</span> primatediversity <span class="at">--pty</span> walls <span class="at">--</span> claude</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--time</span> 08:00:00 <span class="at">--mem</span> 8g <span class="at">--account</span> primatediversity <span class="at">--pty</span> walls <span class="at">--</span> claude</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="callout callout-style-default callout-tip callout-titled">
 <div class="callout-header d-flex align-content-center">
 <div class="callout-icon-container">
