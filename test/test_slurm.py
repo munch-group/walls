@@ -1075,19 +1075,15 @@ def test_walls_as_parent_signals(broker, signame, expected):
     assert signal.getsignal(signum) is before
 
 
-def test_nothing_changes_without_slurm_access(env, monkeypatch):
+def test_nothing_of_slurm_without_slurm_access(env, monkeypatch):
     cfg = C.effective({}, str(env["proj"]))
     cfg["mounts"]["workdir"] = "/work"
     launch = build_command(cfg, env["proj"], apptainer="apptainer", aliases=[], host_prompt="")
     assert not any("/walls/slurm" in a for a in launch.argv) and "/walls/slurm" not in launch.rcfile_text
-    called = []
+    ran = []
     monkeypatch.setattr("walls.launch.prepare", lambda l: None)
-    def execvp(prog, argv):
-        called.append(prog)
-        raise SystemExit(0)                  # the real one does not return
-
-    monkeypatch.setattr(os, "execvp", execvp)
+    monkeypatch.setattr("walls.launch.supervise", lambda argv: ran.append(argv[0]) or 3)
     from walls.launch import execute
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit) as exc:
         execute(launch)
-    assert called == ["apptainer"]           # replaced by the box, no broker, no child
+    assert ran == ["apptainer"] and exc.value.code == 3      # the box's exit code, no broker

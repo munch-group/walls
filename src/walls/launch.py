@@ -14,7 +14,7 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, Iterable, List, Optional, Sequence
 
 from .config import Config, expand, walls_home
 from .shellenv import (
@@ -598,16 +598,151 @@ def prepare(launch: Launch) -> None:
         print(f"walls: warning: {KEYRING_WARNING}", file=sys.stderr)
 
 
-def execute(launch: Launch, broker: Optional[object] = None) -> None:
-    """Prepare and start the box.
+#: Seconds a box gets to end by itself after walls was told to terminate or
+#: lost its terminal, before everything left in it is killed.
+STOP_GRACE = 5.0
 
-    Without a *broker* the current process is replaced by the box.  With
-    one (a `walls.broker.Broker`, for a box with Slurm access) walls stays
-    alive as the parent of the box, serves its Slurm requests, and exits
-    with the box's exit code when it ends.
+
+#: Helper programs Apptainer runs beside a box to provide its file system.
+#: They are never signalled: the box's files would vanish under it.  They end
+#: by themselves when the box does.
+_RUNTIME_HELPERS = ("squashfuse", "fuse-overlayfs", "fuse2fs", "fusermount", "gocryptfs")
+
+
+def descendants(pid: int) -> List[int]:
+    """Return the processes below *pid* (children, their children, ...), nearest first.
+
+    Read from ``/proc``.  A process that has cut loose from its parent (a
+    daemon) is not found.  Apptainer's file system helpers are left out.
+    """
+    parents: Dict[int, List[int]] = {}
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/stat", "rb") as fh:
+                # the name is in brackets and may hold anything; the fields follow it
+                head, tail = fh.read().rsplit(b")", 1)
+            ppid = int(tail.split()[1])
+            name = head.split(b"(", 1)[1].decode("utf-8", "replace")
+        except (OSError, ValueError, IndexError):
+            continue
+        if name.startswith(_RUNTIME_HELPERS):
+            continue
+        parents.setdefault(ppid, []).append(int(entry))
+    found: List[int] = []
+    queue = [pid]
+    while queue:
+        children = parents.get(queue.pop(0), [])
+        found += children
+        queue += children
+    return found
+
+
+def _start_time(pid: int) -> Optional[str]:
+    """When *pid* started, as the kernel records it (None if it is gone or a zombie)."""
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as fh:
+            fields = fh.read().rsplit(b")", 1)[1].split()
+        return None if fields[0] == b"Z" else fields[19].decode()
+    except (OSError, IndexError):
+        return None
+
+
+def _signal_all(pids: Iterable[int], signum: int) -> None:
+    for p in pids:
+        try:
+            os.kill(p, signum)
+        except OSError:
+            pass
+
+
+def supervise(argv: Sequence[str], grace: Optional[float] = None) -> int:
+    """Run the box as a child, wait for it, and return its exit code.
+
+    walls stays alive beside the box so that the box ends when walls is told
+    to: Apptainer on its own does not see to that.  It passes a signal on to
+    the program it started only, and an interactive shell ignores a request
+    to terminate; a hang-up it does not pass on at all.
+
+    * Interrupt and quit (Ctrl-C, Ctrl-\\) are left to the terminal, which
+      sends them to the foreground program in the box.
+    * On a request to terminate or a hang-up, every process in the box gets
+      that signal and a hang-up (which ends an interactive shell).  What is
+      still there after *grace* seconds is killed.
+
+    Parameters
+    ----------
+    argv
+        The Apptainer command.
+    grace
+        Seconds between asking and killing (default `STOP_GRACE`).
+
+    Returns
+    -------
+    :
+        The box's exit code, or 128 plus the signal number if it was ended
+        by a signal.
+    """
+    import signal
+    import threading
+
+    grace = STOP_GRACE if grace is None else grace
+    proc = subprocess.Popen(list(argv))
+    stopping = threading.Event()
+
+    def stop(signum: int) -> None:
+        # Listed before anything is signalled: once a process is gone, the
+        # ones below it no longer lead back to the box.
+        inside = [(p, _start_time(p)) for p in [proc.pid, *descendants(proc.pid)]]
+        pids = [p for p, _ in inside]
+        _signal_all(pids, signum)
+        if signum != signal.SIGHUP:
+            _signal_all(pids, signal.SIGHUP)
+        _signal_all(pids[1:], signal.SIGCONT)  # a stopped process acts on nothing
+        if proc.poll() is None:
+            try:
+                proc.wait(grace)
+            except subprocess.TimeoutExpired:
+                pass
+        # Kill what is left, from the inside out: with its own process
+        # namespace the box goes when its first process does, and Apptainer
+        # then cleans up.  A process id is only used if it is still the same
+        # process as when it was listed.
+        left = [p for p, started in inside[1:] if started is not None and _start_time(p) == started]
+        _signal_all(dict.fromkeys([*left, *descendants(proc.pid)]), signal.SIGKILL)
+        try:
+            proc.wait(grace)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+    def on_stop(signum: int, _frame: object) -> None:
+        if not stopping.is_set():
+            stopping.set()
+            # not in the handler itself: it waits, and proc.wait() below must go on
+            threading.Thread(target=stop, args=(signum,), daemon=True).start()
+
+    # Handlers, not SIG_IGN: an ignored signal would stay ignored in the box.
+    handlers = {signal.SIGINT: lambda *_: None, signal.SIGQUIT: lambda *_: None,
+                signal.SIGTERM: on_stop, signal.SIGHUP: on_stop}
+    old = {s: signal.signal(s, h) for s, h in handlers.items()}
+    try:
+        rc = proc.wait()
+    finally:
+        for s, h in old.items():
+            signal.signal(s, h)
+    return rc if rc >= 0 else 128 - rc
+
+
+def execute(launch: Launch, broker: Optional[object] = None) -> None:
+    """Prepare and start the box, and exit with its exit code when it ends.
+
+    walls stays alive as the parent of the box (see `supervise`).  With a
+    *broker* (a `walls.broker.Broker`, for a box with Slurm access) it also
+    serves the box's Slurm requests meanwhile.
     """
     prepare(launch)
     if broker is None:
-        os.execvp(launch.argv[0], launch.argv)
+        sys.exit(supervise(launch.argv))
     broker.start()  # type: ignore[attr-defined]
     sys.exit(broker.run_box(launch.argv))  # type: ignore[attr-defined]

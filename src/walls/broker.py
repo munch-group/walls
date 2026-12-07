@@ -1,8 +1,8 @@
 """The Slurm broker: runs outside a box and submits jobs on its behalf.
 
 A box cannot reach Slurm itself (it has neither the commands nor the munge
-socket).  When ``slurm.enabled`` is set, walls stays alive as the parent of
-the box and runs a broker in it.  Small commands in the box (``sbatch``,
+socket).  walls stays alive as the parent of a box; when ``slurm.enabled``
+is set it also runs a broker meanwhile.  Small commands in the box (``sbatch``,
 ``squeue``, ...; see `walls.shim`) send their arguments over a unix socket;
 the broker checks them against the policy in `walls.slurm` and runs the real
 Slurm command with a command line it builds itself.
@@ -45,7 +45,7 @@ from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from . import shim, slurm
 from .config import Config, cache_dir, walls_home
-from .launch import Launch, LaunchError, RCFILE_IN_BOX, fresh_session_keyring
+from .launch import Launch, LaunchError, RCFILE_IN_BOX, fresh_session_keyring, supervise
 from .shellenv import _is_within
 
 #: Where the broker's socket folder and the commands appear in a box.
@@ -469,28 +469,12 @@ class Broker:
     def run_box(self, argv: Sequence[str]) -> int:
         """Run the box as a child, serve it until it ends, and return its exit code.
 
-        The terminal sends an interrupt to the box and to walls alike; walls
-        ignores it.  A request to terminate or a hang-up is passed on to the
-        box.
+        Signals are handled as for any box (see `walls.launch.supervise`).
         """
-        proc = subprocess.Popen(list(argv))
-
-        def forward(signum: int, _frame: object) -> None:
-            try:
-                proc.send_signal(signum)
-            except OSError:
-                pass
-
-        # Handlers, not SIG_IGN: an ignored signal would stay ignored in the box.
-        old = {s: signal.signal(s, (lambda *_: None) if s in (signal.SIGINT, signal.SIGQUIT) else forward)
-               for s in (signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGHUP)}
         try:
-            rc = proc.wait()
+            return supervise(argv)
         finally:
-            for s, h in old.items():
-                signal.signal(s, h)
             self.close()
-        return rc if rc >= 0 else 128 - rc
 
     # --- plumbing ----------------------------------------------------------
 

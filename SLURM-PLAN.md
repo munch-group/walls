@@ -188,11 +188,15 @@ Still open: the read-back check against the controller's `job_submit.lua`.
 
 ### 3.2 walls as parent
 
-When `slurm.enabled`, `launch.execute` does not `execvp`. It starts
-Apptainer with `subprocess` in the same foreground process group, ignores
-SIGINT/SIGQUIT (the terminal delivers them to the box), forwards
-SIGTERM/SIGHUP, returns Apptainer's exit code, and cleans up in `finally`.
-With `slurm.enabled` off, walls still replaces itself as today.
+`launch.execute` does not `execvp`. It starts Apptainer with `subprocess`
+in the same foreground process group, ignores SIGINT/SIGQUIT (the terminal
+delivers them to the box), returns Apptainer's exit code, and cleans up in
+`finally`. As built since 2026-12-07 this holds for every box, with or
+without Slurm access (`launch.supervise`): on SIGTERM or SIGHUP walls
+signals every process in the box (the signal, and a hang-up, which is what
+ends an interactive shell) and kills what is left after five seconds.
+Forwarding the signal to Apptainer alone, as first built, left an
+interactive box running.
 
 - The socket is in a 0700 run folder on node-local storage (`$TMPDIR`, else
   `/tmp`). As built it is bound by its path (the path is short, so the

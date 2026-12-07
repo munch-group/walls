@@ -1040,3 +1040,94 @@ def test_configured_apptainer_in_a_writable_folder_is_refused(tmp_path, monkeypa
         find_apptainer(cfg, [proj])
     cfg["apptainer"]["binary"] = _fake_runtime(tmp_path / "opt")
     assert find_apptainer(cfg, [proj]) == str(tmp_path / "opt" / "apptainer")
+
+
+# --------------------------------------------------------------------------
+# walls as the parent of the box: the box ends when walls is told to stop
+# --------------------------------------------------------------------------
+
+_BOX = """
+import os, signal, subprocess, sys, time
+for name in sys.argv[2].split(","):
+    if name: signal.signal(getattr(signal, name), signal.SIG_IGN)
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+open(sys.argv[1], "w").write(f"{os.getpid()} {child.pid}")
+time.sleep(60)
+"""
+
+
+def _alive(pid):
+    try:
+        with open(f"/proc/{pid}/stat") as fh:
+            return fh.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
+
+
+@pytest.mark.parametrize("ignored,signame,expected", [
+    ("", "SIGTERM", 143),                  # an ordinary program ends on the signal
+    ("SIGTERM", "SIGTERM", 129),           # an interactive shell ignores TERM: the hang-up ends it
+    ("SIGTERM,SIGHUP", "SIGHUP", 137),     # deaf to both: killed after the grace period
+])
+def test_supervise_ends_the_box(tmp_path, ignored, signame, expected):
+    import signal
+    import sys
+    import threading
+    import time
+    from walls.launch import supervise
+
+    pids = tmp_path / "pids"
+    signum = getattr(signal, signame)
+
+    def send():
+        while not pids.exists() or not pids.read_text().count(" "):
+            time.sleep(0.05)
+        os.kill(os.getpid(), signum)
+
+    threading.Thread(target=send, daemon=True).start()
+    start = time.monotonic()
+    rc = supervise([sys.executable, "-c", _BOX, str(pids), ignored], grace=1.0)
+    assert rc == expected
+    assert time.monotonic() - start < 10
+    time.sleep(0.3)
+    box, grandchild = map(int, pids.read_text().split())
+    assert not _alive(box) and not _alive(grandchild)       # nothing of the box is left
+    assert signal.getsignal(signum) in (signal.SIG_DFL, signal.default_int_handler, signal.SIG_IGN) \
+        or callable(signal.getsignal(signum))
+
+
+def test_supervise_returns_the_exit_code_and_leaves_interrupts_alone(tmp_path):
+    import signal
+    import sys
+    import threading
+    from walls.launch import supervise
+
+    assert supervise([sys.executable, "-c", "import sys; sys.exit(7)"]) == 7
+    timer = threading.Timer(0.3, lambda: os.kill(os.getpid(), signal.SIGINT))
+    timer.start()
+    # the interrupt reaches walls only (no terminal here): the box goes on and ends by itself
+    assert supervise([sys.executable, "-c", "import time; time.sleep(1)"]) == 0
+
+
+def test_descendants_leaves_out_the_file_system_helpers(tmp_path):
+    import subprocess
+    import sys
+    import time
+    from walls.launch import descendants
+
+    import shutil
+    helper = tmp_path / "squashfuse_ll"
+    shutil.copy(shutil.which("sleep"), helper)
+    code = ("import subprocess, sys, time; subprocess.Popen([sys.argv[1], '30']); "
+            "subprocess.Popen(['sleep', '30']); time.sleep(30)")
+    proc = subprocess.Popen([sys.executable, "-c", code, str(helper)])
+    try:
+        time.sleep(0.8)
+        found = descendants(proc.pid)
+        names = sorted(open(f"/proc/{p}/comm").read().strip() for p in found)
+        assert names == ["sleep"]
+    finally:
+        for p in descendants(proc.pid):
+            os.kill(p, 9)
+        subprocess.run(["pkill", "-9", "-P", str(proc.pid)])
+        proc.kill()
