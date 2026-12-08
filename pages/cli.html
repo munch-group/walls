@@ -135,6 +135,7 @@ ul.task-list li input[type="checkbox"] {
   <li><a href="#walls-doctor" id="toc-walls-doctor" class="nav-link" data-scroll-target="#walls-doctor"><code>walls doctor</code></a></li>
   <li><a href="#walls-image" id="toc-walls-image" class="nav-link" data-scroll-target="#walls-image"><code>walls image</code></a></li>
   <li><a href="#walls-job-run" id="toc-walls-job-run" class="nav-link" data-scroll-target="#walls-job-run"><code>walls job-run</code></a></li>
+  <li><a href="#walls-push" id="toc-walls-push" class="nav-link" data-scroll-target="#walls-push"><code>walls push</code></a></li>
   <li><a href="#walls-run" id="toc-walls-run" class="nav-link" data-scroll-target="#walls-run"><code>walls run</code></a></li>
   <li><a href="#walls-setup" id="toc-walls-setup" class="nav-link" data-scroll-target="#walls-setup"><code>walls setup</code></a></li>
   <li><a href="#walls-slurm" id="toc-walls-slurm" class="nav-link" data-scroll-target="#walls-slurm"><code>walls slurm</code></a></li>
@@ -234,14 +235,18 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <td>Run a job submitted from a box (called by the job itself, not by hand).</td>
 </tr>
 <tr class="even">
+<td><a href="#walls-push"><code>walls push</code></a></td>
+<td>Push BRANCH of a walled repository without running git in it.</td>
+</tr>
+<tr class="odd">
 <td><a href="#walls-run"><code>walls run</code></a></td>
 <td>Start a box in the current folder: <code>walls [DIRS...] [-- CMD...]</code>.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><a href="#walls-setup"><code>walls setup</code></a></td>
 <td>One-time setup: folders, config file, default image and Claude Code.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><a href="#walls-slurm"><code>walls slurm</code></a></td>
 <td>Look at the jobs that boxes have submitted to Slurm.</td>
 </tr>
@@ -736,6 +741,41 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <pre class="console"><code>walls job-run [OPTIONS] SPEC_DIR</code></pre>
 <p>Run a job submitted from a box (called by the job itself, not by hand).</p>
 <p>Takes <code>SPEC_DIR</code>.</p>
+</section>
+<section id="walls-push" class="level3">
+<h3 class="anchored" data-anchor-id="walls-push"><code>walls push</code></h3>
+<pre class="console"><code>walls push [OPTIONS] [BRANCH] [COMMIT]</code></pre>
+<p>Push BRANCH of a walled repository without running git in it.</p>
+<p>A box can write .git/config and .git/hooks of the repository in the walled folder, and git on the host would run what they name. This command never runs git there. It copies BRANCH into a separate clone that no box can write (under ~/.walls/push), shows the commits and files that would be pushed, asks, and pushes from that clone.</p>
+<p>With COMMIT, a hash or its first characters as the session in the box reported it, nothing is pushed unless BRANCH is at that commit.</p>
+<p>Run 'walls push --setup URL' once per folder; URL is the repository to push to, for example git@github.com:you/project.git. Without BRANCH the command shows where this folder pushes to.</p>
+<p>Takes <code>[BRANCH]</code> and <code>[COMMIT]</code>.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Option</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>--setup URL</code></td>
+<td>Make the push clone for this folder, pushing to the repository at URL. Needed once.</td>
+</tr>
+<tr class="even">
+<td><code>--folder DIR</code></td>
+<td>The walled folder (default: the current folder).</td>
+</tr>
+<tr class="odd">
+<td><code>-y, --yes</code></td>
+<td>Push without asking.</td>
+</tr>
+</tbody>
+</table>
 </section>
 <section id="walls-run" class="level3">
 <h3 class="anchored" data-anchor-id="walls-run"><code>walls run</code></h3>
