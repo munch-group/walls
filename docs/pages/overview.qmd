@@ -129,6 +129,18 @@ On the host, `walls slurm jobs` lists what boxes have submitted, `walls slurm lo
 On a front end, where a box needs `--no-private-pid`, the box can see the host's processes. Start boxes on a compute node when you can.
 :::
 
+## Pushing from a walled repository
+
+A box can write `.git/config` and `.git/hooks` of the repository in the walled folder, and git runs what they name. So do not run git there on the host. Push with walls instead:
+
+```bash
+walls push --setup git@github.com:you/project.git   # once per folder
+walls push my-branch                                # shows what would be pushed, then asks
+walls push my-branch 00570163                       # only if the branch is at that commit
+```
+
+walls copies the branch into a clone of its own under `~/.walls/push`, which no box can write, and pushes from there. It lists the commits, and names changed files that GitHub, an editor or a tool acts on by itself, such as `.github/workflows`. The box needs no credentials.
+
 ## Claude Code
 
 Start Claude Code on a compute node to run for (at most) eight hours:

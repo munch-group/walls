@@ -351,6 +351,71 @@ def slurm_prune(days: Optional[int]) -> None:
 
 
 # --------------------------------------------------------------------------
+# push
+# --------------------------------------------------------------------------
+
+@walls.command("push")
+@click.argument("branch", required=False)
+@click.argument("commit", required=False)
+@click.option("--setup", "setup_url", metavar="URL",
+              help="Make the push clone for this folder, pushing to the repository at URL. Needed once.")
+@click.option("--folder", metavar="DIR", default=".", help="The walled folder (default: the current folder).")
+@click.option("--yes", "-y", is_flag=True, help="Push without asking.")
+def push_command(branch: Optional[str], commit: Optional[str], setup_url: Optional[str],
+                 folder: str, yes: bool) -> None:
+    """Push BRANCH of a walled repository without running git in it.
+
+    A box can write .git/config and .git/hooks of the repository in the
+    walled folder, and git on the host would run what they name. This command
+    never runs git there. It copies BRANCH into a separate clone that no box
+    can write (under ~/.walls/push), shows the commits and files that would be
+    pushed, asks, and pushes from that clone.
+
+    With COMMIT, a hash or its first characters as the session in the box
+    reported it, nothing is pushed unless BRANCH is at that commit.
+
+    Run 'walls push --setup URL' once per folder; URL is the repository to
+    push to, for example git@github.com:you/project.git. Without BRANCH the
+    command shows where this folder pushes to.
+    """
+    from . import push as U
+
+    try:
+        if setup_url:
+            clone = U.setup(folder, setup_url)
+            click.echo(f"Push clone: {clone}\n  pushes to: {U.printable(setup_url)}")
+        if not branch:
+            if not setup_url:
+                info = U.status(folder)
+                if not info:
+                    _fail("no push clone for this folder yet; run 'walls push --setup URL'")
+                click.echo(f"Push clone: {info['clone']}\n  pushes to: {U.printable(info['url'])}")
+            return
+        what = U.review(folder, branch, commit)
+        if what.up_to_date:
+            click.echo(f"{branch} is already at {what.tip[:12]} on {U.printable(what.url)}; nothing to push.")
+            return
+        new = "" if what.remote_tip else " (a new branch there)"
+        click.echo(f"{branch} at {what.tip[:12]}, to {U.printable(what.url)}{new}")
+        click.echo(f"{len(what.commits)} commit(s) not on the remote:")
+        for c in what.commits:
+            click.echo(f"  {c.short} {c.subject} ({c.author}, {c.date})")
+        if what.stat:
+            click.echo(what.stat)
+        if what.sensitive:
+            click.echo("Changes to files that GitHub, an editor or a tool acts on by itself:")
+            for name in what.sensitive:
+                click.echo(f"  {U.printable(name)}")
+        click.echo(f"(all changes: git --git-dir={U.clone_path(folder)} log -p {what.tip[:12]} --not --remotes=origin)")
+        if not yes and not click.confirm(f"Push {branch}?", default=False):
+            click.echo("Not pushed.")
+            return
+        U.push(folder, what)
+    except U.PushError as exc:
+        _fail(str(exc))
+
+
+# --------------------------------------------------------------------------
 # setup / doctor / claude
 # --------------------------------------------------------------------------
 

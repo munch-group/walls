@@ -50,6 +50,7 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 | [`walls doctor`](#walls-doctor) | Check the runtime, image, box home folder and the current folder. |
 | [`walls image`](#walls-image) | Download, build, list and select .sif images. |
 | [`walls job-run`](#walls-job-run) | Run a job submitted from a box (called by the job itself, not by hand). |
+| [`walls push`](#walls-push) | Push BRANCH of a walled repository without running git in it. |
 | [`walls run`](#walls-run) | Start a box in the current folder: `walls [DIRS...] [-- CMD...]`. |
 | [`walls setup`](#walls-setup) | One-time setup: folders, config file, default image and Claude Code. |
 | [`walls slurm`](#walls-slurm) | Look at the jobs that boxes have submitted to Slurm. |
@@ -360,6 +361,35 @@ walls job-run [OPTIONS] SPEC_DIR
 Run a job submitted from a box (called by the job itself, not by hand).
 
 Takes `SPEC_DIR`.
+
+### `walls push` {#walls-push}
+
+```console
+walls push [OPTIONS] [BRANCH] [COMMIT]
+```
+
+Push BRANCH of a walled repository without running git in it.
+
+A box can write .git/config and .git/hooks of the repository in the
+walled folder, and git on the host would run what they name. This command
+never runs git there. It copies BRANCH into a separate clone that no box
+can write (under \~/.walls/push), shows the commits and files that would be
+pushed, asks, and pushes from that clone.
+
+With COMMIT, a hash or its first characters as the session in the box
+reported it, nothing is pushed unless BRANCH is at that commit.
+
+Run 'walls push --setup URL' once per folder; URL is the repository to
+push to, for example git@github.com:you/project.git. Without BRANCH the
+command shows where this folder pushes to.
+
+Takes `[BRANCH]` and `[COMMIT]`.
+
+| Option | |
+|---|---|
+| `--setup URL` | Make the push clone for this folder, pushing to the repository at URL. Needed once. |
+| `--folder DIR` | The walled folder (default: the current folder). |
+| `-y, --yes` | Push without asking. |
 
 ### `walls run` {#walls-run}
 
