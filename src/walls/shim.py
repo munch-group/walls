@@ -6,8 +6,10 @@ broker and prints what comes back.  It knows nothing about the options of
 the commands and checks nothing: all rules are enforced by the broker, since
 a program in a box could talk to the socket without this script.
 
-Perl, because the default image has perl (with ``IO::Socket::UNIX`` and
-``MIME::Base64``) and no Python.
+Perl, because the default image has perl (with ``IO::Socket::UNIX``) and no
+Python.  Only modules of Debian's ``perl-base`` are used: base64 is done with
+``pack("u")``, since ``MIME::Base64`` is not in ``perl-base`` of Ubuntu 27.04
+and its perl refuses ``pack("m")``.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ UNAVAILABLE = {
 }
 
 #: What the image needs for the commands to work; run as ``perl <this> -e1``.
-PERL_MODULES = ("-MIO::Socket::UNIX", "-MMIME::Base64", "-MCwd", "-MFile::Basename")
+PERL_MODULES = ("-MIO::Socket::UNIX", "-MCwd", "-MFile::Basename")
 
 SOCKET_IN_BOX = "/walls/slurm/run/sock"
 
@@ -34,7 +36,6 @@ CLIENT = r'''#!/usr/bin/perl
 use strict;
 use warnings;
 use IO::Socket::UNIX;
-use MIME::Base64;
 use File::Basename;
 use Cwd;
 
@@ -44,7 +45,27 @@ if (!$sock) {
     print STDERR "$cmd: walls: Slurm access is not available in this box (the broker is not running)\n";
     exit 1;
 }
-sub b64 { return encode_base64(defined $_[0] ? $_[0] : "", ""); }
+# Base64 by way of uuencode: MIME::Base64 is not in a perl-base only image
+# (Ubuntu 27.04), and its perl refuses pack("m").
+sub b64 {
+    my $data = defined $_[0] ? $_[0] : "";
+    my $res = "";
+    while ($data =~ /(.{1,45})/gs) {
+        $res .= substr(pack("u", $1), 1);
+        chop($res);
+    }
+    $res =~ tr|` -_|AA-Za-z0-9+/|;
+    my $pad = (3 - length($data) % 3) % 3;
+    substr($res, -$pad) = "=" x $pad if $pad;
+    return $res;
+}
+sub unb64 {
+    my $str = $_[0];
+    $str =~ tr|A-Za-z0-9+/||cd;
+    return "" unless length $str;
+    $str =~ tr|A-Za-z0-9+/| -_|;
+    return unpack("u", join("", map { chr(32 + int(length($_) * 3 / 4)) . $_ . "\n" } $str =~ /(.{1,60})/gs));
+}
 
 my $req = "walls-slurm 1\ncmd " . b64($cmd) . "\ncwd " . b64(getcwd()) . "\n";
 $req .= "arg " . b64($_) . "\n" for @ARGV;
@@ -81,9 +102,9 @@ while (my $line = <$sock>) {
         print $sock "script ", b64($data), "\n";
         $sock->flush();
     } elsif ($line =~ /^o (.*)$/) {
-        print STDOUT decode_base64($1);
+        print STDOUT unb64($1);
     } elsif ($line =~ /^e (.*)$/) {
-        print STDERR decode_base64($1);
+        print STDERR unb64($1);
     } elsif ($line =~ /^x (\d+)$/) {
         $exit = $1;
         $done = 1;

@@ -278,7 +278,8 @@ def image_has_perl(apptainer: str, image: os.PathLike, timeout: float = 120.0) -
         st = os.stat(real)
     except OSError:
         return False
-    key = f"{real}|{st.st_size}|{st.st_mtime_ns}"
+    # The modules are part of the key, so an answer for another set of them is not reused.
+    key = f"{real}|{st.st_size}|{st.st_mtime_ns}|{' '.join(shim.PERL_MODULES)}"
     cache_file = cache_dir() / "image-perl.json"
     try:
         cache = json.loads(cache_file.read_text())
@@ -1019,8 +1020,8 @@ def doctor_check(cfg: Config, launch: Launch, apptainer: Optional[str]) -> Tuple
     except LaunchError as exc:
         return False, f"Slurm access: {exc}"
     if apptainer and launch.image.exists() and not image_has_perl(apptainer, launch.image):
-        return False, (f"Slurm access: the image {launch.image} has no perl with IO::Socket::UNIX and "
-                       "MIME::Base64, which the Slurm commands in a box need")
+        return False, (f"Slurm access: the image {launch.image} has no perl with the module "
+                       "IO::Socket::UNIX, which the Slurm commands in a box need")
     lim = slurm.Limits.from_config(cfg["slurm"])
     return (True if lim.account else None), (
         f"Slurm access: on; at most {lim.max_jobs} job(s) at a time and {lim.max_submissions_per_day} "
@@ -1305,8 +1306,8 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
     if not image_has_perl(apptainer, probe.image):
         raise LaunchError(
             f"Slurm access is on (slurm.enabled), but the image {probe.image} has no perl with the "
-            "modules IO::Socket::UNIX and MIME::Base64, which the Slurm commands in a box need. "
-            "Use an image that has them, or 'walls --no-slurm'.")
+            "module IO::Socket::UNIX, which the Slurm commands in a box need. "
+            "Use an image that has it, or 'walls --no-slurm'.")
     _root, _wrapper, stubs = ensure_ledger()
     job = build(slurm_bin=str(stubs), pass_env=False, command=(), aliases=[], host_prompt="",
                 apptainer=apptainer, private_pid=True)

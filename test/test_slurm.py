@@ -1087,3 +1087,20 @@ def test_nothing_of_slurm_without_slurm_access(env, monkeypatch):
     with pytest.raises(SystemExit) as exc:
         execute(launch)
     assert ran == ["apptainer"] and exc.value.code == 3      # the box's exit code, no broker
+
+
+@pytest.mark.skipif(not shutil.which("perl"), reason="needs perl")
+def test_shim_base64_matches_python(tmp_path):
+    """The client's own base64 (it uses no MIME::Base64) agrees with Python's."""
+    import base64
+    start, end = shim.CLIENT.index("sub b64"), shim.CLIENT.index("my $req =")
+    prog = tmp_path / "b64.pl"
+    prog.write_text("use strict; use warnings; binmode(STDIN); binmode(STDOUT);\n" + shim.CLIENT[start:end]
+                    + 'if ($ARGV[0] eq "enc") { local $/; my $d = <STDIN>; print b64($d); }\n'
+                    + 'else { while (my $l = <STDIN>) { chomp $l; print unb64($l); } }\n')
+    run = lambda mode, data: subprocess.run(["perl", str(prog), mode], input=data, capture_output=True, check=True).stdout
+    for n in [*range(0, 140), 32767, 32768, 32769, 100000]:
+        data = bytes((7 * i + n) % 256 for i in range(n))
+        assert run("enc", data) == base64.b64encode(data), n
+        lines = b"".join(base64.b64encode(data[k:k + 32768]) + b"\n" for k in range(0, n, 32768))
+        assert run("dec", lines) == data, n
