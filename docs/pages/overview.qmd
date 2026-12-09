@@ -91,9 +91,33 @@ walls config add mounts.ro /faststorage/project/ref   # only walls run in this f
 walls config show --effective
 ```
 
-## Slurm from a box
+# Shell in a box
 
-A box cannot reach Slurm. With `--slurm`, walls gives it controlled access:
+To run a shell with write access only the currennt folder, run:
+
+```bash
+srun --pty walls
+```
+
+You can of course add extra options to both`srun` and `walls`. To allow the shell to run for (at most) eight hours in the "shared-project" account, with 8g memory, and with additional read-only access to `/faststorage/project/shared-project/data`, you would run:
+
+```bash
+srun --time 08:00:00 --mem 8g --account shared-project --pty walls --ro /faststorage/project/shared-project/data
+```
+
+## Claude Code
+
+Walls is made to run Claude Code safely. If you add the line below to your `~/.bashrc`, `claude` always runs inside `walls`:
+
+```bash
+alias claude="srun --time 7-00:00:00 --cpus-per-task 1 --mem-per-cpu 8G --pty walls -- claude"
+```
+
+(Replace `claude` with `pixi run claude` to run `claude` in a pixi environment defined in the folder).
+
+## Slurm access
+
+By default, a box cannot reach Slurm. With `--slurm`, walls gives it controlled access:
 
 ```bash
 walls --slurm -- claude                    # this once
@@ -141,48 +165,6 @@ walls push my-branch 00570163                       # only if the branch is at t
 
 walls copies the branch into a clone of its own under `~/.walls/push`, which no box can write, and pushes from there. It lists the commits, and names changed files that GitHub, an editor or a tool acts on by itself, such as `.github/workflows`. The box needs no credentials.
 
-## Claude Code
 
-Start Claude Code on a compute node to run for (at most) eight hours:
-
-```bash
-srun --pty walls -- claude
-```
-
-Replace `claude` with `pixi run claude` to run it in a pixi env. You can of course also add `srun` options right after "srun", `walls` options right after "walls", and `claude` options right after "claude". 
-
-Here is how you let Claude work and write files in 
-
-    /faststorage/project/primatediversity/people/kmt
-    
-and be able to read (but not write) files in
-
-    /faststorage/project/primatediversity/data
-
-```bash
-cd /faststorage/project/primatediversity/people/kmt
-srun --time 08:00:00 --mem 8g --account primatediversity --pty walls /faststorage/project/primatediversity/data -- claude
-```
-`--time 08:00:00 --mem 8g --account primatediversity` makes it run for (at most) eight hours with 8g memory under the primatediversity account. The `pwd` in the container is the same as on the host. 
-
-If you always use the same walls options in a folder, you can set them as folder configs:
-
-```bash
-cd /faststorage/project/primatediversity/people/kmt
-walls config add mounts.ro /faststorage/project/primatediversity/data
-```
-
-That way the command above becomes:
-
-```bash
-srun --time 08:00:00 --mem 8g --account primatediversity --pty walls -- claude
-```
-
-::: {.callout-tip}
-
-## Claude with slurm-code
-
-If you use [slurm-code](https://munch-group.org/slurm-code) to launch VS Code on a compute node, all you need to do is open VS Code's terminal and run `walls -- claude`.
-
-:::
+alias claude="srun --time 7-00:00:00 --cpus-per-task 1 --mem-per-cpu 8G --pty walls -- claude"
 
