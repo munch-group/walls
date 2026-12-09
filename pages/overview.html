@@ -81,7 +81,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-cb61c712ca1a7fe70a83faed8e4da2d7.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-96e7cdb913fa55cb0816f9e453587b79.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -189,7 +189,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#installation" id="toc-installation" class="nav-link active" data-scroll-target="#installation">Installation</a></li>
   <li><a href="#quick-start" id="toc-quick-start" class="nav-link" data-scroll-target="#quick-start">Quick start</a></li>
   <li><a href="#claude-code" id="toc-claude-code" class="nav-link" data-scroll-target="#claude-code">Claude Code</a></li>
-  <li><a href="#what-the-walled-of-folder-can-touch" id="toc-what-the-walled-of-folder-can-touch" class="nav-link" data-scroll-target="#what-the-walled-of-folder-can-touch">What the walled of folder can touch</a></li>
+  <li><a href="#inside-the-walls" id="toc-inside-the-walls" class="nav-link" data-scroll-target="#inside-the-walls">Inside the walls</a></li>
   <li><a href="#settings" id="toc-settings" class="nav-link" data-scroll-target="#settings">Settings</a></li>
   <li><a href="#shell-in-a-box" id="toc-shell-in-a-box" class="nav-link" data-scroll-target="#shell-in-a-box">Shell in a box</a></li>
   <li><a href="#walled-git-repos" id="toc-walled-git-repos" class="nav-link" data-scroll-target="#walled-git-repos">Walled git repos</a></li>
@@ -219,11 +219,11 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </header>
 
 
-<p><code>walls</code> is a tool made for the <a href="https://genome.au.dk">GenomeDK</a> SLURM cluster that “walls off” the current folder from the remaining file system so Claude Code (or any other command) cannot write to files in other folders. It does this by launching an <a href="https://apptainer.org">Apptainer</a> container where only the current folder is writable. Everything else on the host is mounted read-only or not mounted at all. It is meant for large, shared file servers. There, you, and therefore any agent you launch, can write to many files shared by many people.</p>
-<p>A walled box keeps a Claude Code session, or a script it writes, from touching anything outside the project folder you chose. <code>walls</code> makes an effort to make itself as transparent as possible:</p>
+<p><code>walls</code> is a tool made for the <a href="https://genome.au.dk">GenomeDK</a> SLURM cluster that “walls off” the current folder from the remaining file system so Claude Code (or any other command) cannot write to files in other folders. It does this by launching an <a href="https://apptainer.org">Apptainer</a> container where only the current folder is writable. Your home is replaced by <code>~/.walls/home</code>, shared by every container, holding the dedicated Claude Code installation and login. <code>/tmp</code> is private to the container and thrown away when it closes. Nothing else is mounted and host processes are neither visible nor signalable. <code>walls</code> makes an effort to make itself as transparent as possible:</p>
 <ul>
-<li>Paths in your PATH are mounted read-only so most installed packages and tools work as expected (as long as glibc and other libraries in the linux image are at least as new as those on the host).</li>
-<li>The nested empty read-only folders reconstructs folder structure to make <code>pwd</code> return the right path inside the container.</li>
+<li>The folder you started in is has the same permissions as it has on the host.</li>
+<li>Paths in your PATH are mounted read-only unless they mask paths in the container. So most installed packages and tools work as expected (as long as glibc and other libraries in the linux image are at least as new as those on the host).</li>
+<li>Nested empty read-only folders reconstructs folder structure to make <code>pwd</code> return the right path inside the container.</li>
 <li>Aliases from ~/.bashrc are captured.</li>
 </ul>
 <section id="installation" class="level2">
@@ -251,6 +251,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> walls setup <span class="at">--yes</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Now you can <code>cd</code> to the folder you want to work in and run a shell in the default container:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--pty</span> walls  <span class="co"># opens a bash shell in a container; the folder is at the same path</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>walls refuses to wall in <code>/</code> or your whole home folder, and never gives a container write access to its own supporting folders.</p>
 <p>See the <a href="cli.html">CLI reference</a> for all subcommands and options.</p>
 </section>
 <section id="claude-code" class="level2">
@@ -259,16 +260,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="bu">alias</span> claude=<span class="st">'srun -t 7-00:00:00 --mem-per-cpu 8G -J claude-$(date +"%F-%H:%M:%S") --pty walls -- claude'</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Replace <code>claude</code> with <code>pixi run claude</code> to run <code>claude</code> in a pixi environment defined in the folder. To run your walled claude under a particular Slurm account, you run <code>SLURM_ACCOUNT=account-name claude</code>, or add <code>export SLURM_ACCOUNT=account-name</code> to your <code>~/.bashrc</code>.</p>
 </section>
-<section id="what-the-walled-of-folder-can-touch" class="level2">
-<h2 class="anchored" data-anchor-id="what-the-walled-of-folder-can-touch">What the walled of folder can touch</h2>
-<p>Inside the container:</p>
-<ul>
-<li>the folder you started in is <strong>read-write</strong> (at its real path, or at another path with <code>--workdir</code>);</li>
-<li>your home is replaced by <code>~/.walls/home</code>, shared by every container, holding the Claude Code install and login;</li>
-<li><code>/tmp</code> is private to the container and thrown away when it closes;</li>
-<li>everything else on the host is <strong>not mounted</strong>, and host processes are neither visible nor signalable.</li>
-</ul>
-<p>walls refuses to wall in <code>/</code> or your whole home folder, and never gives a container write access to its own supporting folders.</p>
+<section id="inside-the-walls" class="level2">
+<h2 class="anchored" data-anchor-id="inside-the-walls">Inside the walls</h2>
 </section>
 <section id="settings" class="level2">
 <h2 class="anchored" data-anchor-id="settings">Settings</h2>
