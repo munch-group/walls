@@ -189,11 +189,11 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#requirements" id="toc-requirements" class="nav-link active" data-scroll-target="#requirements">Requirements</a></li>
   <li><a href="#installation" id="toc-installation" class="nav-link" data-scroll-target="#installation">Installation</a></li>
   <li><a href="#quick-start" id="toc-quick-start" class="nav-link" data-scroll-target="#quick-start">Quick start</a></li>
+  <li><a href="#claude-code" id="toc-claude-code" class="nav-link" data-scroll-target="#claude-code">Claude Code</a></li>
   <li><a href="#what-the-walled-of-folder-can-touch" id="toc-what-the-walled-of-folder-can-touch" class="nav-link" data-scroll-target="#what-the-walled-of-folder-can-touch">What the walled of folder can touch</a></li>
   <li><a href="#settings" id="toc-settings" class="nav-link" data-scroll-target="#settings">Settings</a></li>
   <li><a href="#shell-in-a-box" id="toc-shell-in-a-box" class="nav-link" data-scroll-target="#shell-in-a-box">Shell in a box</a></li>
   <li><a href="#walled-git-repos" id="toc-walled-git-repos" class="nav-link" data-scroll-target="#walled-git-repos">Walled git repos</a></li>
-  <li><a href="#claude-code" id="toc-claude-code" class="nav-link" data-scroll-target="#claude-code">Claude Code</a></li>
   <li><a href="#slurm-access" id="toc-slurm-access" class="nav-link" data-scroll-target="#slurm-access">Slurm access</a></li>
   </ul>
 </nav>
@@ -265,6 +265,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--pty</span> walls <span class="at">--</span> claude</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>See the <a href="cli.html">CLI reference</a> for all subcommands and options.</p>
 </section>
+<section id="claude-code" class="level2">
+<h2 class="anchored" data-anchor-id="claude-code">Claude Code</h2>
+<p>Walls is made to run Claude Code safely. If you add the line below to your <code>~/.bashrc</code>, <code>claude</code> always runs inside <code>walls</code>:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="bu">alias</span> claude=<span class="st">'srun -t 7-00:00:00 --mem-per-cpu 8G -J claude-$(date +"%F-%H:%M:%S") --pty walls -- claude'</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Replace <code>claude</code> with <code>pixi run claude</code> to run <code>claude</code> in a pixi environment defined in the folder. To run your walled claude under a particular Slurm account, you run <code>SLURM_ACCOUNT=account-name claude</code>, or add <code>export SLURM_ACCOUNT=account-name</code> to your <code>~/.bashrc</code>.</p>
+</section>
 <section id="what-the-walled-of-folder-can-touch" class="level2">
 <h2 class="anchored" data-anchor-id="what-the-walled-of-folder-can-touch">What the walled of folder can touch</h2>
 <p>Inside the container:</p>
@@ -279,17 +285,17 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="settings" class="level2">
 <h2 class="anchored" data-anchor-id="settings">Settings</h2>
 <p>Settings live in <code>~/.walls/config.toml</code>, and can be set per folder (default) or globally:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config add mounts.ro /faststorage/project/ref   <span class="co"># only walls run in current folder</span></span>
-<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set mounts.workdir /work <span class="at">--global</span>        <span class="co"># for walls run in all folders</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config add mounts.ro /faststorage/project/ref   <span class="co"># only walls run in current folder</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set mounts.workdir /work <span class="at">--global</span>        <span class="co"># for walls run in all folders</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Folder settings takes precedence over global ones. To see the effective settings in a folder:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config show <span class="at">--effective</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config show <span class="at">--effective</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 <section id="shell-in-a-box" class="level2">
 <h2 class="anchored" data-anchor-id="shell-in-a-box">Shell in a box</h2>
 <p>To run a shell with write access only the currennt folder, run:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--pty</span> walls</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--pty</span> walls</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>You can of course add extra options to both<code>srun</code> and <code>walls</code>. To allow the shell to run for (at most) eight hours in the “shared-project” account, with 8g memory, and with additional read-only access to <code>/faststorage/project/shared-project/data</code>, you would run:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--time</span> 08:00:00 <span class="at">--mem</span> 8g <span class="at">--account</span> shared-project <span class="at">--pty</span> walls <span class="at">--ro</span> /faststorage/project/shared-project/data</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--time</span> 08:00:00 <span class="at">--mem</span> 8g <span class="at">--account</span> shared-project <span class="at">--pty</span> walls <span class="at">--ro</span> /faststorage/project/shared-project/data</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <blockquote class="blockquote">
 <p>The wall protects what is <em>outside</em> the folder, not the folder from what happens in it. After a container has worked somewhere, treat the folder’s contents as untrusted code: review <code>git status</code> and <code>git diff</code> before you run anything from it on the host.</p>
 </blockquote>
@@ -298,17 +304,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h2 class="anchored" data-anchor-id="walled-git-repos">Walled git repos</h2>
 <p>The wall protects what is <em>outside</em> the folder, not the folder from what happens in it. After a container has worked somewhere, treat the folder’s contents as untrusted code: review <code>git status</code> and <code>git diff</code> before you run anything from it on the host.</p>
 <p>A box can write <code>.git/config</code> and <code>.git/hooks</code> of the repository in the walled folder, and git runs what they name. So do not run git there on the host. Push with walls instead:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> push <span class="at">--setup</span> git@github.com:you/project.git   <span class="co"># once per folder</span></span>
-<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> push my-branch                                <span class="co"># shows what would be pushed, then asks</span></span>
-<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> push my-branch 00570163                       <span class="co"># only if the branch is at that commit</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> push <span class="at">--setup</span> git@github.com:you/project.git   <span class="co"># once per folder</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> push my-branch                                <span class="co"># shows what would be pushed, then asks</span></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> push my-branch 00570163                       <span class="co"># only if the branch is at that commit</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>walls copies the branch into a clone of its own under <code>~/.walls/push</code>, which no box can write, and pushes from there. It lists the commits, and names changed files that GitHub, an editor or a tool acts on by itself, such as <code>.github/workflows</code>. The box needs no credentials.</p>
-</section>
-<section id="claude-code" class="level2">
-<h2 class="anchored" data-anchor-id="claude-code">Claude Code</h2>
-<p>Walls is made to run Claude Code safely. If you add the line below to your <code>~/.bashrc</code>, <code>claude</code> always runs inside <code>walls</code>:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="bu">alias</span> claude=<span class="st">"srun --time 7-00:00:00 --cpus-per-task 1 --mem-per-cpu 8G --pty walls -- claude"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>(Replace <code>claude</code> with <code>pixi run claude</code> to run <code>claude</code> in a pixi environment defined in the folder).</p>
-<p>To run your walled claude under a Slurm account, you just run <code>SLURM_ACCOUNT=account-name claude</code>.</p>
 </section>
 <section id="slurm-access" class="level2">
 <h2 class="anchored" data-anchor-id="slurm-access">Slurm access</h2>

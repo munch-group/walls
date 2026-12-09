@@ -168,6 +168,16 @@
     ]
   },
   {
+    "objectID": "pages/overview.html#claude-code",
+    "href": "pages/overview.html#claude-code",
+    "title": "Overview",
+    "section": "Claude Code",
+    "text": "Claude Code\nWalls is made to run Claude Code safely. If you add the line below to your ~/.bashrc, claude always runs inside walls:\nalias claude='srun -t 7-00:00:00 --mem-per-cpu 8G -J claude-$(date +\"%F-%H:%M:%S\") --pty walls -- claude'\nReplace claude with pixi run claude to run claude in a pixi environment defined in the folder. To run your walled claude under a particular Slurm account, you run SLURM_ACCOUNT=account-name claude, or add export SLURM_ACCOUNT=account-name to your ~/.bashrc.",
+    "crumbs": [
+      "Overview"
+    ]
+  },
+  {
     "objectID": "pages/overview.html#what-the-walled-of-folder-can-touch",
     "href": "pages/overview.html#what-the-walled-of-folder-can-touch",
     "title": "Overview",
@@ -203,16 +213,6 @@
     "title": "Overview",
     "section": "Walled git repos",
     "text": "Walled git repos\nThe wall protects what is outside the folder, not the folder from what happens in it. After a container has worked somewhere, treat the folder’s contents as untrusted code: review git status and git diff before you run anything from it on the host.\nA box can write .git/config and .git/hooks of the repository in the walled folder, and git runs what they name. So do not run git there on the host. Push with walls instead:\nwalls push --setup git@github.com:you/project.git   # once per folder\nwalls push my-branch                                # shows what would be pushed, then asks\nwalls push my-branch 00570163                       # only if the branch is at that commit\nwalls copies the branch into a clone of its own under ~/.walls/push, which no box can write, and pushes from there. It lists the commits, and names changed files that GitHub, an editor or a tool acts on by itself, such as .github/workflows. The box needs no credentials.",
-    "crumbs": [
-      "Overview"
-    ]
-  },
-  {
-    "objectID": "pages/overview.html#claude-code",
-    "href": "pages/overview.html#claude-code",
-    "title": "Overview",
-    "section": "Claude Code",
-    "text": "Claude Code\nWalls is made to run Claude Code safely. If you add the line below to your ~/.bashrc, claude always runs inside walls:\nalias claude=\"srun --time 7-00:00:00 --cpus-per-task 1 --mem-per-cpu 8G --pty walls -- claude\"\n(Replace claude with pixi run claude to run claude in a pixi environment defined in the folder).\nTo run your walled claude under a Slurm account, you just run SLURM_ACCOUNT=account-name claude.",
     "crumbs": [
       "Overview"
     ]
