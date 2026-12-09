@@ -69,6 +69,18 @@ srun --pty walls -- claude
 
 See the [CLI reference](cli.html) for all subcommands and options.
 
+
+## Claude Code
+
+Walls is made to run Claude Code safely. If you add the line below to your `~/.bashrc`, `claude` always runs inside `walls`:
+
+```bash
+alias claude='srun -t 7-00:00:00 --mem-per-cpu 8G -J claude-$(date +"%F-%H:%M:%S") --pty walls -- claude'
+```
+
+Replace `claude` with `pixi run claude` to run `claude` in a pixi environment defined in the folder. To run your walled claude under a particular Slurm account, you run `SLURM_ACCOUNT=account-name claude`, or add `export SLURM_ACCOUNT=account-name` to your `~/.bashrc`.
+
+
 ## What the walled of folder can touch
 
 Inside the container:
@@ -124,20 +136,6 @@ walls push my-branch 00570163                       # only if the branch is at t
 ```
 
 walls copies the branch into a clone of its own under `~/.walls/push`, which no box can write, and pushes from there. It lists the commits, and names changed files that GitHub, an editor or a tool acts on by itself, such as `.github/workflows`. The box needs no credentials.
-
-
-## Claude Code
-
-Walls is made to run Claude Code safely. If you add the line below to your `~/.bashrc`, `claude` always runs inside `walls`:
-
-```bash
-alias claude="srun --time 7-00:00:00 --cpus-per-task 1 --mem-per-cpu 8G --pty walls -- claude"
-```
-
-(Replace `claude` with `pixi run claude` to run `claude` in a pixi environment defined in the folder).
-
-To run your walled claude under a Slurm account, you just run `SLURM_ACCOUNT=account-name claude`.
-
 
 ## Slurm access
 
