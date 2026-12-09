@@ -79,8 +79,6 @@ Inside the container:
 
 walls refuses to wall in `/` or your whole home folder, and never gives a container write access to its own supporting folders.
 
-> The wall protects what is *outside* the folder, not the folder from what happens in it. After a container has worked somewhere, treat the folder's contents as untrusted code: review `git status` and `git diff` before you run anything from it on the host.
-
 ## Settings
 
 Settings live in `~/.walls/config.toml`, and can be set per folder or globally:
@@ -91,7 +89,7 @@ walls config add mounts.ro /faststorage/project/ref   # only walls run in this f
 walls config show --effective
 ```
 
-# Shell in a box
+## Shell in a box
 
 To run a shell with write access only the currennt folder, run:
 
@@ -104,6 +102,23 @@ You can of course add extra options to both`srun` and `walls`. To allow the shel
 ```bash
 srun --time 08:00:00 --mem 8g --account shared-project --pty walls --ro /faststorage/project/shared-project/data
 ```
+
+> The wall protects what is *outside* the folder, not the folder from what happens in it. After a container has worked somewhere, treat the folder's contents as untrusted code: review `git status` and `git diff` before you run anything from it on the host.
+
+## Walled git repos
+
+The wall protects what is *outside* the folder, not the folder from what happens in it. After a container has worked somewhere, treat the folder's contents as untrusted code: review `git status` and `git diff` before you run anything from it on the host.
+ 
+A box can write `.git/config` and `.git/hooks` of the repository in the walled folder, and git runs what they name. So do not run git there on the host. Push with walls instead:
+
+```bash
+walls push --setup git@github.com:you/project.git   # once per folder
+walls push my-branch                                # shows what would be pushed, then asks
+walls push my-branch 00570163                       # only if the branch is at that commit
+```
+
+walls copies the branch into a clone of its own under `~/.walls/push`, which no box can write, and pushes from there. It lists the commits, and names changed files that GitHub, an editor or a tool acts on by itself, such as `.github/workflows`. The box needs no credentials.
+
 
 ## Claude Code
 
@@ -155,19 +170,4 @@ On the host, `walls slurm jobs` lists what boxes have submitted, `walls slurm lo
 ::: {.callout-note}
 On a front end, where a box needs `--no-private-pid`, the box can see the host's processes. Start boxes on a compute node when you can.
 :::
-
-## Pushing from a walled repository
-
-A box can write `.git/config` and `.git/hooks` of the repository in the walled folder, and git runs what they name. So do not run git there on the host. Push with walls instead:
-
-```bash
-walls push --setup git@github.com:you/project.git   # once per folder
-walls push my-branch                                # shows what would be pushed, then asks
-walls push my-branch 00570163                       # only if the branch is at that commit
-```
-
-walls copies the branch into a clone of its own under `~/.walls/push`, which no box can write, and pushes from there. It lists the commits, and names changed files that GitHub, an editor or a tool acts on by itself, such as `.github/workflows`. The box needs no credentials.
-
-
-alias claude="srun --time 7-00:00:00 --cpus-per-task 1 --mem-per-cpu 8G --pty walls -- claude"
 
