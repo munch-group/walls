@@ -188,11 +188,21 @@
     ]
   },
   {
-    "objectID": "pages/overview.html#slurm-from-a-box",
-    "href": "pages/overview.html#slurm-from-a-box",
+    "objectID": "pages/overview.html#claude-code",
+    "href": "pages/overview.html#claude-code",
     "title": "Overview",
-    "section": "Slurm from a box",
-    "text": "Slurm from a box\nA box cannot reach Slurm. With --slurm, walls gives it controlled access:\nwalls --slurm -- claude                    # this once\nwalls config set slurm.enabled true        # always, for this folder\nwalls config set slurm.account myproject   # the account jobs are charged to\nThe box then has sbatch, squeue, scancel, sacct, sinfo and scontrol show job. They pass each request to walls outside the box, which checks it, refuses any option it does not know, and submits the job itself. A job runs in a box of its own on the compute node, with the same folders mounted as the box that submitted it, so it can write only where that box could. A job has no Slurm access of its own.\nThe limits are deliberately small by default. Raise them per folder, on the host:\n\n\n\n\n\n\n\n\nSetting\nDefault\nLimits\n\n\n\n\nslurm.max_jobs\n4\npending and running jobs from boxes, array tasks counted\n\n\nslurm.max_submissions_per_day\n20\nsubmissions a day\n\n\nslurm.max_time\n00:15:00\ntime limit of a job\n\n\nslurm.max_cpus\n1\nCPUs of a job\n\n\nslurm.max_mem\n1G\nmemory of a job\n\n\nslurm.max_array\n4\ntasks in an array job\n\n\nslurm.partitions\nnone\npartitions a job may name (none: the cluster default only)\n\n\nslurm.account\nnone\nthe account every job is submitted under\n\n\n\nwalls config set slurm.max_time 04:00:00\nwalls config set slurm.max_mem 16G\nThe limits count for you as a user, not per folder. Jobs are single-node batch jobs: there is no srun or salloc and no GPUs. sbatch --wait --wrap 'command' runs one command as a job and returns its exit code. squeue and sacct show all your jobs; scancel and scontrol show job work only on jobs submitted from a box. Messages from Slurm about a job, such as a time limit reached, are shown by walls-job-log JOBID in the box.\nOn the host, walls slurm jobs lists what boxes have submitted, walls slurm log shows every request and why any was refused, and walls doctor tells whether Slurm access works for the current folder.\n\n\n\n\n\n\nNote\n\n\n\nOn a front end, where a box needs --no-private-pid, the box can see the host’s processes. Start boxes on a compute node when you can.",
+    "section": "Claude Code",
+    "text": "Claude Code\nWalls is made to run Claude Code safely. If you add the line below to your ~/.bashrc, claude always runs inside walls:\nalias claude=\"srun --time 7-00:00:00 --cpus-per-task 1 --mem-per-cpu 8G --pty walls -- claude\"\n(Replace claude with pixi run claude to run claude in a pixi environment defined in the folder).",
+    "crumbs": [
+      "Overview"
+    ]
+  },
+  {
+    "objectID": "pages/overview.html#slurm-access",
+    "href": "pages/overview.html#slurm-access",
+    "title": "Overview",
+    "section": "Slurm access",
+    "text": "Slurm access\nBy default, a box cannot reach Slurm. With --slurm, walls gives it controlled access:\nwalls --slurm -- claude                    # this once\nwalls config set slurm.enabled true        # always, for this folder\nwalls config set slurm.account myproject   # the account jobs are charged to\nThe box then has sbatch, squeue, scancel, sacct, sinfo and scontrol show job. They pass each request to walls outside the box, which checks it, refuses any option it does not know, and submits the job itself. A job runs in a box of its own on the compute node, with the same folders mounted as the box that submitted it, so it can write only where that box could. A job has no Slurm access of its own.\nThe limits are deliberately small by default. Raise them per folder, on the host:\n\n\n\n\n\n\n\n\nSetting\nDefault\nLimits\n\n\n\n\nslurm.max_jobs\n4\npending and running jobs from boxes, array tasks counted\n\n\nslurm.max_submissions_per_day\n20\nsubmissions a day\n\n\nslurm.max_time\n00:15:00\ntime limit of a job\n\n\nslurm.max_cpus\n1\nCPUs of a job\n\n\nslurm.max_mem\n1G\nmemory of a job\n\n\nslurm.max_array\n4\ntasks in an array job\n\n\nslurm.partitions\nnone\npartitions a job may name (none: the cluster default only)\n\n\nslurm.account\nnone\nthe account every job is submitted under\n\n\n\nwalls config set slurm.max_time 04:00:00\nwalls config set slurm.max_mem 16G\nThe limits count for you as a user, not per folder. Jobs are single-node batch jobs: there is no srun or salloc and no GPUs. sbatch --wait --wrap 'command' runs one command as a job and returns its exit code. squeue and sacct show all your jobs; scancel and scontrol show job work only on jobs submitted from a box. Messages from Slurm about a job, such as a time limit reached, are shown by walls-job-log JOBID in the box.\nOn the host, walls slurm jobs lists what boxes have submitted, walls slurm log shows every request and why any was refused, and walls doctor tells whether Slurm access works for the current folder.\n\n\n\n\n\n\nNote\n\n\n\nOn a front end, where a box needs --no-private-pid, the box can see the host’s processes. Start boxes on a compute node when you can.",
     "crumbs": [
       "Overview"
     ]
@@ -202,17 +212,7 @@
     "href": "pages/overview.html#pushing-from-a-walled-repository",
     "title": "Overview",
     "section": "Pushing from a walled repository",
-    "text": "Pushing from a walled repository\nA box can write .git/config and .git/hooks of the repository in the walled folder, and git runs what they name. So do not run git there on the host. Push with walls instead:\nwalls push --setup git@github.com:you/project.git   # once per folder\nwalls push my-branch                                # shows what would be pushed, then asks\nwalls push my-branch 00570163                       # only if the branch is at that commit\nwalls copies the branch into a clone of its own under ~/.walls/push, which no box can write, and pushes from there. It lists the commits, and names changed files that GitHub, an editor or a tool acts on by itself, such as .github/workflows. The box needs no credentials.",
-    "crumbs": [
-      "Overview"
-    ]
-  },
-  {
-    "objectID": "pages/overview.html#claude-code",
-    "href": "pages/overview.html#claude-code",
-    "title": "Overview",
-    "section": "Claude Code",
-    "text": "Claude Code\nStart Claude Code on a compute node to run for (at most) eight hours:\nsrun --pty walls -- claude\nReplace claude with pixi run claude to run it in a pixi env. You can of course also add srun options right after “srun”, walls options right after “walls”, and claude options right after “claude”.\nHere is how you let Claude work and write files in\n/faststorage/project/primatediversity/people/kmt\nand be able to read (but not write) files in\n/faststorage/project/primatediversity/data\ncd /faststorage/project/primatediversity/people/kmt\nsrun --time 08:00:00 --mem 8g --account primatediversity --pty walls /faststorage/project/primatediversity/data -- claude\n--time 08:00:00 --mem 8g --account primatediversity makes it run for (at most) eight hours with 8g memory under the primatediversity account. The pwd in the container is the same as on the host.\nIf you always use the same walls options in a folder, you can set them as folder configs:\ncd /faststorage/project/primatediversity/people/kmt\nwalls config add mounts.ro /faststorage/project/primatediversity/data\nThat way the command above becomes:\nsrun --time 08:00:00 --mem 8g --account primatediversity --pty walls -- claude\n\n\n\n\n\n\nTipClaude with slurm-code\n\n\n\nIf you use slurm-code to launch VS Code on a compute node, all you need to do is open VS Code’s terminal and run walls -- claude.",
+    "text": "Pushing from a walled repository\nA box can write .git/config and .git/hooks of the repository in the walled folder, and git runs what they name. So do not run git there on the host. Push with walls instead:\nwalls push --setup git@github.com:you/project.git   # once per folder\nwalls push my-branch                                # shows what would be pushed, then asks\nwalls push my-branch 00570163                       # only if the branch is at that commit\nwalls copies the branch into a clone of its own under ~/.walls/push, which no box can write, and pushes from there. It lists the commits, and names changed files that GitHub, an editor or a tool acts on by itself, such as .github/workflows. The box needs no credentials.\nalias claude=“srun –time 7-00:00:00 –cpus-per-task 1 –mem-per-cpu 8G –pty walls – claude”",
     "crumbs": [
       "Overview"
     ]
