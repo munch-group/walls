@@ -220,11 +220,11 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </header>
 
 
-<p><code>walls</code> is linux tool for SLURM clusters made to “wall off” the current folder from the remaining file system so Claude Code (or any other command) cannot write to files in other folders. It does this by launching an <a href="https://apptainer.org">Apptainer/Singularity</a> container where only the folder you start it in is writable. Everything else on the host is mounted read-only or not mounted at all. It is meant for large, shared file servers. There, you, and therefore any agent you launch, can usually write to many files that belong to many people. A walled box keeps a Claude Code session, or a script it writes, from touching anything outside the project folder you chose.</p>
-<p><code>walls</code> make an effort to make itself as transparent as possible:</p>
+<p><code>walls</code> is a tool made for the <a href="https://genome.au.dk">GenomeDK</a> SLURM cluster that “walls off” the current folder from the remaining file system so Claude Code (or any other command) cannot write to files in other folders. It does this by launching an <a href="https://apptainer.org">Apptainer</a> container where only the current folder is writable. Everything else on the host is mounted read-only or not mounted at all. It is meant for large, shared file servers. There, you, and therefore any agent you launch, can write to many files shared by many people.</p>
+<p>A walled box keeps a Claude Code session, or a script it writes, from touching anything outside the project folder you chose. <code>walls</code> makes an effort to make itself as transparent as possible:</p>
 <ul>
-<li>Paths in your PATH are mounted read-only so most installed packages and tools work as expected (as long as glibc and other libraries are at least as new as on your host)</li>
-<li>The container creates nested empty read-only folders to make <code>pwd</code> return the right path inside the container.</li>
+<li>Paths in your PATH are mounted read-only so most installed packages and tools work as expected (as long as glibc and other libraries in the linux image are at least as new as those on the host).</li>
+<li>The nested empty read-only folders reconstructs folder structure to make <code>pwd</code> return the right path inside the container.</li>
 <li>Aliases from ~/.bashrc are captured.</li>
 </ul>
 <section id="requirements" class="level2">
