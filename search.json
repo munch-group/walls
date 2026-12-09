@@ -192,7 +192,7 @@
     "href": "pages/overview.html#claude-code",
     "title": "Overview",
     "section": "Claude Code",
-    "text": "Claude Code\nWalls is made to run Claude Code safely. If you add the line below to your ~/.bashrc, claude always runs inside walls:\nalias claude=\"srun --time 7-00:00:00 --cpus-per-task 1 --mem-per-cpu 8G --pty walls -- claude\"\n(Replace claude with pixi run claude to run claude in a pixi environment defined in the folder).",
+    "text": "Claude Code\nWalls is made to run Claude Code safely. If you add the line below to your ~/.bashrc, claude always runs inside walls:\nalias claude=\"srun --time 7-00:00:00 --cpus-per-task 1 --mem-per-cpu 8G --pty walls -- claude\"\n(Replace claude with pixi run claude to run claude in a pixi environment defined in the folder).\nTo run your walled claude under a Slurm account, you just run SLURM_ACCOUNT=account-name claude.",
     "crumbs": [
       "Overview"
     ]
