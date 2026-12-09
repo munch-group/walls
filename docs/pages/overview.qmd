@@ -12,11 +12,6 @@ A walled box keeps a Claude Code session, or a script it writes, from touching a
 - The nested empty read-only folders reconstructs folder structure to make `pwd` return the right path inside the container.
 - Aliases from ~/.bashrc are captured.
 
-## Requirements
-
-- Linux with [Apptainer](https://apptainer.org) (or Singularity) installed, and user namespaces enabled.
-- A few GB of free space for the container image.
-
 ## Installation
 
 ::: {.panel-tabset}
@@ -52,19 +47,10 @@ The one-time setup command creates the `~/.walls` folder, pulls the default linu
 srun walls setup --yes
 ```
 
-
-Then, in any project folder, open a container and run Claude Code inside it:
+Now you can `cd` to the folder you want to work in and run a shell in the default container:
 
 ```bash
-cd /faststorage/project/my-analysis
 srun --pty walls  # opens a bash shell in a container; the folder is at the same path
-claude            # ...now run Claude Code, walled in to this folder
-```
-
-Or run a single command instead of an interactive shell:
-
-```bash
-srun --pty walls -- claude
 ```
 
 See the [CLI reference](cli.html) for all subcommands and options.
