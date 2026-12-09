@@ -138,16 +138,6 @@
     ]
   },
   {
-    "objectID": "pages/overview.html#requirements",
-    "href": "pages/overview.html#requirements",
-    "title": "Overview",
-    "section": "Requirements",
-    "text": "Requirements\n\nLinux with Apptainer (or Singularity) installed, and user namespaces enabled.\nA few GB of free space for the container image.",
-    "crumbs": [
-      "Overview"
-    ]
-  },
-  {
     "objectID": "pages/overview.html#installation",
     "href": "pages/overview.html#installation",
     "title": "Overview",
@@ -162,7 +152,7 @@
     "href": "pages/overview.html#quick-start",
     "title": "Overview",
     "section": "Quick start",
-    "text": "Quick start\nThe one-time setup command creates the ~/.walls folder, pulls the default linux image, makes a dedicated install of Claude Code for use with walls:\nsrun walls setup --yes\nThen, in any project folder, open a container and run Claude Code inside it:\ncd /faststorage/project/my-analysis\nsrun --pty walls  # opens a bash shell in a container; the folder is at the same path\nclaude            # ...now run Claude Code, walled in to this folder\nOr run a single command instead of an interactive shell:\nsrun --pty walls -- claude\nSee the CLI reference for all subcommands and options.",
+    "text": "Quick start\nThe one-time setup command creates the ~/.walls folder, pulls the default linux image, makes a dedicated install of Claude Code for use with walls:\nsrun walls setup --yes\nNow you can cd to the folder you want to work in and run a shell in the default container:\nsrun --pty walls  # opens a bash shell in a container; the folder is at the same path\nSee the CLI reference for all subcommands and options.",
     "crumbs": [
       "Overview"
     ]
