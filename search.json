@@ -172,7 +172,7 @@
     "href": "pages/overview.html#what-the-walled-of-folder-can-touch",
     "title": "Overview",
     "section": "What the walled of folder can touch",
-    "text": "What the walled of folder can touch\nInside the container:\n\nthe folder you started in is read-write (at its real path, or at another path with --workdir);\nyour home is replaced by ~/.walls/home, shared by every container, holding the Claude Code install and login;\n/tmp is private to the container and thrown away when it closes;\neverything else on the host is not mounted, and host processes are neither visible nor signalable.\n\nwalls refuses to wall in / or your whole home folder, and never gives a container write access to its own supporting folders.\n\nThe wall protects what is outside the folder, not the folder from what happens in it. After a container has worked somewhere, treat the folder’s contents as untrusted code: review git status and git diff before you run anything from it on the host.",
+    "text": "What the walled of folder can touch\nInside the container:\n\nthe folder you started in is read-write (at its real path, or at another path with --workdir);\nyour home is replaced by ~/.walls/home, shared by every container, holding the Claude Code install and login;\n/tmp is private to the container and thrown away when it closes;\neverything else on the host is not mounted, and host processes are neither visible nor signalable.\n\nwalls refuses to wall in / or your whole home folder, and never gives a container write access to its own supporting folders.",
     "crumbs": [
       "Overview"
     ]
@@ -183,6 +183,26 @@
     "title": "Overview",
     "section": "Settings",
     "text": "Settings\nSettings live in ~/.walls/config.toml, and can be set per folder or globally:\nwalls config set mounts.workdir /work --global        # for walls run in all folders\nwalls config add mounts.ro /faststorage/project/ref   # only walls run in this folder\nwalls config show --effective",
+    "crumbs": [
+      "Overview"
+    ]
+  },
+  {
+    "objectID": "pages/overview.html#shell-in-a-box",
+    "href": "pages/overview.html#shell-in-a-box",
+    "title": "Overview",
+    "section": "Shell in a box",
+    "text": "Shell in a box\nTo run a shell with write access only the currennt folder, run:\nsrun --pty walls\nYou can of course add extra options to bothsrun and walls. To allow the shell to run for (at most) eight hours in the “shared-project” account, with 8g memory, and with additional read-only access to /faststorage/project/shared-project/data, you would run:\nsrun --time 08:00:00 --mem 8g --account shared-project --pty walls --ro /faststorage/project/shared-project/data\n\nThe wall protects what is outside the folder, not the folder from what happens in it. After a container has worked somewhere, treat the folder’s contents as untrusted code: review git status and git diff before you run anything from it on the host.",
+    "crumbs": [
+      "Overview"
+    ]
+  },
+  {
+    "objectID": "pages/overview.html#walled-git-repos",
+    "href": "pages/overview.html#walled-git-repos",
+    "title": "Overview",
+    "section": "Walled git repos",
+    "text": "Walled git repos\nThe wall protects what is outside the folder, not the folder from what happens in it. After a container has worked somewhere, treat the folder’s contents as untrusted code: review git status and git diff before you run anything from it on the host.\nA box can write .git/config and .git/hooks of the repository in the walled folder, and git runs what they name. So do not run git there on the host. Push with walls instead:\nwalls push --setup git@github.com:you/project.git   # once per folder\nwalls push my-branch                                # shows what would be pushed, then asks\nwalls push my-branch 00570163                       # only if the branch is at that commit\nwalls copies the branch into a clone of its own under ~/.walls/push, which no box can write, and pushes from there. It lists the commits, and names changed files that GitHub, an editor or a tool acts on by itself, such as .github/workflows. The box needs no credentials.",
     "crumbs": [
       "Overview"
     ]
@@ -203,16 +223,6 @@
     "title": "Overview",
     "section": "Slurm access",
     "text": "Slurm access\nBy default, a box cannot reach Slurm. With --slurm, walls gives it controlled access:\nwalls --slurm -- claude                    # this once\nwalls config set slurm.enabled true        # always, for this folder\nwalls config set slurm.account myproject   # the account jobs are charged to\nThe box then has sbatch, squeue, scancel, sacct, sinfo and scontrol show job. They pass each request to walls outside the box, which checks it, refuses any option it does not know, and submits the job itself. A job runs in a box of its own on the compute node, with the same folders mounted as the box that submitted it, so it can write only where that box could. A job has no Slurm access of its own.\nThe limits are deliberately small by default. Raise them per folder, on the host:\n\n\n\n\n\n\n\n\nSetting\nDefault\nLimits\n\n\n\n\nslurm.max_jobs\n4\npending and running jobs from boxes, array tasks counted\n\n\nslurm.max_submissions_per_day\n20\nsubmissions a day\n\n\nslurm.max_time\n00:15:00\ntime limit of a job\n\n\nslurm.max_cpus\n1\nCPUs of a job\n\n\nslurm.max_mem\n1G\nmemory of a job\n\n\nslurm.max_array\n4\ntasks in an array job\n\n\nslurm.partitions\nnone\npartitions a job may name (none: the cluster default only)\n\n\nslurm.account\nnone\nthe account every job is submitted under\n\n\n\nwalls config set slurm.max_time 04:00:00\nwalls config set slurm.max_mem 16G\nThe limits count for you as a user, not per folder. Jobs are single-node batch jobs: there is no srun or salloc and no GPUs. sbatch --wait --wrap 'command' runs one command as a job and returns its exit code. squeue and sacct show all your jobs; scancel and scontrol show job work only on jobs submitted from a box. Messages from Slurm about a job, such as a time limit reached, are shown by walls-job-log JOBID in the box.\nOn the host, walls slurm jobs lists what boxes have submitted, walls slurm log shows every request and why any was refused, and walls doctor tells whether Slurm access works for the current folder.\n\n\n\n\n\n\nNote\n\n\n\nOn a front end, where a box needs --no-private-pid, the box can see the host’s processes. Start boxes on a compute node when you can.",
-    "crumbs": [
-      "Overview"
-    ]
-  },
-  {
-    "objectID": "pages/overview.html#pushing-from-a-walled-repository",
-    "href": "pages/overview.html#pushing-from-a-walled-repository",
-    "title": "Overview",
-    "section": "Pushing from a walled repository",
-    "text": "Pushing from a walled repository\nA box can write .git/config and .git/hooks of the repository in the walled folder, and git runs what they name. So do not run git there on the host. Push with walls instead:\nwalls push --setup git@github.com:you/project.git   # once per folder\nwalls push my-branch                                # shows what would be pushed, then asks\nwalls push my-branch 00570163                       # only if the branch is at that commit\nwalls copies the branch into a clone of its own under ~/.walls/push, which no box can write, and pushes from there. It lists the commits, and names changed files that GitHub, an editor or a tool acts on by itself, such as .github/workflows. The box needs no credentials.\nalias claude=“srun –time 7-00:00:00 –cpus-per-task 1 –mem-per-cpu 8G –pty walls – claude”",
     "crumbs": [
       "Overview"
     ]
