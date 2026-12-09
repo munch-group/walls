@@ -115,6 +115,9 @@ alias claude="srun --time 7-00:00:00 --cpus-per-task 1 --mem-per-cpu 8G --pty wa
 
 (Replace `claude` with `pixi run claude` to run `claude` in a pixi environment defined in the folder).
 
+To run your walled claude under a Slurm account, you just run `SLURM_ACCOUNT=account-name claude`.
+
+
 ## Slurm access
 
 By default, a box cannot reach Slurm. With `--slurm`, walls gives it controlled access:
