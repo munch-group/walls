@@ -37,7 +37,7 @@ conda install -c munch-group walls   # once released
 
 ```bash
 pixi workspace channel add munch-group
-pixi add walls                        # once released
+pixi add walls
 ```
 
 :::
@@ -46,11 +46,12 @@ pixi add walls                        # once released
 
 ## Quick start
 
-Set up the shared home for claude and pull the image once:
+The one-time setup command creates the `~/.walls` folder, pulls the default linux image, makes a dedicated install of Claude Code for use with `walls`:
 
 ```bash
-srun walls setup --yes    # creates ~/.walls, pulls the image, installs Claude Code
+srun walls setup --yes
 ```
+
 
 Then, in any project folder, open a container and run Claude Code inside it:
 
@@ -81,11 +82,16 @@ walls refuses to wall in `/` or your whole home folder, and never gives a contai
 
 ## Settings
 
-Settings live in `~/.walls/config.toml`, and can be set per folder or globally:
+Settings live in `~/.walls/config.toml`, and can be set per folder (default) or globally:
 
 ```bash
+walls config add mounts.ro /faststorage/project/ref   # only walls run in current folder
 walls config set mounts.workdir /work --global        # for walls run in all folders
-walls config add mounts.ro /faststorage/project/ref   # only walls run in this folder
+```
+
+Folder settings takes precedence over global ones. To see the effective settings in a folder:
+
+```bash
 walls config show --effective
 ```
 
