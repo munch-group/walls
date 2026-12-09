@@ -4,12 +4,11 @@ aliases:
   - ../index.html
 ---
 
-`walls` is a tool made for the [GenomeDK](https://genome.au.dk) SLURM cluster that "walls off" the current folder from the remaining file system so Claude Code (or any other command) cannot write to files in other folders. It does this by launching an [Apptainer](https://apptainer.org) container where only the current folder is writable. Everything else on the host is mounted read-only or not mounted at all. It is meant for large, shared file servers. There, you, and therefore any agent you launch, can write to many files shared by many people. 
+`walls` is a tool made for the [GenomeDK](https://genome.au.dk) SLURM cluster that "walls off" the current folder from the remaining file system so Claude Code (or any other command) cannot write to files in other folders. It does this by launching an [Apptainer](https://apptainer.org) container where only the current folder is writable. Your home is replaced by `~/.walls/home`, shared by every container, holding the dedicated Claude Code installation and login. `/tmp` is private to the container and thrown away when it closes. Nothing else is mounted and host processes are neither visible nor signalable. `walls` makes an effort to make itself as transparent as possible: 
 
-A walled box keeps a Claude Code session, or a script it writes, from touching anything outside the project folder you chose. `walls` makes an effort to make itself as transparent as possible: 
-
-- Paths in your PATH  are mounted read-only so most installed packages and tools work as expected (as long as glibc and other libraries in the linux image are at least as new as those on the host).
-- The nested empty read-only folders reconstructs folder structure to make `pwd` return the right path inside the container.
+- The folder you started in is has the same permissions as it has on the host.
+- Paths in your PATH  are mounted read-only unless they mask paths in the container. So most installed packages and tools work as expected (as long as glibc and other libraries in the linux image are at least as new as those on the host).
+- Nested empty read-only folders reconstructs folder structure to make `pwd` return the right path inside the container.
 - Aliases from ~/.bashrc are captured.
 
 ## Installation
@@ -53,8 +52,9 @@ Now you can `cd` to the folder you want to work in and run a shell in the defaul
 srun --pty walls  # opens a bash shell in a container; the folder is at the same path
 ```
 
-See the [CLI reference](cli.html) for all subcommands and options.
+walls refuses to wall in `/` or your whole home folder, and never gives a container write access to its own supporting folders.
 
+See the [CLI reference](cli.html) for all subcommands and options.
 
 ## Claude Code
 
@@ -67,16 +67,8 @@ alias claude='srun -t 7-00:00:00 --mem-per-cpu 8G -J claude-$(date +"%F-%H:%M:%S
 Replace `claude` with `pixi run claude` to run `claude` in a pixi environment defined in the folder. To run your walled claude under a particular Slurm account, you run `SLURM_ACCOUNT=account-name claude`, or add `export SLURM_ACCOUNT=account-name` to your `~/.bashrc`.
 
 
-## What the walled of folder can touch
+## Inside the walls
 
-Inside the container:
-
-- the folder you started in is **read-write** (at its real path, or at another path with `--workdir`);
-- your home is replaced by `~/.walls/home`, shared by every container, holding the Claude Code install and login;
-- `/tmp` is private to the container and thrown away when it closes;
-- everything else on the host is **not mounted**, and host processes are neither visible nor signalable.
-
-walls refuses to wall in `/` or your whole home folder, and never gives a container write access to its own supporting folders.
 
 ## Settings
 
