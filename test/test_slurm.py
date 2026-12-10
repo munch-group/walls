@@ -1083,9 +1083,9 @@ def test_walls_as_parent_returns_the_exit_code_and_cleans_up(broker):
     assert not broker.run_dir.exists()
 
 
-@pytest.mark.parametrize("signame,expected", [("SIGTERM", 143), ("SIGHUP", 129), ("SIGINT", 0), ("SIGQUIT", 0)])
+@pytest.mark.parametrize("signame,expected", [("SIGTERM", 143), ("SIGHUP", 129), ("SIGINT", 130), ("SIGQUIT", 131)])
 def test_walls_as_parent_signals(broker, signame, expected):
-    """TERM and HUP are passed on to the box; INT and QUIT are left to the terminal."""
+    """Every one of them reaches the box, which is in a session of its own."""
     import signal
     import sys
     signum = getattr(signal, signame)
@@ -2275,3 +2275,13 @@ def test_client_reads_the_answer_of_a_broker_that_did_not_read_the_request(env):
         time.sleep(0.05)
     t.join(5)
     server.close()
+
+
+def test_a_warning_when_a_box_with_slurm_access_shares_the_hosts_processes(env):
+    """Such a box can signal the programs walls runs for it."""
+    cfg = C.effective({"slurm": {"enabled": True, "account": "a"}, "mounts": {"workdir": "/work"},
+                       "apptainer": {"private_pid": False}}, str(env["proj"]))
+    build = lambda **kw: build_command(cfg, env["proj"], apptainer="apptainer", aliases=[], host_prompt="", **kw)
+    assert any("shares the host's processes" in w for w in B.open_session(build, cfg, dry_run=True, raw={}).warnings)
+    cfg["apptainer"]["private_pid"] = True
+    assert not any("shares the host" in w for w in B.open_session(build, cfg, dry_run=True, raw={}).warnings)

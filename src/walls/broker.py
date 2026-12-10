@@ -454,9 +454,12 @@ def image_has_perl(apptainer: str, image: os.PathLike, timeout: float = 120.0) -
     except (OSError, ValueError):
         cache = {}
     if key not in cache:
-        cmd = [apptainer, "exec", "--userns", "--contain", "--cleanenv", real, "perl", *shim.PERL_MODULES, "-e1"]
+        cmd = [apptainer, "exec", "--userns", "--contain", "--cleanenv", "--no-mount", "bind-paths,hostfs",
+               real, "perl", *shim.PERL_MODULES, "-e1"]
         try:
-            res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
+            # a session of its own: the image's program gets no terminal of ours
+            res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
+                                 start_new_session=True)
         except (OSError, subprocess.SubprocessError):
             return False
         cache = {k: v for k, v in cache.items() if not k.startswith(real + "|")}
@@ -2138,6 +2141,10 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
     if not limits.account:
         warnings.append("Slurm access is on with no account set (slurm.account): jobs go to your "
                         "default account")
+    if not cfg["apptainer"]["private_pid"]:
+        warnings.append("Slurm access in a box that shares the host's processes (no private process "
+                        "namespace): the box can signal the programs walls runs for it, such as the "
+                        "squeue that checks a job against the limits. Prefer a box on a compute node")
     if dry_run:
         launch = build(slurm_bin="<run folder>/bin", slurm_run="<run folder>/run")
         warnings.append("dry run: a Slurm broker would run beside this box")

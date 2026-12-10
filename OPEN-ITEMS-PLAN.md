@@ -200,7 +200,12 @@ Each has a recommendation; the step named waits for the answer.
   made by walls 0.3.4, only through the ledger, and only through the
   configuration; a dropped entry does not come back; two launches at once
   lose no entry; a job's box on a compute node uses the record.
-- **C2. The box shares your terminal.** walls starts Apptainer in its own
+- **C2. The box shares your terminal.** *Built 2026-12-10 (`_Relay` and
+  `supervise` in `launch.py`; `test/cluster/terminal.py`). Differs from the
+  text below in one point: the broker's order is unchanged, because the
+  child is made by a small helper program, which is safe with threads.
+  The D1 warning is not needed any more. Open: see `OPEN-ITEMS.md`.*
+  walls starts Apptainer in its own
   session, on the terminal it was started from. On this host a program can
   put characters into its controlling terminal's input (`legacy_tiocsti`
   is 1): a box types a command and ends itself, and your shell runs it.

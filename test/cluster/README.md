@@ -1,0 +1,13 @@
+# Checks that need a real box
+
+These scripts start real boxes (and some submit real jobs). They are not run
+by `pixi run test`. Each takes a folder to work in and makes its own
+`WALLS_HOME` there, with its own images folder: nothing of `~/.walls` is
+written. They run walls from this checkout's `src` with `python -P`.
+
+    test/cluster/setup.sh DIR                 # WALLS_HOME, a copy of an image, a walled folder
+    python test/cluster/terminal.py DIR       # a box cannot type into the terminal walls runs on
+    python test/cluster/usual.py DIR          # prompt, window size, Ctrl-C, Ctrl-Z, TERM and HUP still work
+
+The rules they follow are in `OPEN-ITEMS-PLAN.md`, section S. What was run
+and what came of it is in `TESTED.md`.

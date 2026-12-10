@@ -910,7 +910,7 @@ def test_run_in_box_builds_a_plain_box(env, monkeypatch):
     monkeypatch.setattr(P, "find_apptainer", lambda cfg, *a, **k: "apptainer", raising=False)
     monkeypatch.setattr("walls.launch.find_apptainer", lambda cfg, *a, **k: "apptainer")
     monkeypatch.setattr(P, "prepare", lambda launch: None)
-    monkeypatch.setattr(P.subprocess, "call", lambda argv: seen.setdefault("argv", argv) and 0)
+    monkeypatch.setattr(P, "supervise", lambda argv: seen.setdefault("argv", argv) and 0)
     assert P.run_in_box(cfg, "true") == 0
     binds = _binds(seen["argv"])
     admin = env["home"] / ".walls/work/_walls-admin"
@@ -928,7 +928,7 @@ def test_setup_and_claude_commands_can_run_without_private_pid(env, fake_pull, m
     (fake_pull / "ubuntu.sif").write_text("sif")
     monkeypatch.setattr(L, "private_pid_supported", lambda: False)
     seen = []
-    monkeypatch.setattr(P.subprocess, "call", lambda argv: seen.append(argv) or 0)
+    monkeypatch.setattr(P, "supervise", lambda argv: seen.append(argv) or 0)
 
     r = CliRunner().invoke(walls, ["setup", "--yes"])
     assert r.exit_code != 0 and "'walls setup --no-private-pid'" in r.output, r.output
@@ -1096,7 +1096,7 @@ def test_supervise_ends_the_box(tmp_path, ignored, signame, expected):
         or callable(signal.getsignal(signum))
 
 
-def test_supervise_returns_the_exit_code_and_leaves_interrupts_alone(tmp_path):
+def test_supervise_returns_the_exit_code_and_passes_interrupts_on(tmp_path):
     import signal
     import sys
     import threading
@@ -1105,8 +1105,8 @@ def test_supervise_returns_the_exit_code_and_leaves_interrupts_alone(tmp_path):
     assert supervise([sys.executable, "-c", "import sys; sys.exit(7)"]) == 7
     timer = threading.Timer(0.3, lambda: os.kill(os.getpid(), signal.SIGINT))
     timer.start()
-    # the interrupt reaches walls only (no terminal here): the box goes on and ends by itself
-    assert supervise([sys.executable, "-c", "import time; time.sleep(1)"]) == 0
+    # the box is in a session of its own, so walls passes the interrupt on to it
+    assert supervise([sys.executable, "-c", "import time; time.sleep(5)"]) == 130
 
 
 def test_descendants_leaves_out_the_file_system_helpers(tmp_path):

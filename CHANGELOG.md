@@ -5,6 +5,9 @@
 ### Hardening (see OPEN-ITEMS-PLAN.md, part C)
 
 - walls records every folder it walls and every read-write mount it gives (`~/.walls/walled`, listed by `walls config walled`). What lies in such a place is treated as something a box may have prepared, also by a launch in another folder: all boxes share one box home. The record is filled once from what earlier versions left (folders with settings, the Slurm ledger, push clones, scratch folders). The first check to use it is the lookup of `apptainer`; a program is also passed over when a link on the way to it lies in such a place.
+- A box no longer holds the terminal walls was started from: it gets a session and a pseudo-terminal of its own, and walls copies bytes between the two. Before, a box could put characters into the terminal's input, which the shell ran after the box had ended (seen on the cluster, front end and compute node; also with output redirected, through `/dev/tty`). This holds for every box, for `walls setup`, `walls claude install` and `update`, and for `walls image pull` and `build`. Ctrl-Z now suspends the program in the box, not walls.
+- The session keyring is replaced before walls first runs a program from an image (it was after the probes for glibc and perl); the probes get a session of their own and no site bind paths.
+- A warning at start when a box has Slurm access and shares the host's processes.
 - `apptainer.extra_args` accepts only arguments that do not add or change a mount. **A configuration with `--bind` or the like there is refused**: use `mounts.ro` and `mounts.rw`.
 
 ### Slurm access: limits a box can read

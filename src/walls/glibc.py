@@ -186,7 +186,8 @@ def _save_cache(data: Dict[str, dict]) -> None:
 
 def probe_command(apptainer: str, image: os.PathLike | str) -> List[str]:
     """Return the command that prints the glibc version of *image*."""
-    return [apptainer, "exec", "--userns", "--contain", "--cleanenv", str(image), "getconf", "GNU_LIBC_VERSION"]
+    return [apptainer, "exec", "--userns", "--contain", "--cleanenv", "--no-mount", "bind-paths,hostfs",
+            str(image), "getconf", "GNU_LIBC_VERSION"]
 
 
 def image_glibc(
@@ -237,6 +238,7 @@ def image_glibc(
             stderr=subprocess.DEVNULL,
             timeout=timeout,
             text=True,
+            start_new_session=True,   # the image's program gets no terminal of ours
         )
     except (OSError, subprocess.SubprocessError):
         return None  # not cached: the runtime failed, which says nothing about the image

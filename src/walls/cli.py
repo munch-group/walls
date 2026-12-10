@@ -15,7 +15,7 @@ from . import glibc as G
 from . import images as I
 from . import provision as P
 from . import walled as W
-from .launch import NO_PRIVATE_PID, Launch, LaunchError, build_command, execute, seed_record
+from .launch import NO_PRIVATE_PID, Launch, LaunchError, build_command, execute, own_keyring, seed_record
 
 _FOLDER_HELP = "Apply to the folder DIR instead of the current folder."
 _GLOBAL_HELP = "Apply globally instead of to the current folder."
@@ -190,6 +190,8 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
 
     broker = None
     session_warnings: List[str] = []
+    if not dry_run:
+        own_keyring()   # before the probes run a program from the image
     try:
         if cfg["slurm"]["enabled"]:
             from . import broker as B  # only needed for a box with Slurm access

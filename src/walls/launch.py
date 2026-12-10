@@ -561,6 +561,25 @@ KEYRING_WARNING = (
 )
 
 
+_keyring_done: Optional[bool] = None
+
+
+def own_keyring() -> bool:
+    """Give this process a new session keyring, once, and warn if that fails.
+
+    Called before the first program from an image runs (the probes that ask
+    an image for its glibc or perl run before the box is prepared), and
+    again harmlessly when the box is.  Everything walls starts afterwards,
+    the host's ``bash -ic`` included, has the empty keyring too.
+    """
+    global _keyring_done
+    if _keyring_done is None:
+        _keyring_done = fresh_session_keyring()
+        if not _keyring_done:
+            print(f"walls: warning: {KEYRING_WARNING}", file=sys.stderr)
+    return _keyring_done
+
+
 def fresh_session_keyring() -> bool:
     """Replace this process's session keyring with a new, empty one.
 
@@ -620,8 +639,7 @@ def prepare(launch: Launch) -> None:
         # including the project's own mount point (the deepest dir).
         Path(launch.scaffold).mkdir(parents=True, exist_ok=True)
     launch.rcfile.write_text(launch.rcfile_text)
-    if not fresh_session_keyring():
-        print(f"walls: warning: {KEYRING_WARNING}", file=sys.stderr)
+    own_keyring()
 
 
 #: Seconds a box gets to end by itself after walls was told to terminate or
@@ -683,16 +701,198 @@ def _signal_all(pids: Iterable[int], signum: int) -> None:
             pass
 
 
-def supervise(argv: Sequence[str], grace: Optional[float] = None) -> int:
+#: Run in the child between the new session and the box: makes the
+#: pseudo-terminal the controlling terminal and hands over to the program.
+#: A program of its own, not code run in the forked walls process: walls may
+#: have threads by then (the Slurm broker), and running Python between fork
+#: and exec in a process with threads is not safe.
+_CTTY_HELPER = (
+    "import fcntl, os, sys, termios\n"
+    "fd = int(sys.argv[1])\n"
+    "os.setsid()\n"
+    "fcntl.ioctl(fd, termios.TIOCSCTTY, 0)\n"
+    "os.close(fd)\n"
+    "os.execv(sys.argv[2], sys.argv[2:])\n"
+)
+
+
+class _Relay:
+    """A pseudo-terminal between the terminal walls runs on and a box.
+
+    The box must not hold the terminal walls was started from.  Where the
+    kernel lets a program put characters into the input of its controlling
+    terminal, a box could type a command there and end itself, and the
+    shell that started walls would run the command.  Redirecting does not
+    help: the controlling terminal comes with the session and can be opened
+    as ``/dev/tty``.
+
+    So the box runs in a session of its own.  If any of walls' standard
+    input, output and error is a terminal, the box gets a pseudo-terminal
+    made here as its controlling terminal and in place of each of those
+    three that is a terminal; the others are passed on unchanged, so that
+    ``walls -- cmd > file`` stays exact.  walls copies the bytes between
+    the real terminal and the pseudo-terminal.
+
+    The real terminal is put into raw mode meanwhile: keys such as Ctrl-C
+    and Ctrl-Z go to the pseudo-terminal as bytes and act on the programs
+    in the box, as they would have on the shared terminal.  When walls is
+    not in the foreground (``walls -- cmd &``) it leaves the terminal's
+    modes and the keyboard alone and only copies output.
+    """
+
+    def __init__(self) -> None:
+        import pty
+        import termios
+
+        self.ttys = [fd for fd in (0, 1, 2) if os.isatty(fd)]
+        #: where the box's output is written: the first of stdout, stderr that is a terminal
+        self.out = next((fd for fd in (1, 2) if fd in self.ttys), None)
+        self.keyboard: Optional[int] = None
+        self._opened: Optional[int] = None
+        self._saved = None
+        if 0 in self.ttys:
+            self.keyboard = 0
+        else:
+            # `x | walls -- less`: the program reads keys from /dev/tty, which
+            # is the pseudo-terminal now, so the keys have to be passed to it.
+            try:
+                self._opened = self.keyboard = os.open("/dev/tty", os.O_RDONLY | os.O_NOCTTY)
+            except OSError:
+                self.keyboard = None
+        self.master, self.slave = pty.openpty()
+        real = self.ttys[0]
+        try:
+            termios.tcsetattr(self.slave, termios.TCSANOW, termios.tcgetattr(real))
+        except termios.error:
+            pass
+        self.resize()
+        if self.keyboard is not None and not self._foreground(self.keyboard):
+            self.keyboard = None
+
+    @staticmethod
+    def _foreground(fd: int) -> bool:
+        try:
+            return os.tcgetpgrp(fd) == os.getpgrp()
+        except OSError:
+            return False
+
+    def resize(self) -> None:
+        """Give the pseudo-terminal the size of the real terminal."""
+        import fcntl
+        import termios
+
+        try:
+            size = fcntl.ioctl(self.ttys[0], termios.TIOCGWINSZ, b"\0" * 8)
+            fcntl.ioctl(self.master, termios.TIOCSWINSZ, size)
+        except OSError:
+            pass
+
+    def stdio(self) -> Dict[str, int]:
+        """The standard input, output and error of the box."""
+        names = ("stdin", "stdout", "stderr")
+        return {name: (self.slave if fd in self.ttys else fd) for fd, name in enumerate(names)}
+
+    def raw(self) -> None:
+        """Put the keyboard's terminal into raw mode (undone by `restore`)."""
+        import termios
+        import tty
+
+        if self.keyboard is None:
+            return
+        try:
+            self._saved = termios.tcgetattr(self.keyboard)
+            tty.setraw(self.keyboard, termios.TCSANOW)
+        except termios.error:
+            self._saved = None
+
+    def restore(self) -> None:
+        """Give the terminal its modes back and discard input that is waiting.
+
+        What a box makes the terminal answer (to a query it printed) would
+        otherwise be read by the shell as typed.
+        """
+        import termios
+
+        if self.keyboard is not None and self._saved is not None:
+            try:
+                termios.tcsetattr(self.keyboard, termios.TCSADRAIN, self._saved)
+                termios.tcflush(self.keyboard, termios.TCIFLUSH)
+            except termios.error:
+                pass
+        self._saved = None
+        for fd in (self.master, self._opened):
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+
+    def _write(self, fd: int, data: bytes) -> bool:
+        while data:
+            try:
+                data = data[os.write(fd, data):]
+            except InterruptedError:
+                continue
+            except OSError:
+                return False
+        return True
+
+    def pump(self, proc: "subprocess.Popen[bytes]") -> None:
+        """Copy bytes both ways until the box has ended and its output is out."""
+        import select
+
+        keyboard = self.keyboard
+        while True:
+            watch = [self.master] + ([keyboard] if keyboard is not None else [])
+            try:
+                ready, _, _ = select.select(watch, [], [], 0.2)
+            except InterruptedError:
+                continue
+            except (OSError, ValueError):
+                return
+            if keyboard in ready:
+                try:
+                    data = os.read(keyboard, 4096)
+                except InterruptedError:
+                    data = None
+                except OSError:
+                    data = b""
+                if data == b"":
+                    keyboard = None          # the terminal is gone; the box hears of it by signal
+                elif data and not self._write(self.master, data):
+                    keyboard = None
+            if self.master in ready:
+                try:
+                    data = os.read(self.master, 65536)
+                except InterruptedError:
+                    continue
+                except OSError:
+                    return                   # every holder of the other end is gone
+                if not data:
+                    return
+                if self.out is not None:
+                    self._write(self.out, data)
+            elif proc.poll() is not None:
+                return                       # ended, and nothing more came within the wait
+
+
+def supervise(argv: Sequence[str], grace: Optional[float] = None,
+              env: Optional[Dict[str, str]] = None) -> int:
     """Run the box as a child, wait for it, and return its exit code.
+
+    The box runs in a session of its own and never holds the terminal walls
+    was started from (see `_Relay`).  Without any terminal it has no
+    controlling terminal at all.
 
     walls stays alive beside the box so that the box ends when walls is told
     to: Apptainer on its own does not see to that.  It passes a signal on to
     the program it started only, and an interactive shell ignores a request
     to terminate; a hang-up it does not pass on at all.
 
-    * Interrupt and quit (Ctrl-C, Ctrl-\\) are left to the terminal, which
-      sends them to the foreground program in the box.
+    * Interrupt and quit: on a terminal, Ctrl-C and Ctrl-\\ reach the box as
+      keys through the pseudo-terminal, which signals the foreground program
+      there.  When walls itself gets the signal (no terminal, or ``kill``),
+      it passes it on to the box's process group.
     * On a request to terminate or a hang-up, every process in the box gets
       that signal and a hang-up (which ends an interactive shell).  What is
       still there after *grace* seconds is killed.
@@ -703,6 +903,8 @@ def supervise(argv: Sequence[str], grace: Optional[float] = None) -> int:
         The Apptainer command.
     grace
         Seconds between asking and killing (default `STOP_GRACE`).
+    env
+        The environment of the command (default: that of walls).
 
     Returns
     -------
@@ -714,7 +916,19 @@ def supervise(argv: Sequence[str], grace: Optional[float] = None) -> int:
     import threading
 
     grace = STOP_GRACE if grace is None else grace
-    proc = subprocess.Popen(list(argv))
+    relay = _Relay() if any(os.isatty(fd) for fd in (0, 1, 2)) else None
+    if relay is None:
+        proc = subprocess.Popen(list(argv), env=env, start_new_session=True)
+    else:
+        try:
+            proc = subprocess.Popen(
+                [sys.executable, "-I", "-S", "-c", _CTTY_HELPER, str(relay.slave), *argv],
+                env=env, pass_fds=(relay.slave,), **relay.stdio())
+        except BaseException:
+            relay.restore()
+            raise
+        finally:
+            os.close(relay.slave)
     stopping = threading.Event()
 
     def stop(signum: int) -> None:
@@ -748,13 +962,32 @@ def supervise(argv: Sequence[str], grace: Optional[float] = None) -> int:
             # not in the handler itself: it waits, and proc.wait() below must go on
             threading.Thread(target=stop, args=(signum,), daemon=True).start()
 
+    def pass_on(signum: int, _frame: object) -> None:
+        # The box is in a session of its own, so a signal for walls' process
+        # group no longer reaches it by itself.
+        try:
+            os.killpg(proc.pid, signum)
+        except OSError:
+            pass
+
+    def on_resize(_signum: int, _frame: object) -> None:
+        if relay is not None:
+            relay.resize()
+
     # Handlers, not SIG_IGN: an ignored signal would stay ignored in the box.
-    handlers = {signal.SIGINT: lambda *_: None, signal.SIGQUIT: lambda *_: None,
+    handlers = {signal.SIGINT: pass_on, signal.SIGQUIT: pass_on,
                 signal.SIGTERM: on_stop, signal.SIGHUP: on_stop}
+    if relay is not None:
+        handlers[signal.SIGWINCH] = on_resize
     old = {s: signal.signal(s, h) for s, h in handlers.items()}
     try:
+        if relay is not None:
+            relay.raw()
+            relay.pump(proc)
         rc = proc.wait()
     finally:
+        if relay is not None:
+            relay.restore()
         for s, h in old.items():
             signal.signal(s, h)
     return rc if rc >= 0 else 128 - rc

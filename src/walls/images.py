@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 from typing import List, Optional, Tuple
 
 from .config import Config, expand
-from .launch import find_apptainer, image_path
+from .launch import find_apptainer, image_path, supervise
 
 
 def image_dir(cfg: Config) -> Path:
@@ -44,9 +43,14 @@ def build_command(
 
 
 def run(cmd: List[str]) -> int:
-    """Run *cmd* (creating the image dir first) and return its exit code."""
+    """Run *cmd* (creating the image dir first) and return its exit code.
+
+    A build runs the sections of a definition file as the user, and a pull
+    runs helper programs; neither gets the terminal walls was started from
+    (see `walls.launch.supervise`).  Ctrl-C still stops it.
+    """
     Path(cmd[-2]).parent.mkdir(parents=True, exist_ok=True)
-    return subprocess.call(cmd)
+    return supervise(cmd)
 
 
 def human_size(n: int) -> str:

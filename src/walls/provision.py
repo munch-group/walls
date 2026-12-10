@@ -20,6 +20,7 @@ from .launch import (
     image_path,
     prepare,
     private_pid_supported,
+    supervise,
 )
 
 #: Official Claude Code installer, run inside a box with HOME = the box home folder.
@@ -218,7 +219,10 @@ def run_in_box(cfg: C.Config, script: str) -> int:
     plain["mounts"] = {"ro": [], "rw": [], "workdir": "/work"}
     launch = build_command(plain, admin, command=["bash", "-c", script])
     prepare(launch)
-    return subprocess.call(launch.argv)
+    # As for any box: a session and terminal of its own.  The script sources
+    # the box home's .bashrc and runs programs from there, which an earlier
+    # box may have written.
+    return supervise(launch.argv)
 
 
 def install_claude(cfg: C.Config) -> int:
