@@ -252,6 +252,11 @@ writes its own client.
 
 ### 3.5 Policy
 
+(Later work, `LIMITS-PLAN.md`: the two counts are kept per walled folder
+under a cap for the user, refusals carry a kind a program can read, an
+`sbatch` that times out is settled through a claim file, and a box can read
+its limits with `walls-limits`.)
+
 One table per command (the letters differ between commands). Each option is
 **allow** (with a per-value regex and canonical form), **ignore with a
 warning on stderr**, or **refuse by name**. Unknown options are refused. The

@@ -131,8 +131,8 @@ The limits are deliberately small by default. Raise them per folder, on the host
 
 | Setting | Default | Limits |
 |---|---|---|
-| `slurm.max_jobs` | 4 | pending and running jobs from boxes, array tasks counted |
-| `slurm.max_submissions_per_day` | 20 | submissions a day |
+| `slurm.max_jobs` | 4 | pending and running jobs from this folder's boxes, array tasks counted |
+| `slurm.max_submissions_per_day` | 20 | `sbatch` calls a day from this folder's boxes (an array is one) |
 | `slurm.max_time` | 00:15:00 | time limit of a job |
 | `slurm.max_cpus` | 1 | CPUs of a job |
 | `slurm.max_mem` | 1G | memory of a job |
@@ -145,7 +145,100 @@ walls config set slurm.max_time 04:00:00
 walls config set slurm.max_mem 16G
 ```
 
-The limits count for you as a user, not per folder. Jobs are single-node batch jobs: there is no `srun` or `salloc` and no GPUs. `sbatch --wait --wrap 'command'` runs one command as a job and returns its exit code. `squeue` and `sacct` show all your jobs; `scancel` and `scontrol show job` work only on jobs submitted from a box. Messages from Slurm about a job, such as a time limit reached, are shown by `walls-job-log JOBID` in the box.
+A box keeps the limits it was started with: a changed setting applies to boxes started after the change.
+
+`slurm.max_jobs` and `slurm.max_submissions_per_day` count what the boxes of one folder have submitted, so a folder with small limits is not held up by the jobs of another. Two settings cap all your folders together, and can only be set globally:
+
+| Setting | Default | Limits |
+|---|---|---|
+| `slurm.user_max_jobs` | `auto` | pending and running jobs from the boxes of all folders |
+| `slurm.user_max_submissions_per_day` | `auto` | `sbatch` calls a day from the boxes of all folders |
+
+`auto` is the largest value the folder setting has anywhere in your configuration (globally, or in any folder), so raising a limit for one folder raises the cap for all of them to at least that. Set a number to fix the cap: `walls config set slurm.user_max_jobs 32 --global`. `walls config show --global` and `walls doctor` show the caps in force and where an `auto` value comes from. The day of the daily counts is the day in UTC.
+
+The limits of a folder keep order between your own folders; they are not a wall between boxes. All boxes of a user share one home folder, so a program in one box can leave something behind that runs in a box of another folder and submits from there. What bounds everything a box can do in Slurm is the pair of caps for all folders. Settings of a folder apply to exactly that folder: a box started in a folder inside it has the global limits.
+
+### What a box can find out
+
+In a box, `walls-limits` prints what may be submitted and how much is left, one `key=value` per line:
+
+```
+format=1
+max_jobs=16
+live_jobs=3
+user_max_jobs=16
+user_live_jobs=5
+jobs_left=11
+max_submissions_per_day=60
+submissions_today=22
+user_max_submissions_per_day=60
+user_submissions_today=22
+submissions_left=38
+max_tasks_per_submission=16
+max_array=16
+max_time_s=900
+default_time_s=900
+max_cpus=1
+max_mem_mb=1024
+default_mem_mb_per_cpu=1024
+account=myproject
+partitions=
+day_ends_s=32020
+day_ends=2026-12-11T00:00:00+00:00
+```
+
+| Key | Meaning |
+|---|---|
+| `format` | `1`. Later versions only add keys; none is renamed, removed or given another meaning. Read the keys by name and skip those you do not know. |
+| `max_jobs`, `live_jobs` | the folder's limit on pending and running jobs (each array task counts), and how many there are |
+| `user_max_jobs`, `user_live_jobs` | the same for all your folders together |
+| `jobs_left` | how many jobs can be added now: the smaller of the two remainders |
+| `max_submissions_per_day`, `submissions_today` | the folder's limit on `sbatch` calls a day, and how many were made today |
+| `user_max_submissions_per_day`, `user_submissions_today` | the same for all your folders together |
+| `submissions_left` | how many more can be made today |
+| `max_tasks_per_submission` | the most tasks one `sbatch` call can ever submit (the smallest of `max_array`, `max_jobs` and `user_max_jobs`) |
+| `max_array` | the most tasks in one array (a number of tasks, not an index) |
+| `max_time_s`, `default_time_s` | the longest time limit of a job, and the one a job gets that asks for none, in seconds |
+| `max_cpus` | the most CPUs of a job (tasks times CPUs per task) |
+| `max_mem_mb`, `default_mem_mb_per_cpu` | the most memory of a job, and the memory per CPU of a job that asks for none (never more than `max_mem_mb` in all), in MiB |
+| `account` | the account every job is charged to; empty when none is set |
+| `partitions` | the partitions a job may name, separated by commas; empty when it may name none |
+| `day_ends_s`, `day_ends` | seconds until the daily counts start again, and that moment in UTC |
+
+Counts are whole numbers. A value holds only letters, digits and `. _ + , : -`, so a shell can read the lines with `while IFS='=' read -r key value`. The limits are those the box was started with. When the jobs cannot be listed (Slurm does not answer), the six keys with counts are left out and the exit code is 75. `walls-limits --help` prints this list in the box. A job's own box has no `walls-limits`, as it has no Slurm access.
+
+### When a submission is refused
+
+When walls itself refuses an `sbatch`, or cannot tell what became of it, exactly one line of the command's stderr starts in one of these ways:
+
+| Line starts with | Exit code | Meaning |
+|---|---|---|
+| `walls: refused (later): ` | 75 | may work after waiting, with nothing changed on the host: a limit on live jobs is reached, or Slurm did not answer |
+| `walls: refused (tomorrow): ` | 76 | may work once the daily counts start again (`day_ends_s`) |
+| `walls: refused (never): ` | 77 | will be refused again until the request or the settings on the host change: an option that is not allowed, a job over a limit, more tasks than can ever fit |
+| `walls: unknown: ` | 74 | walls cannot say whether a job exists; the line names the job id when it is known. Look with `squeue` or `sacct` before submitting again. |
+
+Go by the line, not by the exit code: with `sbatch --wait` the exit code is the job's own, and a job can exit with 75. A refusal from Slurm itself (an invalid account, a QOS limit) comes through with Slurm's exit code and text and has no such line. The other commands (`squeue`, `scancel`, ...) exit with 1 when refused, as before.
+
+A request that can never be accepted is always answered with `never`, also while the counts are used up. `sbatch --test-only` makes the same checks as a real submission, counts included, and submits and counts nothing.
+
+After an `unknown` answer, the same request from the same folder is answered `unknown` again for ten minutes instead of being submitted: programs such as gwf 1.x repeat a failed `sbatch` at once, which would otherwise run a job twice. Change the request, or wait, once you have looked.
+
+If Slurm does not answer an `sbatch` within two minutes, walls gives the submission up and says so with `later`: nothing of that job will run, even if Slurm took it, and it is safe to submit again. If the job had already started by then, the submission counts as made and `sbatch` reports its id as usual.
+
+### Submitting jobs that belong together
+
+There is no way to submit several jobs as "all or none". Where two runs must both be accepted or neither, such as a baseline and a candidate, submit them as one array and let the task number choose:
+
+```bash
+sbatch --array=0-1 --wrap 'if [ "$SLURM_ARRAY_TASK_ID" = 0 ]; then ./baseline.sh; else ./candidate.sh; fi'
+```
+
+An array is accepted or refused as a whole. What this costs: all tasks get the same time limit, memory and CPUs; the array must fit `max_tasks_per_submission` and `jobs_left`; and gwf cannot use it, as it submits one job per target.
+
+### What else differs from plain Slurm
+
+Jobs are single-node batch jobs: there is no `srun` or `salloc` and no GPUs. `sbatch --wait --wrap 'command'` runs one command as a job and returns its exit code. `squeue` and `sacct` show all your jobs; `scancel` and `scontrol show job` work only on jobs submitted from a box. Messages from Slurm about a job, such as a time limit reached, are shown by `walls-job-log JOBID` in the box.
 
 On the host, `walls slurm jobs` lists what boxes have submitted, `walls slurm log` shows every request and why any was refused, and `walls doctor` tells whether Slurm access works for the current folder.
 

@@ -1,6 +1,8 @@
 # Plan: Slurm limits that explain themselves to a box (v2)
 
-Status (2026-12-10): plan, not built. v1 was based on
+Status (2026-12-10): built, phases 0 to 5, one commit each; section 9 says
+where the result differs from the text and what was run on the cluster.
+v1 was based on
 `walls-limits-proposal.md` (written in a box against the installed 0.3.3)
 and checked against the source of 0.3.4 in this repository. v2 takes in
 three adversarial reviews of v1 against the code (security, concurrency and
@@ -534,3 +536,38 @@ Interface and compatibility
   75.
 - One prefix rule, exactly one line.
 - One-array pattern's limits documented.
+
+## 9. As built (2026-12-10)
+
+Where the code differs from the text above:
+
+- **3.0, value cap.** The 4 KiB cap holds for every option value except
+  `--wrap` and `--export`, which keep their 64 KiB (author, 2026-12-10):
+  they become the script and the environment file and never reach Slurm's
+  command line.
+- **3.5, `auto`.** "The global table, the defaults" is read as one value:
+  the global setting, or the built-in default where nothing is set
+  globally. Taking the default as well as a lower global value would have
+  raised the user's bound (I5).
+- **3.4, pruning.** A folder with an `abandoned` claim *and* a job id (a
+  job stopped by the read-back check) is kept like any recorded job
+  (`keep_days`, and while live); only given-up folders without a job id go
+  as soon as no live job carries their number.
+- **3.3/3.4.** The `squeue` that looks for a given-up job runs after the
+  lock is released (3.4), not under it (3.3 counted it into `LOCK_WAIT`).
+- **3.1.** `walls-limits` leaves given-up jobs out of its counts but does
+  not cancel them; only a submission does.
+- **3.2.** Only the first line of a refusal can match the pattern: a later
+  line that would (text that came from the box) is indented by a space.
+- **Client.** The perl client ignores SIGPIPE, so that it reads the answer
+  of a broker that refused the connection at its cap without reading the
+  request.
+
+Section 6, run on the cluster (Slurm 25.11.6, home on NFS 4.2): see
+`OPEN-ITEMS.md`. In short: the claim made with `link()` held in 1500
+three-way races between the front end and two compute nodes and for a
+16-task array; `sbatch` timeouts *can* be produced, with a stand-in `sbatch`
+in `slurm.bin_dir` that submits for real and answers late, and all three
+outcomes were seen; gwf 3.0.0 does not retry `sbatch`, gwf 1.7.2 does (three
+attempts). Not run: a box across midnight UTC, and walls 0.3.4 and this
+version on one ledger at the same time.
