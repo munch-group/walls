@@ -352,10 +352,12 @@ def slurm_prune(days: Optional[int]) -> None:
     except LaunchError as exc:
         _fail(str(exc))
     with _ledger_lock():
-        _states, live = B.job_states([], tools, run)
+        live = B.host_live_jobs(tools, run)
         if live is None:
             _fail("could not list your jobs with squeue, so nothing was removed")
-        removed = B.prune(B.ledger_root(), live, cfg["slurm"]["keep_days"] if days is None else days)
+        removed = B.prune(B.ledger_root(), {j.job_id for j in live},
+                          cfg["slurm"]["keep_days"] if days is None else days,
+                          numbers={j.number for j in live})
     click.echo(f"Removed {removed} job record(s).")
 
 

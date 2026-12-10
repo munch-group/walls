@@ -1071,6 +1071,7 @@ def final_exit_code(sacct_text: str) -> Optional[int]:
     return None if worst is None else min(worst, 255)
 #: Comment the broker puts on every job it submits, followed by the ledger number.
 COMMENT_PREFIX = "walls:"
+_COMMENT_RE = re.compile(r"walls:(\d{1,18})")
 
 
 @dataclass(frozen=True)
@@ -1083,9 +1084,19 @@ class LiveJob:
     comment: str
 
     @property
+    def number(self) -> Optional[int]:
+        """The ledger number in the job's comment, or None for a job no broker submitted.
+
+        The comment must be exactly the prefix and a number: nothing of it
+        is ever used as a path.
+        """
+        m = _COMMENT_RE.fullmatch(self.comment)
+        return int(m.group(1)) if m else None
+
+    @property
     def from_box(self) -> bool:
         """Whether the broker submitted this job."""
-        return self.comment.startswith(COMMENT_PREFIX)
+        return self.number is not None
 
 
 def parse_jobs(text: str) -> List[LiveJob]:

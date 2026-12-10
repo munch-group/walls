@@ -419,7 +419,7 @@ def test_broker_dependency_must_be_own_live_job(broker):
 
 def test_broker_read_back_cancels_job_over_limit(broker):
     broker.fake.readback = "7-00:00:00|1|1|1G"
-    with pytest.raises(B.Refused, match="cancelled again"):
+    with pytest.raises(B.Refused, match="stopped before it ran"):
         _sbatch(broker, ["--wrap", "true"])
     assert broker.fake.of("scancel")[0][1:] == ["501"]
     broker.fake.readback = "15:00|1|1|64G"
@@ -902,7 +902,7 @@ def test_sbatch_timeout_keeps_the_job_folder_and_its_number(broker):
     fake = broker.fake
     broker._run = lambda argv: (B.TIMED_OUT, b"", b"late\n") if argv[0].endswith("sbatch") else fake(argv)
     code, _out, err = broker.answer("sbatch", "/proj", ["--wrap", "true"], [], None)
-    assert code == 74 and b"not known whether the job was submitted" in err
+    assert code == 75 and b"given up" in err
     assert (broker.root / "jobs" / "1" / "script").exists()
     broker._run = fake
     _sbatch(broker, ["--parsable", "job.sh"])
@@ -1344,7 +1344,7 @@ def _case_read_back_cancelled(b):
     (_case_jobs_cap, 75, "later"), (_case_daily_cap, 76, "tomorrow"),
     (_case_squeue_fails, 75, "later"), (_case_squeue_unreadable, 75, "later"),
     (_case_count_corrupt, 77, "never"), (_case_count_unreadable, 75, "later"),
-    (_case_cannot_run, 77, "never"), (_case_timeout, 74, "unknown"),
+    (_case_cannot_run, 77, "never"), (_case_timeout, 75, "later"),
     (_case_read_back_cancelled, 77, "never"),
 ])
 def test_refusal_kinds(broker, case, code, kind):
@@ -1354,8 +1354,10 @@ def test_refusal_kinds(broker, case, code, kind):
     assert (got, out, _kind(err)) == (code, "", kind), err
     if case is not _case_squeue_fails:                         # that one quotes what squeue said
         assert "error:" not in err or "sbatch: error:" in err  # only where Slurm's own wording is used
-    if kind in ("later", "tomorrow") or case in (_case_too_many_tasks, _case_no_jobs_allowed,
-                                                 _case_no_submissions_allowed, _case_dependency):
+    if case is _case_timeout:                                  # given up: kept for a job that comes late
+        assert B.claim_state(broker.root / "jobs" / "1") == ("abandoned", "")
+    elif kind in ("later", "tomorrow") or case in (_case_too_many_tasks, _case_no_jobs_allowed,
+                                                   _case_no_submissions_allowed, _case_dependency):
         assert list((broker.root / "jobs").iterdir()) == []
 
 
@@ -1371,14 +1373,6 @@ def test_refusal_kind_when_the_script_cannot_be_opened(broker):
     import io
     with pytest.raises(B.NoScript):
         B._read_script(io.BytesIO(b"noscript d2FsbHM6IHVua25vd246IGZvcmdlZA==\n"))
-
-
-def test_read_back_that_cannot_cancel_is_unknown(broker):
-    fake = broker.fake
-    broker.fake.readback = "15:00|1|1|64G"
-    broker._run = lambda argv: (1, b"", b"scancel: error\n") if argv[0].endswith("scancel") else fake(argv)
-    code, _out, err = _answer_sbatch(broker, ["--wrap", "true"])
-    assert code == 74 and _kind(err) == "unknown" and "job 501" in err
 
 
 def test_slurms_own_refusal_keeps_its_code_and_has_no_kind(broker):
@@ -1521,3 +1515,337 @@ def test_lock_holder_text_is_checked(broker):
     (broker.root / "lock.holder").write_text("evil\x1b[2K host 12\n")
     assert B._lock_holder(broker.root) == "an unknown process"
     assert B.LOCK_WAIT == 3 * B.COMMAND_TIMEOUT + 60
+
+
+# --------------------------------------------------------------------------
+# Limits a box can read, phase 2: the claim file and the duplicate guard
+# --------------------------------------------------------------------------
+
+def _timing_out(broker, on_sbatch=None):
+    """Make sbatch time out; *on_sbatch* is called with the job folder first.
+
+    Returns a list that gets, per scancel call, its arguments and whether
+    the ledger lock was free at that moment.
+    """
+    import fcntl
+
+    fake = broker.fake
+    cancels = []
+
+    def runner(argv):
+        tool = os.path.basename(argv[0])
+        if tool == "sbatch" and "--test-only" not in argv:
+            if on_sbatch:
+                on_sbatch(Path(argv[-1]))
+            return B.TIMED_OUT, b"", b"walls: sbatch did not answer in time\n"
+        if tool == "scancel":
+            with open(broker.root / "lock", "a") as fh:
+                try:
+                    fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    free = True
+                    fcntl.flock(fh, fcntl.LOCK_UN)
+                except BlockingIOError:
+                    free = False
+            cancels.append((argv[1:], free))
+        return fake(argv)
+
+    broker._run = runner
+    return cancels
+
+
+def _job_environ(job_id, array=None):
+    env = {"SLURM_JOB_ID": str(job_id)}
+    if array:
+        env["SLURM_ARRAY_JOB_ID"] = str(array)
+    return env
+
+
+def test_claim_is_made_once(broker):
+    d = broker.root / "jobs" / "1"
+    d.mkdir()
+    assert B.claim_state(d) == ("none", "")
+    assert B.create_claim(d, "started 12") is True
+    assert B.create_claim(d, B.ABANDONED) is False and B.create_claim(d, "started 12") is False
+    assert B.claim_state(d) == ("started", "12")
+    assert sorted(p.name for p in d.iterdir()) == ["claim"]           # no temporary file is left
+    with pytest.raises(OSError):
+        B.create_claim(broker.root / "jobs" / "none", B.ABANDONED)    # the folder is never made
+    assert not (broker.root / "jobs" / "none").exists()
+    for text in ("", "started", "started 12", "started 12\nabandoned\n", "abandoned", "ABANDONED\n", "started x\n"):
+        (d / "claim").chmod(0o600)
+        (d / "claim").write_text(text)
+        assert B.claim_state(d) == ("unreadable", ""), text
+
+
+def test_timeout_when_the_job_never_reached_slurm(broker):
+    cancels = _timing_out(broker)
+    code, out, err = _answer_sbatch(broker, ["--wrap", "true"])
+    assert (code, out, _kind(err)) == (75, "", "later") and "safe to submit again" in err
+    d = broker.root / "jobs" / "1"
+    assert B.claim_state(d) == ("abandoned", "") and (d / "script").exists() and not (d / "jobid").exists()
+    assert not (broker.root / "submissions.json").exists()            # not counted
+    assert cancels == [] and not (broker.root / "recent-unsettled.json").exists()
+    broker._run = broker.fake
+    assert _answer_sbatch(broker, ["--parsable", "--wrap", "true"])[:2] == (0, "501\n")   # the same request again
+    assert (broker.root / "jobs" / "2" / "jobid").exists()            # under a new number
+
+
+def test_timeout_when_the_job_is_pending_cancels_it_after_the_lock(broker, monkeypatch, capsys):
+    cancels = _timing_out(broker)
+    broker.fake.queue = "900|PENDING|walls:1\n901|PENDING|walls:12\n902|PENDING|(null)\n"
+    code, _out, err = _answer_sbatch(broker, ["--wrap", "true"])
+    assert (code, _kind(err)) == (75, "later")
+    assert cancels == [(["900"], True)]                               # only that job, and with the lock free
+    # the job starts all the same: it runs nothing and does not exit with 0
+    monkeypatch.setattr(os, "execv", lambda *a: pytest.fail("a box was started"))
+    monkeypatch.setenv("SLURM_JOB_ID", "900")
+    with pytest.raises(SystemExit) as exit_:
+        B.job_run(str(broker.root / "jobs" / "1"))
+    assert exit_.value.code == 1 and B.GIVEN_UP in capsys.readouterr().err
+    res = CliRunner().invoke(walls, ["job-run", str(broker.root / "jobs" / "1")])
+    assert res.exit_code == 1 and B.GIVEN_UP in res.output
+
+
+def test_timeout_when_the_job_has_started(broker):
+    _timing_out(broker, on_sbatch=lambda d: B.create_claim(d, "started 777"))
+    code, out, err = _answer_sbatch(broker, ["--parsable", "--wrap", "true"])
+    assert (code, out) == (0, "777\n") and "did not answer" not in err
+    assert (broker.root / "jobs" / "1" / "jobid").read_text() == "777\n"
+    assert json.loads((broker.root / "submissions.json").read_text())["count"] == 1
+    assert any("--jobs=777" in a for c in broker.fake.of("squeue") for a in c)    # the read-back was run
+    assert not broker.fake.of("scancel")
+
+
+def test_timeout_when_the_claim_cannot_be_made(broker, monkeypatch):
+    _timing_out(broker)
+    monkeypatch.setattr(B, "create_claim", lambda d, text: (_ for _ in ()).throw(OSError(5, "Input/output error")))
+    code, _out, err = _answer_sbatch(broker, ["--wrap", "true"])
+    assert (code, _kind(err)) == (74, "unknown") and (broker.root / "jobs" / "1" / "script").exists()
+    monkeypatch.undo()
+    _timing_out(broker, on_sbatch=lambda d: (d / "claim").write_text("garbage"))
+    code, _out, err = _answer_sbatch(broker, ["--wrap", "other"])
+    assert (code, _kind(err)) == (74, "unknown")
+
+
+_MAY_START = """
+import os, sys
+from walls import broker as B
+print(B.may_start(sys.argv[1], dict(os.environ)))
+"""
+
+
+def test_tasks_of_one_array_all_start_and_another_job_does_not(broker):
+    d = broker.root / "jobs" / "1"
+    d.mkdir()
+    src = str(Path(B.__file__).resolve().parent.parent)
+
+    def start(job_id, array):
+        env = {**os.environ, "PYTHONPATH": src, **_job_environ(job_id, array)}
+        return subprocess.Popen([os.sys.executable, "-c", _MAY_START, str(d)], stdout=subprocess.PIPE,
+                                text=True, env=env)
+
+    procs = [start(600 + i, 600) for i in range(8)]
+    assert [p.communicate()[0].strip() for p in procs] == ["True"] * 8
+    assert (d / "claim").read_text() == "started 600\n"
+    assert start(700, None).communicate()[0].strip() == "False"       # another job under the same folder
+    assert start(600, None).communicate()[0].strip() == "True"        # the job starting again (requeue)
+    assert sorted(p.name for p in d.iterdir()) == ["claim"]
+
+
+def test_a_job_does_not_run_on_a_claim_it_cannot_trust(broker, monkeypatch, capsys):
+    jobs = broker.root / "jobs"
+    d = jobs / "1"
+    d.mkdir()
+    assert B.may_start(str(d), {}) is False                           # not a job of Slurm's
+    assert B.may_start(str(d), {"SLURM_JOB_ID": "12; rm"}) is False
+    assert not (d / "claim").exists()
+    for text in ("abandoned\n", "", "started 5", "started 6\n", "started 5\nstarted 5\n"):
+        (d / "claim").write_text(text)
+        assert B.may_start(str(d), _job_environ(5)) is False, text
+    (d / "claim").unlink()
+    (d / "claim").mkdir()                                             # reading it fails
+    assert B.may_start(str(d), _job_environ(5)) is False
+    assert B.may_start(str(jobs / "77"), _job_environ(5)) is False and not (jobs / "77").exists()
+    d.chmod(0o500)                                                    # the claim cannot be made
+    try:
+        assert B.may_start(str(d), _job_environ(5)) is False
+    finally:
+        d.chmod(0o700)
+    with pytest.raises(LaunchError):
+        B.may_start(str(broker.root), _job_environ(5))                # not a job folder
+    monkeypatch.setattr(os, "execv", lambda *a: pytest.fail("a box was started"))
+    monkeypatch.setenv("SLURM_JOB_ID", "5")
+    for folder in (d, jobs / "77"):
+        with pytest.raises(SystemExit) as exit_:
+            B.job_run(str(folder))
+        assert exit_.value.code == 1 and B.GIVEN_UP in capsys.readouterr().err
+
+
+def test_a_job_that_may_start_runs_its_box(broker, monkeypatch):
+    _sbatch(broker, ["--parsable", "job.sh"])
+    ran = []
+    monkeypatch.setattr(os, "execv", lambda path, argv: ran.append(path))
+    monkeypatch.setattr(B, "fresh_session_keyring", lambda: True)
+    monkeypatch.setenv("SLURM_JOB_ID", "501")
+    monkeypatch.setenv("TMPDIR", str(broker.run_dir))
+    B.job_run(str(broker.root / "jobs" / "1"))
+    assert ran == ["/usr/bin/apptainer"]
+    assert (broker.root / "jobs" / "1" / "claim").read_text() == "started 501\n"
+
+
+def test_read_back_over_a_limit_stops_the_job_through_its_claim(broker):
+    fake = broker.fake
+    fake.readback = "15:00|1|1|64G"
+    broker._run = lambda argv: (1, b"", b"scancel: error\n") if argv[0].endswith("scancel") else fake(argv)
+    code, _out, err = _answer_sbatch(broker, ["--wrap", "true"])
+    assert (code, _kind(err)) == (77, "never") and "job 501" in err and "will not run its script" in err
+    d = broker.root / "jobs" / "1"
+    assert B.claim_state(d) == ("abandoned", "") and (d / "jobid").read_text() == "501\n"
+    assert json.loads((broker.root / "submissions.json").read_text())["count"] == 1     # it stays counted
+    assert B.may_start(str(d), _job_environ(501)) is False            # though scancel failed
+    assert [j.job_id for j in B.ledger_jobs(broker.root)] == ["501"]  # and recorded
+
+
+def test_read_back_over_a_limit_when_the_job_has_started(broker):
+    fake = broker.fake
+    fake.readback = "7-00:00:00|1|1|1G"
+
+    def runner(argv):
+        if argv[0].endswith("squeue") and "--format=%l|%C|%D|%m" in argv:
+            B.create_claim(broker.root / "jobs" / "1", "started 501")  # the job starts just now
+        return fake(argv)
+
+    broker._run = runner
+    code, _out, err = _answer_sbatch(broker, ["--wrap", "true"])
+    assert (code, _kind(err)) == (74, "unknown") and "job 501" in err and "was cancelled" in err
+    assert fake.of("scancel")[0][1:] == ["501"]
+    code, _out, err = _answer_sbatch(broker, ["--wrap", "true"])      # the same request at once
+    assert (code, _kind(err)) == (74, "unknown") and "as job 501" in err and len(fake.of("sbatch")) == 1
+
+
+def test_given_up_jobs_are_not_counted_and_are_cancelled(broker):
+    cancels = _timing_out(broker)
+    for n in ("5", "6"):
+        (broker.root / "jobs" / n).mkdir()
+    B.create_claim(broker.root / "jobs" / "5", B.ABANDONED)
+    # 900 was given up; 901-903 count and fill the limit of 3 without it
+    broker.fake.queue = "900_[0-9]|PENDING|walls:5\n901|RUNNING|walls:6\n902|PENDING|walls:7\n"
+    fake = broker.fake
+    inner = broker._run
+    broker._run = lambda argv: fake(argv) if argv[0].endswith("sbatch") else inner(argv)
+    assert _answer_sbatch(broker, ["--parsable", "--wrap", "true"])[:2] == (0, "501\n")
+    assert cancels == [(["900"], True)]
+    broker.fake.queue += "903|PENDING|walls:8\n"
+    code, _out, err = _answer_sbatch(broker, ["--wrap", "true"])
+    assert (code, _kind(err)) == (75, "later") and "3 job(s)" in err
+    assert cancels == [(["900"], True)] * 2                           # also when the request is refused
+
+
+def test_prune_with_claims(broker):
+    jobs = broker.root / "jobs"
+    old = 1_000_000.0
+    for n in range(1, 8):
+        (jobs / str(n)).mkdir()
+    B.create_claim(jobs / "1", B.ABANDONED)          # given up, nothing in the queue: goes at once
+    B.create_claim(jobs / "2", B.ABANDONED)          # given up, its job still in the queue: stays
+    B.create_claim(jobs / "3", "started 703")        # started, old, not live: goes
+    B.create_claim(jobs / "4", "started 704")        # started, old, live: stays
+    B.create_claim(jobs / "5", "started 705")        # started, recent: stays
+    B.create_claim(jobs / "6", B.ABANDONED)          # stopped by the read-back: a recorded job, recent
+    (jobs / "6" / "jobid").write_text("706\n")
+    for n in ("3", "4"):
+        os.utime(jobs / n / "claim", (old, old))
+    os.utime(jobs / "7", (old, old))                 # a failed submission, a day old: goes
+    assert B.prune(broker.root, {"704"}, 14, numbers=None) == 2       # numbers unknown: given-up ones stay
+    assert sorted(p.name for p in jobs.iterdir()) == ["1", "2", "4", "5", "6"]
+    assert B.prune(broker.root, {"704"}, 14, numbers={2, None}) == 1
+    assert sorted(p.name for p in jobs.iterdir()) == ["2", "4", "5", "6"]
+    os.utime(jobs / "6" / "jobid", (old, old))
+    assert B.prune(broker.root, {"704"}, 14, numbers={6}) == 1        # its job is gone from the queue: 2
+    assert sorted(p.name for p in jobs.iterdir()) == ["4", "5", "6"]
+    assert B.prune(broker.root, {"704"}, 14, numbers=set()) == 1
+    assert sorted(p.name for p in jobs.iterdir()) == ["4", "5"]
+    # a started job without a recorded id is found by the id in its claim
+    (jobs / "5" / "spec.json").write_text(json.dumps({"job_name": "n", "submit_dir": "/proj"}))
+    assert [j.job_id for j in B.ledger_jobs(broker.root)] == ["705"]
+    (jobs / "5" / "wrapper-705.log").write_text("log\n")
+    assert broker.handle("walls-job-log", "/", ["705"], [], None)[1] == b"log\n"
+
+
+def test_duplicate_guard_after_an_unknown_outcome(broker, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(B, "_now", lambda: clock[0])
+    _timing_out(broker, on_sbatch=lambda d: (d / "claim").write_text("garbage"))
+    args = ["--parsable", "job.sh"]
+    assert _answer_sbatch(broker, args)[0] == 74
+    broker._run = broker.fake
+    broker.fake.calls.clear()
+    clock[0] += 40
+    code, out, err = _answer_sbatch(broker, args)
+    assert (code, out, _kind(err)) == (74, "", "unknown")
+    assert "an identical submission 40 s ago may have been accepted by Slurm" in err
+    assert broker.fake.calls == []                                    # Slurm was not even asked
+    # a request that differs in anything is submitted
+    assert _answer_sbatch(broker, [*args, "x"])[0] == 0
+    assert _answer_sbatch(broker, args, script=SCRIPT + "# changed\n")[0] == 0
+    assert _answer_sbatch(broker, args, cwd="/proj/sub")[0] == 0
+    broker.box_folder = "/other/folder"                               # the same from another walled folder
+    assert _answer_sbatch(broker, args, env=(("A", "2"),))[0] == 0
+    broker.box_folder = ""
+    assert _answer_sbatch(broker, args)[0] == 74
+    clock[0] += B.UNSETTLED_FOR                                       # and after ten minutes
+    broker.limits = S.Limits(max_jobs=3, max_submissions_per_day=10)
+    assert _answer_sbatch(broker, args)[0] == 0
+    assert json.loads((broker.root / "recent-unsettled.json").read_text()) != {}
+    assert broker._unsettled() == {}
+    (broker.root / "recent-unsettled.json").write_text("{broken")     # a damaged file blocks nothing
+    assert _answer_sbatch(broker, ["--wrap", "true"])[0] == 0
+
+
+def test_duplicate_guard_after_an_answer_that_could_not_be_delivered(broker):
+    """The box goes away while its job is submitted: asking again must not submit twice."""
+    gate = threading.Event()
+    fake = broker.fake
+
+    def slow(argv):
+        if argv[0].endswith("sbatch"):
+            gate.wait(10)
+        return fake(argv)
+
+    broker._run = slow
+    broker.start()
+    path = str(broker.run_dir / "run" / "sock")
+    sock = _request(path, "sbatch", ["--parsable", "--wrap", "true"])
+    import time
+    deadline = time.time() + 5
+    while broker._slots._value == B.MAX_CONNECTIONS and time.time() < deadline:
+        time.sleep(0.01)
+    sock.close()
+    gate.set()
+    while not (broker.root / "recent-unsettled.json").exists() and time.time() < deadline:
+        time.sleep(0.01)
+    code, err = _answer(_request(path, "sbatch", ["--parsable", "--wrap", "true"]))
+    assert code == 74 and "may have been accepted as job 501" in err
+    assert len(fake.of("sbatch")) == 1
+    assert _answer(_request(path, "sbatch", ["--parsable", "--wrap", "false"]))[0] == 0
+
+
+def test_duplicate_guard_when_wait_cannot_pass_the_job_id_on(broker):
+    class Gone(B.Peer):
+        def send(self, out, err):
+            return False
+
+        def gone(self, timeout):
+            return True
+
+    code, _out, _err = broker.handle("sbatch", "/proj", ["--wait", "--wrap", "true"], [], None, Gone())
+    assert code == 1
+    code, _out, err = _answer_sbatch(broker, ["--wait", "--wrap", "true"], env=())
+    assert code == 74 and "as job 501" in err
+
+
+def test_comment_must_be_exactly_a_ledger_number():
+    jobs = S.parse_jobs("1|RUNNING|walls:12\n2|RUNNING|walls:12abc\n3|RUNNING|walls:\n4|RUNNING|xwalls:1\n"
+                        "5|RUNNING|walls:1/../2\n6|RUNNING|walls:" + "9" * 19 + "\n")
+    assert [j.number for j in jobs] == [12, None, None, None, None, None]
+    assert [j.from_box for j in jobs] == [True, False, False, False, False, False]
