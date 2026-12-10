@@ -44,7 +44,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
-from . import shim, slurm
+from . import shim, slurm, walled
 from . import config as C
 from .config import Config, cache_dir, walls_home
 from .launch import Launch, LaunchError, RCFILE_IN_BOX, fresh_session_keyring, supervise
@@ -706,6 +706,9 @@ class JobTemplate:
     rcfile_text: str
     #: Empty folder tree that must exist before the box starts (or None).
     scaffold: Optional[str]
+    #: The mounts that come from the host ``PATH``: a job leaves one out if
+    #: it has changed by the time the job starts; any other change fails the job.
+    path_mounts: List[str] = field(default_factory=list)
 
 
 class Broker:
@@ -1134,6 +1137,7 @@ class Broker:
                 "version": 1,
                 "argv": self.template.argv,
                 "scaffold": self.template.scaffold,
+                "path_mounts": list(self.template.path_mounts),
                 "cwd": plan.chdir if plan.chdir and plan.chdir.startswith("/") else
                        os.path.normpath(os.path.join(cwd, plan.chdir or ".")),
                 "submit_dir": cwd,
@@ -1989,6 +1993,79 @@ def may_start(spec_dir: str, environ: Dict[str, str]) -> bool:
         return False
 
 
+def recheck_mounts(argv: List[str], path_mounts: Optional[Sequence[str]],
+                   log: Callable[[str], None]) -> List[str]:
+    """Look again at every folder a job's stored command mounts.
+
+    The command was checked when the box that submitted the job started.
+    The job starts hours later, and a box can have changed its folder
+    meanwhile: every folder mounted from the host must still be a folder
+    and its own real path.
+
+    Parameters
+    ----------
+    argv
+        The stored Apptainer command, up to the image.
+    path_mounts
+        The mounts that come from the host ``PATH`` (None for a job stored
+        by a version that did not say: all are then taken as asked for).
+    log
+        Called with a line for each mount that is left out.
+
+    Returns
+    -------
+    :
+        The command, without the ``PATH`` mounts that have changed.
+
+    Raises
+    ------
+    LaunchError
+        If the walled folder or a mount the user asked for has changed, a
+        stored mount cannot be read, or the image is no longer a file of
+        its own outside every place a box can write.
+    """
+    home = os.path.realpath(walls_home())
+    optional = set(path_mounts or ())
+    out: List[str] = []
+    skip = False
+    for i, arg in enumerate(argv):
+        if skip:
+            skip = False
+            continue
+        if arg != "--bind" or i + 1 >= len(argv):
+            out.append(arg)
+            continue
+        value = argv[i + 1]
+        parts = value.split(":")
+        if len(parts) not in (2, 3) or not parts[0].startswith("/") or "," in value or "\\" in value:
+            raise LaunchError(f"the job's stored mount {walled.printable(value)} cannot be read; "
+                              "the job does not start")
+        source = parts[0]
+        skip = True
+        if _is_within(source, home) or parts[1] == RCFILE_IN_BOX:
+            # walls' own files: the box cannot reach WALLS_HOME, and the
+            # rcfile is replaced by the job's own copy in the ledger
+            out += [arg, value]
+            continue
+        if os.path.realpath(source) == source and os.path.isdir(source):
+            out += [arg, value]
+        elif source in optional:
+            log(f"walls: the PATH folder {walled.printable(source)} has changed since the job was "
+                "submitted (it is a link now, or gone) and is not mounted in this job")
+        else:
+            raise LaunchError(
+                f"{walled.printable(source)} was a folder when the job was submitted and is now a link "
+                "or gone. walls does not mount where a link leads; the job does not start.")
+    image = out[-1]
+    places = [e.path for e in walled.entries()]
+    inside = next((p for form in walled.steps(image) for p in places if _is_within(form, p)), None)
+    if inside or os.path.realpath(image) != image or not os.path.isfile(image):
+        where = f" (it is in {inside}, which a box can write)" if inside else ""
+        raise LaunchError(f"the image {walled.printable(image)} is no longer a file of its own outside "
+                          f"what boxes can write{where}; the job does not start")
+    return out
+
+
 def job_argv(spec_dir: str, environ: Dict[str, str]) -> Tuple[List[str], str, str]:
     """Build the command that runs a submitted job in a box.
 
@@ -2020,9 +2097,10 @@ def job_argv(spec_dir: str, environ: Dict[str, str]) -> Tuple[List[str], str, st
         spec = json.load(fh)
     if spec.get("version") != 1:
         raise LaunchError(f"{spec_path}/spec.json was written by another version of walls")
-    argv = list(spec["argv"])
+    argv = recheck_mounts(list(spec["argv"]), spec.get("path_mounts"),
+                          lambda line: print(line, file=sys.stderr))
     image = argv.pop()
-    tmp = environ.get("TMPDIR") or "/tmp"
+    tmp = os.path.realpath(environ.get("TMPDIR") or "/tmp")
     work = os.path.join(tmp, "walls-work")
     argv[argv.index("--workdir") + 1] = work
     argv = [os.path.join(spec_path, "rcfile") + f":{RCFILE_IN_BOX}:ro" if a.endswith(f":{RCFILE_IN_BOX}:ro") else a
@@ -2163,7 +2241,8 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
     _root, _wrapper, stubs = ensure_ledger()
     job = build(slurm_bin=str(stubs), pass_env=False, command=(), aliases=[], host_prompt="",
                 apptainer=apptainer, private_pid=True)
-    template = JobTemplate(argv=job.box_argv, rcfile_text=job.rcfile_text, scaffold=job.scaffold)
+    template = JobTemplate(argv=job.box_argv, rcfile_text=job.rcfile_text, scaffold=job.scaffold,
+                           path_mounts=list(job.path_mounts))
     run_dir = make_run_dir([str(probe.cwd), *probe.mounts])
     try:
         launch = build(slurm_bin=str(run_dir / "bin"), slurm_run=str(run_dir / "run"))

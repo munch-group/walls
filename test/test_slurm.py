@@ -336,8 +336,10 @@ def broker(env):
     run = env["tmp"] / "run"
     (run / "run").mkdir(parents=True)
     (run / "bin").mkdir()
+    image = env["tmp"] / "img.sif"
+    image.write_text("sif")
     template = B.JobTemplate(argv=["/usr/bin/apptainer", "exec", "--workdir", "/w", "--bind",
-                                   "/x/walls.bashrc:/walls/bashrc:ro", "/img.sif"],
+                                   "/x/walls.bashrc:/walls/bashrc:ro", str(image)],
                              rcfile_text="# rc\n", scaffold=None)
     tools = {t: f"/usr/bin/{t}" for t in B.TOOLS}
     b = B.Broker(S.Limits(max_jobs=3, max_submissions_per_day=4), tools, template, run, runner=fake,
@@ -528,7 +530,7 @@ def test_job_argv(broker, env):
     assert f"{job_dir}/rcfile:/walls/bashrc:ro" in argv and "/x/walls.bashrc:/walls/bashrc:ro" not in argv
     assert "--pid" in argv and "--ipc" in argv
     assert f"{job_dir}/script:/walls/job/script:ro" in argv
-    k = argv.index("/img.sif")
+    k = argv.index(str(env["tmp"] / "img.sif"))
     assert argv[k + 1:k + 3] == ["bash", "-c"] and argv[k + 4:] == ["walls", "/walls/job/script", "x"]
     assert vars_path == "/tmp/501/walls-job-vars"
     assert "export SLURM_JOB_ID=501\n" in vars_text and "export SLURM_SUBMIT_DIR=/proj\n" in vars_text

@@ -341,3 +341,84 @@ def test_an_image_is_not_pulled_or_built_into_a_walled_folder(env, monkeypatch):
         with pytest.raises(LaunchError, match="a folder a box can write to"):
             make()
     assert I.pull_command(cfg, "docker://x", "plain")[-2].endswith("/.walls/images/plain.sif")
+
+
+# --- a job looks again when it starts ---------------------------------------------------
+
+@pytest.fixture
+def stored(env):
+    """A stored job command with a walled folder, an asked-for mount and a PATH mount."""
+    from walls import broker as B
+    data, tools, image = env["tmp"] / "data", env["tmp"] / "opt" / "tools", env["tmp"] / "img.sif"
+    for d in (data, tools):
+        d.mkdir(parents=True)
+    image.write_text("sif")
+    argv = ["/usr/bin/apptainer", "exec", "--workdir", "/w",
+            "--bind", f"{env['home']}/.walls/work/x/walls.bashrc:/walls/bashrc:ro",
+            "--bind", f"{data}:{data}:ro", "--bind", f"{tools}:{tools}:ro",
+            "--bind", f"{env['proj']}:{env['proj']}:rw", str(image)]
+    return {"B": B, "argv": argv, "data": data, "tools": tools, "image": image, "lines": []}
+
+
+def _recheck(stored, path_mounts="tools"):
+    mounts = [str(stored["tools"])] if path_mounts == "tools" else path_mounts
+    return stored["B"].recheck_mounts(stored["argv"], mounts, stored["lines"].append)
+
+
+def test_a_job_whose_mounts_are_unchanged_starts_with_all_of_them(stored):
+    assert _recheck(stored) == stored["argv"] and not stored["lines"]
+
+
+def test_a_job_leaves_out_a_path_mount_that_became_a_link(env, stored):
+    stored["tools"].rmdir()
+    stored["tools"].symlink_to(env["secret"])
+    argv = _recheck(stored)
+    assert not any(str(stored["tools"]) in a for a in argv) and str(stored["data"]) in " ".join(argv)
+    assert len(stored["lines"]) == 1 and "is not mounted in this job" in stored["lines"][0]
+
+
+@pytest.mark.parametrize("which", ["data", "proj"])
+def test_a_job_fails_when_an_asked_for_mount_or_the_walled_folder_became_a_link(env, stored, which):
+    target = stored["data"] if which == "data" else env["proj"]
+    target.rmdir()
+    target.symlink_to(env["secret"])
+    with pytest.raises(LaunchError, match="is now a link or gone"):
+        _recheck(stored)
+
+
+def test_a_job_stored_without_the_list_of_path_mounts_treats_all_as_asked_for(env, stored):
+    stored["tools"].rmdir()
+    stored["tools"].symlink_to(env["secret"])
+    with pytest.raises(LaunchError, match="is now a link or gone"):
+        _recheck(stored, path_mounts=None)
+
+
+def test_a_job_fails_on_a_stored_mount_that_does_not_split(stored):
+    stored["argv"][7] = "/a,/b:/c:rw"
+    with pytest.raises(LaunchError, match="cannot be read"):
+        _recheck(stored)
+
+
+def test_a_job_fails_when_its_image_became_a_folder_a_link_or_box_writable(env, stored):
+    real = env["tmp"] / "other.sif"
+    stored["image"].rename(real)
+    stored["image"].symlink_to(real)
+    with pytest.raises(LaunchError, match="no longer a file of its own"):
+        _recheck(stored)
+    stored["image"].unlink()
+    stored["image"].mkdir()
+    with pytest.raises(LaunchError, match="no longer a file of its own"):
+        _recheck(stored)
+    stored["image"].rmdir()
+    stored["image"].write_text("sif")
+    W.add(env["tmp"], "folder")                 # the image now lies in a walled folder
+    with pytest.raises(LaunchError, match="which a box can write"):
+        _recheck(stored)
+
+
+def test_the_stored_job_names_its_path_mounts(env):
+    """The key in spec.json that tells a PATH mount from one the user asked for."""
+    import inspect
+    from walls import broker as B
+    assert '"path_mounts": list(self.template.path_mounts)' in inspect.getsource(B.Broker)
+    assert "path_mounts=list(job.path_mounts)" in inspect.getsource(B.open_session)
