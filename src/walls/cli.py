@@ -7,7 +7,11 @@ import sys
 from pathlib import Path
 from typing import List, Optional, Sequence
 
-import click
+from . import selfcheck
+
+selfcheck.at_start()   # before anything outside the standard library is imported
+
+import click  # noqa: E402
 
 from . import __version__
 from . import config as C
@@ -748,6 +752,7 @@ def config() -> None:
       shell.import_aliases, shell.import_color_aliases, shell.prompt,
       shell.prompt_prefix, shell.env_pass
       path.mount_host_path, path.exclude
+      install.allow_writable   (global only)
       slurm.enabled, slurm.max_jobs, slurm.max_submissions_per_day,
       slurm.max_time, slurm.max_cpus, slurm.max_mem, slurm.max_array,
       slurm.partitions, slurm.account,

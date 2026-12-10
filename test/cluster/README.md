@@ -9,6 +9,7 @@ written. They run walls from this checkout's `src` with `python -P`.
     python test/cluster/terminal.py DIR       # a box cannot type into the terminal walls runs on
     python test/cluster/mounts.py DIR         # a box does not get mounted what another box linked to (fresh DIR)
     python test/cluster/hostprograms.py DIR   # nothing a box planted is run on the host; APPTAINER_BIND has no effect (fresh DIR)
+    python test/cluster/selfinstall.py DIR    # no box from an installation of walls that a box can write (fresh DIR)
     python test/cluster/usual.py DIR          # prompt, window size, Ctrl-C, Ctrl-Z, TERM and HUP still work
 
 The rules they follow are in `OPEN-ITEMS-PLAN.md`, section S. What was run

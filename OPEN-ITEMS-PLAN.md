@@ -397,7 +397,11 @@ Each has a recommendation; the step named waits for the answer.
   git; the same with the programs planted in another walled folder than
   the one launched in; with `EDITOR` unset, a planted `which`, `vim` and
   `nano` are not run; planted `squashfuse` and `fuse-overlayfs` are not run by Apptainer; `walls image pull` still uses `APPTAINER_CACHEDIR` (S1 needs it).
-- **C5. walls installed where a box can write.** A plain launch does not
+- **C5. walls installed where a box can write.** *Built 2026-12-10
+  (`selfcheck.py`; `test/cluster/selfinstall.py`). The setting is
+  `install.allow_writable`. The Slurm enable check keeps its own look at
+  the same paths. Not run: real pixi global, conda and `pip --user`
+  installs of this version.* A plain launch does not
   look; only Slurm access does. Refuse a launch, with a setting to
   override, when `sys.executable` (as started and resolved), the script
   walls was started as, `sys.prefix`, `sys.base_prefix`, the walls package

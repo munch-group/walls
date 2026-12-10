@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence
 
-from . import hostenv, walled
+from . import hostenv, selfcheck, walled
 from .config import Config, ConfigError, check_extra_args, expand, load_raw, walls_home
 from .shellenv import (
     _is_within, box_prompt, capture_host_shell, color_aliases, host_path_mounts, render_rcfile,
@@ -81,6 +81,8 @@ class Launch:
     environ: Dict[str, str] = field(default_factory=dict)
     #: What was not handed on to Apptainer, as lines for ``walls doctor``.
     left_out: List[str] = field(default_factory=list)
+    #: The setting ``install.allow_writable`` (see `walls.selfcheck`).
+    allow_writable_install: bool = False
 
     def env(self) -> Dict[str, str]:
         """The environment to start Apptainer with."""
@@ -676,6 +678,7 @@ def build_command(
                 (str(claude_home), "home"), (str(work_root), "work")],
         environ=box_env,
         left_out=left_out,
+        allow_writable_install=bool(cfg.get("install", {}).get("allow_writable", False)),
     )
 
 
@@ -807,6 +810,11 @@ def prepare(launch: Launch) -> None:
         namespace and this host does not allow that.  If the host could not
         be tested, the box is started and Apptainer decides.
     """
+    rw_mounts = [m for m, mode in launch.mounts.items() if mode == "rw" and m != str(launch.cwd)]
+    why = selfcheck.install_problem(hostenv.checker([launch.cwd, *rw_mounts]), rw_mounts,
+                                    allow=launch.allow_writable_install)
+    if why:
+        raise LaunchError(why)
     if not launch.image.exists():
         raise LaunchError(
             f"image {launch.image} not found; run 'walls image pull' (or 'walls setup') first"

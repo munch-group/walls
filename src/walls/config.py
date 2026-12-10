@@ -62,6 +62,11 @@ DEFAULTS: Config = {
         "mount_host_path": True,
         "exclude": ["/bin", "/sbin", "/usr/*", "/opt/apptainer*", "/opt/singularity*"],
     },
+    # walls refuses to start a box when its own installation lies where a
+    # box can write (see walls.selfcheck).  True switches that off.
+    "install": {
+        "allow_writable": False,
+    },
     # Slurm access from a box, through a broker that walls runs outside the
     # box.  max_jobs and max_submissions_per_day count what the boxes of one
     # folder submit; the user_ settings cap all boxes of the user together.
@@ -88,6 +93,7 @@ PATH_LIST_KEYS = {"mounts.ro", "mounts.rw"}
 PATH_KEYS = {"paths.home", "paths.work", "paths.images"}
 #: Keys that may not be overridden per folder.
 GLOBAL_ONLY_KEYS = {"paths.home", "paths.work", "paths.images", "slurm.bin_dir", "slurm.keep_days",
+                    "install.allow_writable",
                     "slurm.user_max_jobs", "slurm.user_max_submissions_per_day"}
 #: Keys that hold a whole number or ``"auto"``, with the folder setting that
 #: ``auto`` is worked out from (see `user_caps`).

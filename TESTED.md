@@ -5,6 +5,26 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. (The records of earlier runs are still in `OPEN-ITEMS.md`
 and move here with step E2 of `OPEN-ITEMS-PLAN.md`.)
 
+## 2026-12-10: walls installed where a box can write (plan C5)
+
+Cluster front end (`--no-private-pid`), a `WALLS_HOME` of its own, real
+boxes. A copy of walls' source in a walled folder B stands for "walls
+installed in B's environment".
+
+    test/cluster/setup.sh DIR
+    python test/cluster/selfinstall.py DIR --no-private-pid
+
+- walls from outside starts a box in B and in A.
+- walls from B's copy, started in A: refused before any box; `--version`
+  from there still runs.
+- `--rw <walls' own source folder>`: refused.
+- `python -m walls` in A with a `click.py` planted in A: refused with exit
+  code 2 and the planted module was not imported.
+- With `install.allow_writable = true`, walls from B's copy starts a box.
+
+The code before this step started a box in every one of these cases (it
+had no such check outside Slurm access); that was not run again.
+
 ## 2026-12-10: host programs and their environment (plan C4)
 
 Cluster front end (`--no-private-pid`) and compute node `cn-1045` (through
