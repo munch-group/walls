@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import os
 import shlex
-from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import walled
 from .config import walls_home
@@ -225,27 +225,30 @@ def editor_command(environ: Optional[Dict[str, str]] = None,
                    also: Sequence[os.PathLike | str] = ()) -> List[str]:
     """The editor to start, as an argument list with an absolute program.
 
-    ``VISUAL`` and ``EDITOR`` are tried first (their first word is looked
-    up as any program, see `find`), then ``sensible-editor``, ``vim``,
-    ``nano`` and ``vi``.
+    ``VISUAL``, else ``EDITOR``, names the editor (its first word is looked
+    up as any program, see `find`).  If the one named cannot be used,
+    nothing else is started in its place.  With neither set,
+    ``sensible-editor``, ``vim``, ``nano`` and ``vi`` are tried.
 
     Raises
     ------
     HostProgramError
-        If none of them can be used.
+        If the editor named cannot be used, or none is found.
     """
     environ = dict(os.environ if environ is None else environ)
-    problems: List[str] = []
-    wanted: Iterable[str] = [environ.get(v, "") for v in ("VISUAL", "EDITOR")]
-    for value in [*wanted, "sensible-editor", "vim", "nano", "vi"]:
+    for variable in ("VISUAL", "EDITOR"):
         try:
-            words = shlex.split(value)
+            words = shlex.split(environ.get(variable, ""))
         except ValueError:
             words = []
-        if not words:
-            continue
+        if words:
+            try:
+                return [find(words[0], also, environ), *words[1:]]
+            except HostProgramError as exc:
+                raise HostProgramError(f"{variable} is {walled.printable(environ[variable])}: {exc}") from exc
+    for name in ("sensible-editor", "vim", "nano", "vi"):
         try:
-            return [find(words[0], also, environ), *words[1:]]
-        except HostProgramError as exc:
-            problems.append(str(exc))
-    raise HostProgramError("no editor to start: " + "; ".join(problems))
+            return [find(name, also, environ)]
+        except HostProgramError:
+            continue
+    raise HostProgramError("no editor found; set EDITOR")

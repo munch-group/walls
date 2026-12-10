@@ -138,8 +138,10 @@ def test_the_editor_is_never_one_a_box_planted(env):
     good = plant(sysbin, "nano", marker)
     path = f"{planted}:{sysbin}"
     assert H.editor_command({"PATH": path}) == [str(good)]                       # EDITOR unset
-    assert H.editor_command({"PATH": path, "EDITOR": "myedit -w"}) == [str(good)]  # planted: passed over
-    assert H.editor_command({"PATH": path, "EDITOR": f"{planted / 'vim'}"}) == [str(good)]
+    # the editor named is a planted one: it is not run, and nothing else in its place
+    for value in ("myedit -w", str(planted / "vim")):
+        with pytest.raises(H.HostProgramError, match="EDITOR is"):
+            H.editor_command({"PATH": path, "EDITOR": value})
     own = plant(sysbin, "ed", marker)
     assert H.editor_command({"PATH": path, "VISUAL": "ed -s"}) == [str(own), "-s"]
 

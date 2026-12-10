@@ -341,7 +341,11 @@ Each has a recommendation; the step named waits for the answer.
   link. Stays open: `walls` started in a subfolder that a box replaced by a
   link (it walls the target); a link put in place between the check and
   Apptainer's own resolving of the path.
-- **C4. What walls hands to programs on the host.**
+- **C4. What walls hands to programs on the host.** *Built 2026-12-10
+  (`hostenv.py`; `test/cluster/hostprograms.py`). The proxy variables are
+  still handed to the box's Apptainer until D7 is decided. Not run for
+  real: `walls push`, a job's box, `walls image pull` (see
+  `OPEN-ITEMS.md`).*
   - walls runs `bash -ic` at every start (it reads your `~/.bashrc`, and
     that runs programs by name), `git` in `walls push` (which runs `ssh`,
     credential helpers, `gpg`), `unshare`, and an editor in `walls config

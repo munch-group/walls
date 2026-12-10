@@ -5,6 +5,39 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. (The records of earlier runs are still in `OPEN-ITEMS.md`
 and move here with step E2 of `OPEN-ITEMS-PLAN.md`.)
 
+## 2026-12-10: host programs and their environment (plan C4)
+
+Cluster front end (`--no-private-pid`) and compute node `cn-1045` (through
+`srun`). Apptainer 1.6.0. A `WALLS_HOME` of its own per run, walls from the
+source tree, and a home of the test's own for `bash -ic` (its `.bashrc`
+runs a program by name).
+
+    test/cluster/setup.sh DIR
+    python test/cluster/hostprograms.py DIR [--no-private-pid]
+    WALLS_SRC=<source at ef5d946> python test/cluster/hostprograms.py DIR2 --no-private-pid   # before the fix
+
+Programs named `bash`, `unshare`, `git`, `ssh`, `true`, `squashfuse`,
+`fuse-overlayfs`, `fusermount`, `vim`, `nano`, `which` and others are
+planted in `env/bin` of the walled folder, and of another walled folder,
+and that folder is put first on `PATH`. Each leaves a marker when run.
+
+| Case | Before the fix | With the fix |
+|---|---|---|
+| a box started with `--aliases` | the planted `bash` ran on the host | nothing planted ran; the aliases came from the real bash |
+| walls testing for a private process namespace | the planted `unshare` ran | nothing planted ran |
+| `walls config edit`, `EDITOR` naming a planted program | it ran | refused, nothing ran |
+| `walls config edit`, an editor outside | started | started |
+| `APPTAINER_BIND`, `APPTAINER_BINDPATH`, `SINGULARITY_BIND`, `APPTAINERENV_*` set | the folder was mounted in the box / the variable set | no effect |
+| `walls doctor` with `APPTAINER_BIND` set | silent | names it, and the `PATH` entry that is not used |
+
+The same whether the programs were planted in the folder launched in or in
+another walled folder. On the compute node all cases hold as well (there
+walls does run `unshare`, the real one). With the fix, an ordinary box
+starts with `TERM` passed in, and the terminal check of C2 and the
+interactive checks (`usual.py`) give the same results as before.
+
+Not run: see "Host programs and their environment" in `OPEN-ITEMS.md`.
+
 ## 2026-12-10: mount rules (plan C3)
 
 Cluster front end (`--no-private-pid`), Apptainer 1.6.0, a `WALLS_HOME` of
