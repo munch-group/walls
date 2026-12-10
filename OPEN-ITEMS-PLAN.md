@@ -426,7 +426,10 @@ Each has a recommendation; the step named waits for the answer.
   imports anything outside Python's standard library, and refuses when it
   finds the current folder on its module path; that stops a planted
   `click`, not a planted module of the standard library's name.
-- **C6. `walls image build` runs the definition file on the host.** Every
+- **C6. `walls image build` runs the definition file on the host.** *Built
+  2026-12-10 (`deffile.py`; flags `--allow-box-file` and
+  `--allow-box-sources`). No finished real build was seen (see
+  `OPEN-ITEMS.md`).* Every
   part of an Apptainer definition is host code. `%setup` runs outside any
   container. `%post` runs with your `/tmp` (your tmux and ssh-agent
   sockets), your processes and your terminal (reproduced by both reviewers

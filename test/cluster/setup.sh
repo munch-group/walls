@@ -1,13 +1,19 @@
 #!/bin/bash
 # Make a place for real runs: DIR/wallshome (a WALLS_HOME of its own, with its
-# own images folder and a copy of one image) and DIR/proj (the folder to wall).
+# own images folder and one image) and DIR/proj (the folder to wall).
 # Usage: setup.sh DIR [IMAGE.sif]     (default image: ~/.walls/images/linux-noble.sif, only read)
 set -eu
 dir=$(realpath -m "$1")
 image=${2:-$HOME/.walls/images/linux-noble.sif}
 case "$dir" in "$HOME"/.walls|"$HOME"/.walls/*) echo "not inside ~/.walls" >&2; exit 2 ;; esac
 mkdir -p "$dir/wallshome/images" "$dir/proj"
-[ -e "$dir/wallshome/images/test.sif" ] || cp --reflink=auto "$image" "$dir/wallshome/images/test.sif"
+# One copy of the image for all test folders beside each other (it is 3 GB;
+# a copy per folder filled the disk quota once), hard-linked into each.
+store=${WALLS_TEST_IMAGES:-$(dirname "$dir")/.walls-test-images}
+mkdir -p "$store"
+[ -e "$store/test.sif" ] || cp --reflink=auto "$image" "$store/test.sif"
+[ -e "$dir/wallshome/images/test.sif" ] || ln "$store/test.sif" "$dir/wallshome/images/test.sif" \
+    || cp --reflink=auto "$store/test.sif" "$dir/wallshome/images/test.sif"
 cat > "$dir/wallshome/config.toml" <<CFG
 [image]
 default = "test"

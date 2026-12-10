@@ -64,22 +64,31 @@ class HostProgramError(Exception):
     """A host program cannot be used: not found, or in a place a box can write."""
 
 
-def checker(also: Sequence[os.PathLike | str] = ()) -> Callable[[str], Optional[str]]:
+def checker(also: Sequence[os.PathLike | str] = (), cwd: bool = True) -> Callable[[str], Optional[str]]:
     """A function that says in which place a box can write a path lies, if any.
 
     The places are the record, the default box home and scratch root, the
     current folder and *also*.  No configuration is read: a job starts walls on a compute
     node with nothing but the record, and every launch writes the box home
     and the scratch root it uses to the record.
+
+    Parameters
+    ----------
+    also
+        Further places a box can write.
+    cwd
+        False to leave the current folder out: for a question about a file
+        the user names, where only what boxes have in fact been given counts.
     """
     recorded = walled.entries()
     known = [e.path for e in recorded]
     # the default box home and scratch root: in the record only after the first launch
     known += [os.path.realpath(walls_home() / "home"), os.path.realpath(walls_home() / "work")]
-    try:
-        known.append(os.path.realpath(os.getcwd()))
-    except OSError:
-        pass
+    if cwd:
+        try:
+            known.append(os.path.realpath(os.getcwd()))
+        except OSError:
+            pass
     known += [os.path.realpath(str(p)) for p in also]
     known = list(dict.fromkeys(known))
     roots = list(dict.fromkeys([os.path.realpath(walls_home() / "work"),

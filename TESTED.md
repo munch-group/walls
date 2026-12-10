@@ -5,6 +5,25 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. (The records of earlier runs are still in `OPEN-ITEMS.md`
 and move here with step E2 of `OPEN-ITEMS-PLAN.md`.)
 
+## 2026-12-10: `walls image build` and definition files (plan C6)
+
+Cluster front end, a `WALLS_HOME` of its own, by hand:
+
+- `walls image build env.def --name x` with `env.def` in a walled folder:
+  refused, no build started.
+- The same with `--allow-box-file` and a `%setup` section: refused, names
+  the line; the file `%setup` would have made did not appear.
+- An own definition outside (`Bootstrap: localimage` from the test image,
+  a `%post` that writes a file): accepted, Apptainer ran `%post`
+  ("Running post scriptlet"), and my nine-minute limit stopped it while it
+  wrote the 3 GB image. No finished image. walls' copy of the definition
+  in `WALLS_HOME/build` was removed and no process was left. A first try
+  with Apptainer's temporary folder in the home failed with "Disk quota
+  exceeded".
+
+Everything else of this step is covered by unit tests only
+(`test/test_deffile.py`).
+
 ## 2026-12-10: walls installed where a box can write (plan C5)
 
 Cluster front end (`--no-private-pid`), a `WALLS_HOME` of its own, real

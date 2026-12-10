@@ -311,6 +311,12 @@ walls image build [OPTIONS] DEFFILE
 
 Build an image from an Apptainer definition file.
 
+Building a definition file runs it on this machine, as you. A file
+that lies where a box can write is refused unless you pass
+--allow-box-file; walls then shows it and asks, and still refuses the
+parts that run on or copy from the host directly (%setup, %pre,
+%files, %appfiles, a bootstrap other than docker, oras or library).
+
 Takes `DEFFILE`.
 
 | Option | |
@@ -318,6 +324,8 @@ Takes `DEFFILE`.
 | `--name TEXT` | Name of the new image. \[required\] |
 | `--fakeroot` | Build with --fakeroot (needed without root). |
 | `--force` | Overwrite an existing image. |
+| `--allow-box-file` | Build a definition file that lies where a box can write, after showing it and asking. |
+| `--allow-box-sources` | Let the definition copy host files that lie where a box can write. |
 
 #### `walls image list` {#walls-image-list}
 

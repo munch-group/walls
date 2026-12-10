@@ -675,15 +675,74 @@ def image_pull(source: Optional[str], name: Optional[str], force: bool) -> None:
 @click.option("--name", required=True, help="Name of the new image.")
 @click.option("--fakeroot", is_flag=True, help="Build with --fakeroot (needed without root).")
 @click.option("--force", is_flag=True, help="Overwrite an existing image.")
-def image_build(deffile: str, name: str, fakeroot: bool, force: bool) -> None:
-    """Build an image from an Apptainer definition file."""
+@click.option("--allow-box-file", is_flag=True,
+              help="Build a definition file that lies where a box can write, after showing it and asking.")
+@click.option("--allow-box-sources", is_flag=True,
+              help="Let the definition copy host files that lie where a box can write.")
+def image_build(deffile: str, name: str, fakeroot: bool, force: bool,
+                allow_box_file: bool, allow_box_sources: bool) -> None:
+    """Build an image from an Apptainer definition file.
+
+    Building a definition file runs it on this machine, as you. A file
+    that lies where a box can write is refused unless you pass
+    --allow-box-file; walls then shows it and asks, and still refuses the
+    parts that run on or copy from the host directly (%setup, %pre,
+    %files, %appfiles, a bootstrap other than docker, oras or library).
+    """
+    from . import deffile as D
+
     cfg = _cfg()
+    place = hostenv.checker(cwd=False)     # the folders boxes have been given, not wherever this is run
+    given = os.path.abspath(os.path.expanduser(deffile))
     try:
-        cmd = I.build_command(cfg, deffile, name, fakeroot, force)
+        text, stages = D.read(given)
+        where = place(given)
+        if where:
+            if not allow_box_file:
+                _fail(f"{W.printable(deffile)} is in {where}, a folder a box can write to. Building a "
+                      "definition file runs it on this machine, as you, outside any box: it is the same as "
+                      "running a program the box wrote. Read it first. To build it all the same: "
+                      "'walls image build --allow-box-file ...' (walls shows the file and asks).")
+            reach = D.host_reach(stages)
+            if reach:
+                _fail(f"{W.printable(deffile)} lies where a box can write, and walls does not build such a "
+                      "file with parts that run on or read from this machine directly:\n  "
+                      + "\n  ".join(reach)
+                      + "\nCopy the file to a folder no box can write and build it from there, if you "
+                        "have read it and want exactly that.")
+            click.echo(f"--- {W.printable(given)} ---")
+            click.echo(D.visible(text))
+            click.echo("--- end ---")
+            click.echo("This file lies where a box can write. Building it runs every line of %post and "
+                       "the other sections on this machine as you, with your files in /tmp, your "
+                       "processes and your network: the same as running a program the box wrote.")
+            if not click.confirm("Build it?", default=False):
+                _fail("not built")
+        else:
+            sources = D.box_writable_sources(stages, os.getcwd(), place)
+            if sources and not allow_box_sources:
+                _fail("the definition copies files from, or starts from, places a box can write:\n  "
+                      + "\n  ".join(sources)
+                      + "\nA box could have put anything there, also a link to a file of yours, and it "
+                        "would end up in the image. Check them; then '--allow-box-sources' builds it.")
+        # Built from a copy no box can reach: the file that was looked at is the file that is built.
+        copy = C.walls_home() / "build" / f"{os.getpid()}.def"
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_text(text)
+        cmd = I.build_command(cfg, str(copy), name, fakeroot, force)
+    except D.DefinitionError as exc:
+        _fail(str(exc))
     except LaunchError as exc:
         _fail(str(exc))
     click.echo("$ " + " ".join(cmd))
-    sys.exit(I.run(cmd))
+    try:
+        rc = I.run(cmd)
+    finally:
+        try:
+            copy.unlink()
+        except OSError:
+            pass
+    sys.exit(rc)
 
 
 @image.command("list")
