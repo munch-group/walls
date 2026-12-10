@@ -952,11 +952,20 @@ def test_check_safe_covers_box_home_and_mounts_inside_an_installation(env, monke
 
 
 def test_run_folder_is_refused_inside_a_mount(env, monkeypatch):
-    monkeypatch.setenv("TMPDIR", str(env["tmp"]))
-    with pytest.raises(LaunchError, match="temporary files"):
-        B.make_run_dir([str(env["tmp"])])
-    run = B.make_run_dir(["/somewhere/else"])
-    shutil.rmtree(run)
+    import tempfile
+
+    # A TMPDIR longer than 60 characters is not used (socket paths are short), and
+    # pytest's own folder gets that long once its run number has three digits.
+    short = Path(tempfile.mkdtemp(prefix="walls-test-", dir="/tmp"))
+    try:
+        monkeypatch.setenv("TMPDIR", str(short))
+        with pytest.raises(LaunchError, match="temporary files"):
+            B.make_run_dir([str(short)])
+        run = B.make_run_dir(["/somewhere/else"])
+        assert run.parent == short
+        shutil.rmtree(run)
+    finally:
+        shutil.rmtree(short)
 
 
 def test_wrapper_passes_walls_home_and_keeps_the_python_as_started(monkeypatch):
