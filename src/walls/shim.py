@@ -18,7 +18,7 @@ import os
 from pathlib import Path
 
 #: Commands that are passed to the broker.
-COMMANDS = ("sbatch", "squeue", "scancel", "sacct", "sinfo", "scontrol", "walls-job-log")
+COMMANDS = ("sbatch", "squeue", "scancel", "sacct", "sinfo", "scontrol", "walls-job-log", "walls-limits")
 #: Commands that only explain why they are not there.
 UNAVAILABLE = {
     "srun": "srun is not available in a walls box. Submit with sbatch instead; to wait for the "
@@ -40,6 +40,10 @@ use File::Basename;
 use Cwd;
 
 my $cmd = basename($0);
+# A broker that is serving as many requests as it can answers and closes
+# without reading: writing to it must not end this script before it has
+# read that answer.
+$SIG{PIPE} = "IGNORE";
 my $sock = IO::Socket::UNIX->new(Peer => "@SOCKET@");
 if (!$sock) {
     print STDERR "$cmd: walls: Slurm access is not available in this box (the broker is not running)\n";

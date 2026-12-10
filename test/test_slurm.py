@@ -987,7 +987,10 @@ def _request(path, cmd, args=()):
     s = so.socket(so.AF_UNIX, so.SOCK_STREAM)
     s.connect(path)
     lines = ["walls-slurm 1", f"cmd {b64(cmd)}", f"cwd {b64('/')}", *[f"arg {b64(a)}" for a in args], "end"]
-    s.sendall(("\n".join(lines) + "\n").encode())
+    try:
+        s.sendall(("\n".join(lines) + "\n").encode())
+    except BrokenPipeError:
+        pass                    # a broker at its connection cap answers and closes without reading
     return s
 
 
@@ -2086,3 +2089,180 @@ def test_a_box_cannot_choose_the_folder_it_is_counted_under(two):
     _queue_from_ledger(a)
     assert (a._usage(a.live_jobs()).live, b._usage(b.live_jobs()).live) == (1, 0)
     assert B.ledger_jobs(a.root)[0].box_folder == "/folders/a"
+
+
+# --------------------------------------------------------------------------
+# Limits a box can read, phase 4: walls-limits and --test-only with counts
+# --------------------------------------------------------------------------
+
+def _limits(b, args=()):
+    code, out, err = b.answer("walls-limits", "/", list(args), [], None)
+    lines = out.decode().splitlines()
+    assert all(line.count("=") >= 1 for line in lines)
+    return code, [line.split("=", 1) for line in lines], err.decode()
+
+
+def test_walls_limits_report(two, monkeypatch):
+    import re
+
+    a, b = two
+    a.limits = S.Limits(max_jobs=2, max_submissions_per_day=3, user_max_jobs=5, user_max_submissions_per_day=8,
+                        max_time=90, max_cpus=4, max_mem=6000, max_array=16, partitions=("short", "gpu-a.b"),
+                        account="xy-drive")
+    monkeypatch.setattr(B, "_today", lambda: "2026-12-10")
+    monkeypatch.setattr(B, "_now", lambda: 1796947200.0 - 3600.5)      # an hour before 2026-12-11 00:00 UTC
+    code, pairs, err = _limits(a)
+    assert (code, err) == (0, "")
+    assert pairs[0] == ["format", "1"] and [k for k, _ in pairs] == list(B.LIMITS_KEYS)
+    assert all(re.fullmatch(r"[A-Za-z0-9._+,:-]*", v) for _, v in pairs)
+    assert dict(pairs) == {
+        "format": "1", "max_jobs": "2", "live_jobs": "0", "user_max_jobs": "5", "user_live_jobs": "0",
+        "jobs_left": "2", "max_submissions_per_day": "3", "submissions_today": "0",
+        "user_max_submissions_per_day": "8", "user_submissions_today": "0", "submissions_left": "3",
+        "max_tasks_per_submission": "2", "max_array": "16", "max_time_s": "5400", "default_time_s": "5400",
+        "max_cpus": "4", "max_mem_mb": "6000", "default_mem_mb_per_cpu": "1024", "account": "xy-drive",
+        "partitions": "short,gpu-a.b", "day_ends_s": "3601", "day_ends": "2026-12-11T00:00:00+00:00"}
+    # the default per CPU is what a job really gets
+    plan = S.plan_sbatch(S.parse_sbatch(["-c", "2", "--wrap", "x"]), None, a.limits)
+    assert f"--mem={2 * B.DEFAULT_MEM_PER_CPU}M" in plan.options and "--time=90" in plan.options
+
+    _submit(b, 4)                                    # another folder: only the user's numbers move
+    _submit(a, 1)
+    got = dict(_limits(a)[1])
+    assert (got["live_jobs"], got["user_live_jobs"], got["jobs_left"]) == ("1", "5", "0")
+    assert (got["submissions_today"], got["user_submissions_today"], got["submissions_left"]) == ("1", "5", "2")
+    got = dict(_limits(b)[1])
+    assert (got["max_jobs"], got["live_jobs"], got["jobs_left"], got["submissions_left"]) == ("5", "4", "0", "3")
+    assert got["account"] == "" and got["partitions"] == ""
+    _queue_from_ledger(a, keep=lambda j: j.box_folder == "/folders/b")      # A's job ends
+    got = dict(_limits(a)[1])
+    assert (got["live_jobs"], got["user_live_jobs"], got["jobs_left"], got["submissions_today"]) == ("0", "4", "1", "1")
+    # a job that was given up is left out, and a report cancels nothing
+    (a.root / "jobs" / "50").mkdir()
+    B.create_claim(a.root / "jobs" / "50", B.ABANDONED)
+    a.fake.queue += "950|PENDING|walls:50\n"
+    assert dict(_limits(a)[1])["user_live_jobs"] == "4" and not a.fake.of("scancel")
+    # the stored day is ahead (another broker's clock): the counts start again after that day
+    (a.root / "submissions.json").write_text(json.dumps({"date": "2026-12-11", "count": 9}))
+    got = dict(_limits(a)[1])
+    assert (got["day_ends"], got["day_ends_s"]) == ("2026-12-12T00:00:00+00:00", str(3601 + 86400))
+    assert (got["user_submissions_today"], got["submissions_left"]) == ("9", "0")
+
+
+def test_walls_limits_arguments_and_failures(broker):
+    code, out, err = broker.answer("walls-limits", "/", ["--help"], [], None)
+    assert code == 0 and err == b""
+    for key in B.LIMITS_KEYS[1:]:
+        assert f"\n  {key} " in out.decode(), key
+    assert "walls: refused (later):" in out.decode() and "error:" not in out.decode()
+    for args in (["-h"], ["--json"], ["--help", "x"], ["max_jobs"]):
+        code, pairs, err = _limits(broker, args)
+        assert (code, pairs, _kind(err)) == (77, [], "never")
+    counts = {"live_jobs", "user_live_jobs", "jobs_left", "submissions_today", "user_submissions_today",
+              "submissions_left"}
+    broker.fake.squeue_fails = True
+    code, pairs, err = _limits(broker)
+    assert (code, _kind(err)) == (75, "later")
+    assert pairs[0] == ["format", "1"] and [k for k, _ in pairs] == [k for k in B.LIMITS_KEYS if k not in counts]
+    broker.fake.squeue_fails = False
+    (broker.root / "submissions.json").write_text("{broken")
+    code, pairs, err = _limits(broker)
+    assert (code, _kind(err)) == (77, "never") and not counts & {k for k, _ in pairs}
+    assert "walls-limits" in shim.COMMANDS and (broker.stubs / "walls-limits").exists()
+    assert "not available inside a job" in (broker.stubs / "walls-limits").read_text()
+
+
+@pytest.mark.skipif(not shutil.which("perl"), reason="needs perl")
+def test_walls_limits_through_the_client_and_a_shell_loop(broker, env):
+    if subprocess.run(["perl", *shim.PERL_MODULES, "-e1"], capture_output=True).returncode:
+        pytest.skip("perl lacks the modules")
+    broker.start()
+    bin_dir = env["tmp"] / "shims"
+    bin_dir.mkdir()
+    shim.install(bin_dir, str(broker.run_dir / "run" / "sock"))
+    loop = f"{bin_dir}/walls-limits | while IFS='=' read -r k v; do [ \"$k\" = jobs_left ] && echo \"left:$v\"; done"
+    res = subprocess.run(["sh", "-c", loop], capture_output=True, text=True)
+    assert res.stdout == "left:3\n", res.stderr
+    broker.fake.squeue_fails = True
+    res = subprocess.run([str(bin_dir / "walls-limits")], capture_output=True, text=True)
+    assert res.returncode == 75 and res.stdout.startswith("format=1\nmax_jobs=3\n")
+    assert _kind(res.stderr) == "later"
+
+
+def test_refusals_point_to_walls_limits(two):
+    a, _b = two
+    _submit(a, 2)
+    for args in (["--wrap", "true"], ["--array=0-2", "--wrap", "x"], ["-t", "600", "--wrap", "x"]):
+        code, _out, err = _answer_sbatch(a, args)
+        assert code in (75, 77) and "walls-limits" in err, err
+    a.fake.queue = ""
+    assert _answer_sbatch(a, ["--parsable", "--wrap", "true"])[0] == 0
+    code, _out, err = _answer_sbatch(a, ["--wrap", "true"])
+    assert code == 76 and "walls-limits" in err
+    code, _out, err = _answer_sbatch(a, ["--help"])
+    assert code == 77 and "walls-limits" in err
+
+
+@pytest.mark.parametrize("case,code", [
+    (None, 0), (_case_policy, 77), (_case_dependency, 77), (_case_too_many_tasks, 77),
+    (_case_no_jobs_allowed, 77), (_case_jobs_cap, 75), (_case_daily_cap, 76), (_case_squeue_fails, 75),
+    (_case_count_corrupt, 77),
+])
+def test_test_only_answers_as_a_submission_would(broker, monkeypatch, case, code):
+    kw = (case(broker) if case else None) or {}
+    args = ["--test-only", *kw.pop("args", ["--wrap", "true"])]
+    before = (broker.root / "submissions.json").read_text() if (broker.root / "submissions.json").exists() else None
+    monkeypatch.setattr(B, "LOCK_WAIT", 0.2)
+    proc = _hold_lock(broker, 30)                     # a test does not need the lock
+    try:
+        got, _out, err = _answer_sbatch(broker, args, **kw)
+    finally:
+        proc.kill()
+        proc.wait()
+    assert got == code, err
+    if code:
+        assert _kind(err) == {75: "later", 76: "tomorrow", 77: "never"}[code]
+        assert not [c for c in broker.fake.of("sbatch")]
+    else:
+        assert "to start at" in err and "--test-only" in broker.fake.of("sbatch")[0]
+    assert list((broker.root / "jobs").iterdir()) == []
+    after = (broker.root / "submissions.json").read_text() if (broker.root / "submissions.json").exists() else None
+    assert before == after and not (broker.root / "recent-unsettled.json").exists()
+    # and the real submission gives the same code
+    real, _out, _err = _answer_sbatch(broker, [a for a in args if a != "--test-only"], **kw)
+    assert real == code
+
+
+@pytest.mark.skipif(not shutil.which("perl"), reason="needs perl")
+def test_client_reads_the_answer_of_a_broker_that_did_not_read_the_request(env):
+    """At its connection cap the broker answers and closes at once."""
+    import base64
+    import socket as so
+    import time
+
+    if subprocess.run(["perl", *shim.PERL_MODULES, "-e1"], capture_output=True).returncode:
+        pytest.skip("perl lacks the modules")
+    path = str(env["tmp"] / "sock")
+    server = so.socket(so.AF_UNIX, so.SOCK_STREAM)
+    server.bind(path)
+    server.listen(4)
+    text = B.refusal_line("later", "too many Slurm requests at once; try again")
+
+    def serve():
+        for _ in range(3):
+            conn, _addr = server.accept()
+            conn.sendall(b"e " + base64.b64encode(text) + b"\nx 75\n")
+            conn.close()
+
+    t = threading.Thread(target=serve, daemon=True)
+    t.start()
+    bin_dir = env["tmp"] / "shims"
+    bin_dir.mkdir()
+    shim.install(bin_dir, path)
+    big = {**os.environ, "BIG": "x" * 100_000}        # a request that does not fit a socket buffer
+    for _ in range(3):
+        res = subprocess.run([str(bin_dir / "sbatch"), "--wrap", "true"], capture_output=True, text=True, env=big)
+        assert (res.returncode, res.stderr) == (75, text.decode()), res
+        time.sleep(0.05)
+    t.join(5)
+    server.close()

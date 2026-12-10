@@ -391,6 +391,8 @@ _REFUSAL_HINTS = {
     "gpus": "GPUs cannot be requested from a box yet",
     "qos": "a QOS cannot be chosen from a box",
     "iterate": "repeating output is not available in a box; call the command again instead",
+    "help": "the options a box may use are in the walls documentation; 'walls-limits' prints what may be "
+            "submitted from this box and how much is left",
 }
 
 
@@ -893,7 +895,8 @@ def on_the_host(command: str, global_only: bool = False) -> str:
 def _over(what: str, asked: str, key: str, limit: str) -> PolicyError:
     return PolicyError(
         f"walls: sbatch: the job asks for {what} {asked}, over the limit for jobs from a box "
-        f"(slurm.{key} = {limit}). To raise it, " + on_the_host(f"set slurm.{key} VALUE"))
+        f"(slurm.{key} = {limit}; 'walls-limits' prints all limits). To raise it, "
+        + on_the_host(f"set slurm.{key} VALUE"))
 
 
 def parse_sbatch(args: Sequence[str]) -> SbatchCommand:

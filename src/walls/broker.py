@@ -89,6 +89,67 @@ UNSETTLED_FOR = 600.0
 #: run its script, and the text of one that says it may not.
 CLAIM = "claim"
 ABANDONED = "abandoned"
+#: Memory a job gets per CPU when it asks for none, in megabytes (see `walls.slurm.plan_sbatch`).
+DEFAULT_MEM_PER_CPU = 1024
+#: Where a refusal points for the numbers behind it.
+SEE_LIMITS = " 'walls-limits' prints the limits and what is left of them."
+#: What ``walls-limits --help`` prints.
+LIMITS_HELP = """\
+usage: walls-limits
+
+Prints what may be submitted to Slurm from this box and how much of it is
+left, one key=value per line. The first line is format=1. Later versions of
+walls only add keys, so read the keys by name and skip those you do not know.
+Counts are whole numbers. A value holds only letters, digits and . _ + , : -
+and can be empty.
+
+  max_jobs                       most pending and running jobs from the boxes of this
+                                 walled folder (each task of an array counts)
+  live_jobs                      how many there are now
+  user_max_jobs                  the same limit for the boxes of all your folders together
+  user_live_jobs                 how many there are now
+  jobs_left                      how many jobs can be added now (the smaller remainder)
+  max_submissions_per_day        most sbatch calls a day from this folder's boxes
+                                 (an array is one submission)
+  submissions_today              how many were made today
+  user_max_submissions_per_day   the same limit for all your folders together
+  user_submissions_today         how many were made today
+  submissions_left               how many more can be made today (the smaller remainder)
+  max_tasks_per_submission       most tasks one sbatch call can ever submit
+  max_array                      most tasks in one array (a number of tasks, not an index)
+  max_time_s                     longest time limit of a job, in seconds
+  default_time_s                 time limit of a job that asks for none, in seconds
+  max_cpus                       most CPUs of a job (tasks times CPUs per task)
+  max_mem_mb                     most memory of a job, in MiB
+  default_mem_mb_per_cpu         memory per CPU of a job that asks for none, in MiB
+                                 (never more than max_mem_mb in all)
+  account                        the account every job is charged to; empty: your default
+  partitions                     the partitions a job may name, separated by commas;
+                                 empty: only the default partition, by naming none
+  day_ends_s                     seconds until the daily counts start again
+  day_ends                       that moment, in UTC
+
+The limits are those in force when this box was started; they are set on the
+host and cannot be changed from a box. When the jobs cannot be listed, the
+six keys with counts (live_jobs, user_live_jobs, jobs_left, submissions_today,
+user_submissions_today, submissions_left) are left out and the exit code is 75.
+
+When walls refuses an sbatch, one line of its stderr starts with
+  walls: refused (later):     may work after waiting (jobs_left)       exit code 75
+  walls: refused (tomorrow):  may work after day_ends                  exit code 76
+  walls: refused (never):     not unless the request or the limits change   77
+  walls: unknown:             a job may exist: look with squeue first       74
+Go by that line: with sbatch --wait the exit code can be the job's own.
+"""
+#: The keys of ``walls-limits`` in the order they are printed.  Append only:
+#: no key is renamed, removed or given another meaning.
+LIMITS_KEYS = (
+    "format", "max_jobs", "live_jobs", "user_max_jobs", "user_live_jobs", "jobs_left",
+    "max_submissions_per_day", "submissions_today", "user_max_submissions_per_day", "user_submissions_today",
+    "submissions_left", "max_tasks_per_submission", "max_array", "max_time_s", "default_time_s", "max_cpus",
+    "max_mem_mb", "default_mem_mb_per_cpu", "account", "partitions", "day_ends_s", "day_ends")
+#: Everything a value of ``walls-limits`` must not hold (a shell reads the lines).
+_LIMITS_UNSAFE = re.compile(r"[^A-Za-z0-9._+,:-]")
 #: What a job prints when its claim does not let it run.
 GIVEN_UP = "walls: this job was given up by the broker; nothing was run"
 
@@ -235,7 +296,7 @@ def ensure_ledger() -> Tuple[Path, Path, Path]:
         _write_atomic(wrapper, text, 0o700)
     stubs = root / "stubs"
     stubs.mkdir(exist_ok=True)
-    for name in (*TOOLS, "srun", "salloc"):
+    for name in (*TOOLS, "srun", "salloc", "walls-limits"):
         if not (stubs / name).exists():
             _write_atomic(stubs / name, _STUB, 0o755)
     return root, wrapper, stubs
@@ -885,6 +946,8 @@ class Broker:
             return self._scontrol(args)
         if cmd == "walls-job-log":
             return self._job_log(args)
+        if cmd == "walls-limits":
+            return self._limits(args)
         raise Refused(f"walls: {cmd} is not available in a box")
 
     def live_jobs(self) -> List[slurm.LiveJob]:
@@ -973,34 +1036,22 @@ class Broker:
         warnings = "".join(w + "\n" for w in plan.warnings).encode()
 
         fixed = ["--export=NIL", "--nodes=1", f"--job-name={plan.job_name}"]
+        self._check_fits(plan)
         if plan.test_only:
+            # The same checks as for a submission, on what Slurm and the ledger say right
+            # now: nothing is created or counted, so the lock is not needed.
+            self._check_now(plan, self.live_jobs())
             code, out, err = self._run([self.tools["sbatch"], "--test-only", *fixed, *plan.options,
                                         f"--chdir={self.root}", str(self.wrapper), str(self.root)])
             return code, out, warnings + err
 
-        self._check_fits(plan)
         digest = self._digest(cwd, args, script, env)
         #: what is left to do once the lock is released: jobs to cancel
         after: Dict[str, object] = {"ghosts": [], "abandoned": None}
         try:
             with self._locked():
                 self._check_unsettled(digest)
-                live = self.live_jobs()
-                # What can never be accepted is refused first, so that it is never answered with "later".
-                mine = {j.job_id for j in live}
-                index: Optional[Dict[str, Path]] = None
-                for dep in plan.dependencies:
-                    if dep in mine:
-                        continue
-                    if index is None:  # read the ledger once, however many ids are named
-                        index = self._job_index()
-                    # a job from a box that has just ended is fine too, as it is for Slurm
-                    if dep not in index:
-                        raise Refused(f"walls: sbatch: job {dep} in --dependency is neither one of your pending "
-                                      "or running jobs nor a job submitted from a box", kind="never")
-                usage = self._usage(live)
-                after["ghosts"] = usage.ghosts
-                self._check_counts(plan.njobs, usage)
+                self._check_now(plan, self.live_jobs(), after["ghosts"])  # type: ignore[arg-type]
                 job_id, number, job_dir, err = self._submit(cwd, plan, job_env, fixed, digest, after)
                 if not job_id:
                     return number, b"", warnings + err  # Slurm's own refusal, with its exit code
@@ -1021,6 +1072,36 @@ class Broker:
         if not peer.send(out, err):
             self._note_unsettled_locked(digest, job_id)
         return self._wait(job_id, peer)
+
+    def _check_now(self, plan: slurm.SbatchPlan, live: List[slurm.LiveJob],
+                   ghosts: Optional[List[str]] = None) -> None:
+        """Check a submission against the user's live jobs and the counts.
+
+        What can never be accepted (a dependency that is not allowed) is
+        refused first, so that it is never answered with "later".  The ids
+        of live jobs that were given up are added to *ghosts*, also when the
+        submission is refused, for the caller to cancel.
+
+        Raises
+        ------
+        Refused
+            ``never``, ``later`` or ``tomorrow``.
+        """
+        mine = {j.job_id for j in live}
+        index: Optional[Dict[str, Path]] = None
+        for dep in plan.dependencies:
+            if dep in mine:
+                continue
+            if index is None:  # read the ledger once, however many ids are named
+                index = self._job_index()
+            # a job from a box that has just ended is fine too, as it is for Slurm
+            if dep not in index:
+                raise Refused(f"walls: sbatch: job {dep} in --dependency is neither one of your pending "
+                              "or running jobs nor a job submitted from a box", kind="never")
+        usage = self._usage(live)
+        if ghosts is not None:
+            ghosts.extend(usage.ghosts)
+        self._check_counts(plan.njobs, usage)
 
     def _submit(self, cwd: str, plan: slurm.SbatchPlan, job_env: str, fixed: List[str], digest: str,
                 after: Dict[str, object]) -> Tuple[str, int, Path, bytes]:
@@ -1187,8 +1268,8 @@ class Broker:
                         f"{lim.user_jobs})")
             how.append(slurm.on_the_host("set slurm.user_max_jobs VALUE", global_only=True))
         if over:
-            raise Refused("sbatch: " + "; and ".join(over) + ". Wait for jobs to finish, or raise the limit: "
-                          + " And: ".join(how), kind="later")
+            raise Refused("sbatch: " + "; and ".join(over) + "." + SEE_LIMITS + " Wait for jobs to finish, or "
+                          "raise the limit: " + " And: ".join(how), kind="later")
         if usage.today >= lim.max_submissions_per_day:
             over.append(f"{usage.today} submissions were made from this folder's boxes today, the folder's "
                         f"limit (slurm.max_submissions_per_day = {lim.max_submissions_per_day})")
@@ -1199,8 +1280,9 @@ class Broker:
                         f"{lim.user_submissions_per_day})")
             how.append(slurm.on_the_host("set slurm.user_max_submissions_per_day VALUE", global_only=True))
         if over:
-            raise Refused("sbatch: " + "; and ".join(over) + ". The count starts again at midnight UTC; "
-                          "wait until then, or raise the limit: " + " And: ".join(how), kind="tomorrow")
+            raise Refused("sbatch: " + "; and ".join(over) + "." + SEE_LIMITS + " The count starts again at "
+                          "midnight UTC; wait until then, or raise the limit: " + " And: ".join(how),
+                          kind="tomorrow")
 
     def _cancel_given_up(self, after: Dict[str, object]) -> None:
         """Cancel the jobs that were given up; the lock is not held, and failing is not an error.
@@ -1332,15 +1414,16 @@ class Broker:
                                  (lim.max_submissions_per_day, "max_submissions_per_day", False),
                                  (lim.user_submissions_per_day, "user_max_submissions_per_day", True)):
             if value == 0:
-                raise Refused(f"sbatch: no jobs can be submitted from this box (slurm.{key} = 0). To change "
-                              "that, " + slurm.on_the_host(f"set slurm.{key} VALUE", global_only=user),
+                raise Refused(f"sbatch: no jobs can be submitted from this box (slurm.{key} = 0)." + SEE_LIMITS
+                              + " To change that, " + slurm.on_the_host(f"set slurm.{key} VALUE", global_only=user),
                               kind="never")
         if plan.njobs > min(lim.max_jobs, lim.user_jobs):
             user = lim.user_jobs < lim.max_jobs
             key, value = ("user_max_jobs", lim.user_jobs) if user else ("max_jobs", lim.max_jobs)
             raise Refused(
                 f"sbatch: this submission is {plan.njobs} jobs, more than may be pending or running at once "
-                f"(slurm.{key} = {value}), so it can never be accepted. Submit fewer tasks, or raise it: "
+                f"(slurm.{key} = {value}), so it can never be accepted." + SEE_LIMITS
+                + " Submit fewer tasks, or raise it: "
                 + slurm.on_the_host(f"set slurm.{key} VALUE", global_only=user), kind="never")
 
     def _new_job_dir(self) -> Tuple[int, Path]:
@@ -1455,6 +1538,65 @@ class Broker:
             except slurm.PolicyError:
                 pass  # a form walls does not read (per CPU, say): not judged
         return None
+
+    def _limits(self, args: List[str]) -> Tuple[int, bytes, bytes]:
+        """``walls-limits``: what may be submitted from this box and how much is left.
+
+        One ``key=value`` per line, ``format=1`` first (see `LIMITS_HELP`
+        for the keys).  The limits are the box's snapshot.  The counts come
+        from one ``squeue`` call and from ``submissions.json``, read
+        without the lock; nothing is changed, and jobs that were given up
+        are left out but not cancelled.  If the counts cannot be had, the
+        other keys are still printed, with the refusal and its exit code.
+        """
+        if args == ["--help"]:
+            return 0, LIMITS_HELP.encode(), b""
+        if args:
+            raise Refused("walls-limits takes no arguments ('walls-limits --help' says what it prints)",
+                          kind="never")
+        lim = self.limits
+        keys: Dict[str, object] = {
+            "format": 1,
+            "max_jobs": lim.max_jobs,
+            "user_max_jobs": lim.user_jobs,
+            "max_submissions_per_day": lim.max_submissions_per_day,
+            "user_max_submissions_per_day": lim.user_submissions_per_day,
+            "max_tasks_per_submission": min(lim.max_array, lim.max_jobs, lim.user_jobs),
+            "max_array": lim.max_array,
+            "max_time_s": lim.max_time * 60,
+            "default_time_s": lim.max_time * 60,
+            "max_cpus": lim.max_cpus,
+            "max_mem_mb": lim.max_mem,
+            "default_mem_mb_per_cpu": DEFAULT_MEM_PER_CPU,
+            "account": lim.account,
+            "partitions": ",".join(lim.partitions),
+        }
+        problem: Optional[Refused] = None
+        day = _today()
+        try:
+            usage = self._usage(self.live_jobs())
+            day = max(day, self._read_counts()[0])
+            keys.update({
+                "live_jobs": usage.live,
+                "user_live_jobs": usage.user_live,
+                "jobs_left": max(0, min(lim.max_jobs - usage.live, lim.user_jobs - usage.user_live)),
+                "submissions_today": usage.today,
+                "user_submissions_today": usage.user_today,
+                "submissions_left": max(0, min(lim.max_submissions_per_day - usage.today,
+                                               lim.user_submissions_per_day - usage.user_today)),
+            })
+        except Refused as exc:
+            problem = exc
+        # the counts start again when the UTC day after the one on record begins
+        ends = (datetime.datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=datetime.timezone.utc)
+                + datetime.timedelta(days=1))
+        keys["day_ends_s"] = max(0, int(-(-(ends.timestamp() - _now()) // 1)))
+        keys["day_ends"] = ends.isoformat()
+        out = "".join(f"{k}={_LIMITS_UNSAFE.sub('', str(keys[k]))}\n" for k in LIMITS_KEYS if k in keys).encode()
+        if problem is not None:
+            code, _out, err = refusal(problem, "walls-limits")
+            return code, out, err
+        return 0, out, b""
 
     def _job_log(self, args: List[str]) -> Tuple[int, bytes, bytes]:
         if len(args) != 1 or not slurm.JOBID_RE.fullmatch(args[0]):
