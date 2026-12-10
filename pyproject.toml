@@ -94,7 +94,8 @@ description = "Removes untracked files and directories but respects your .gitign
 
 [tool.pixi.tasks.test]
 cmd = "pytest test/"
-description = "Run tests"
+env = { PYTHONPATH = "src" }
+description = "Run tests (against the source tree; walls need not be installed)"
 
 [tool.pixi.tasks.commit]
 cmd = "./scripts/git-commit.sh"
@@ -123,3 +124,7 @@ cmd = "./scripts/bump_version.py --{{ kind }} {{ flag }} && git add pyproject.to
 depends-on = ["test", "api", "docs", "commit"]
 description = "Bump version patch and push tag to build/upload conda/pypi packages"
 
+[tool.pytest.ini_options]
+# A test that hangs prints the stack of every thread after two minutes, so
+# the hang names its test. The whole suite takes about half a minute.
+faulthandler_timeout = 120

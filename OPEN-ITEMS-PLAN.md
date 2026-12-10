@@ -454,12 +454,12 @@ Each has a recommendation; the step named waits for the answer.
 
 ## A. Fix now
 
-- **A1. `pixi run test`:** `PYTHONPATH=src` in the task.
+- **A1. `pixi run test`:** done (`PYTHONPATH=src` in the task).
 - **A2. "Tests that need a folder outside `/tmp`":** does not reproduce (the
   three tests pass with pytest's folder under `/tmp`). Once more with
   `TMPDIR=/tmp`; if they pass, delete the entry.
-- **A3. The unexplained hang:** `faulthandler_timeout = 120` in the pytest
-  settings. The entry stays for 30 days.
+- **A3. The unexplained hang:** done (`faulthandler_timeout = 120` in the
+  pytest settings). The entry stays until 2027-01-10.
 - **A4. Python 3.9 and 3.10:** two pixi environments without the default
   feature (python, pytest, click, tomli, tomli-w, git), a task `test-all`.
 - **A5. `tomli` in the conda recipe:** delete the entry as harmless.
