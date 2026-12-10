@@ -275,6 +275,18 @@ def test_config_slurm_keys(env):
         C.set_value({}, "slurm.bin_dir", "/opt/slurm/bin", str(env["proj"]))
 
 
+@pytest.mark.parametrize("bad", ["a,b", "a=b", "a b", "a\nb", "", "x" * 129])
+def test_config_partition_names(bad):
+    """Partition names must be plain names: they are joined with commas for a box."""
+    assert C.parse_value("slurm.partitions", ["short", "normal-2"]) == ["short", "normal-2"]
+    with pytest.raises(C.ConfigError, match="partition"):
+        C.parse_value("slurm.partitions", ["short", bad])
+    with pytest.raises(C.ConfigError, match="partition"):
+        C.validate_table({"slurm": {"partitions": ["short", bad]}}, "x")
+    with pytest.raises(C.ConfigError, match="partition"):
+        C.validate_table({"folders": {"/p": {"slurm": {"partitions": [bad]}}}}, "x")
+
+
 # --------------------------------------------------------------------------
 # Broker
 # --------------------------------------------------------------------------

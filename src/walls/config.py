@@ -164,6 +164,8 @@ def parse_value(key: str, values: List[str]) -> Any:
     default = default_of(key)
     if isinstance(default, list):
         out = [os_path_value(v) if key in PATH_LIST_KEYS else v for v in values]
+        for v in out:
+            _check_format(key, v)
         return out
     if len(values) != 1:
         raise ConfigError(f"{key} takes exactly one value")
@@ -184,7 +186,11 @@ def parse_value(key: str, values: List[str]) -> Any:
 
 
 def _check_format(key: str, value: str) -> None:
-    """Check the format of the string keys that hold a time or a memory size."""
+    """Check the format of a string value (or one list item) of *key*.
+
+    Covers the keys that hold a time, a memory size, an account or partition
+    name, or an absolute path; other keys are not checked.
+    """
     from . import slurm  # imported here: slurm.py does not import this module
 
     try:
@@ -194,6 +200,8 @@ def _check_format(key: str, value: str) -> None:
             slurm.parse_mem(value)
         elif key == "slurm.account" and value and not slurm.NAME_RE.fullmatch(value):
             raise slurm.PolicyError(f"{value!r} is not a valid account name")
+        elif key == "slurm.partitions" and not slurm.NAME_RE.fullmatch(value):
+            raise slurm.PolicyError(f"{value!r} is not a valid partition name")
         elif key == "slurm.bin_dir" and not value.startswith("/"):
             raise slurm.PolicyError("it must be an absolute path")
     except slurm.PolicyError as exc:
@@ -237,9 +245,11 @@ def validate_table(table: Dict[str, Any], where: str, folder: bool = False) -> N
                 raise ConfigError(
                     f"{where}: {key} must be of type {type(default).__name__}"
                 )
-            if isinstance(value, str):
+            for item in value if isinstance(value, list) else [value]:
+                if not isinstance(item, str):
+                    continue
                 try:
-                    _check_format(key, value)
+                    _check_format(key, item)
                 except ConfigError as exc:
                     raise ConfigError(f"{where}: {exc}") from exc
             if key == "mounts.workdir" and value != "host" and not value.startswith("/"):
