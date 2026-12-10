@@ -40,11 +40,12 @@ import tempfile
 import threading
 import time
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from . import shim, slurm
+from . import config as C
 from .config import Config, cache_dir, walls_home
 from .launch import Launch, LaunchError, RCFILE_IN_BOX, fresh_session_keyring, supervise
 from .shellenv import _is_within
@@ -324,8 +325,12 @@ def claim_state(job_dir: Path) -> Tuple[str, str]:
 
 
 def _today() -> str:
-    """The day the daily counts are kept for, as ``YYYY-MM-DD``."""
-    return datetime.date.today().isoformat()
+    """The day the daily counts are kept for, as ``YYYY-MM-DD``: the day in UTC.
+
+    Brokers with different time zones (a front end and a compute node) then
+    agree, and so does the clock in a box, which runs on UTC.
+    """
+    return datetime.datetime.now(datetime.timezone.utc).date().isoformat()
 
 
 def _write_atomic(path: Path, text: str, mode: int) -> None:
@@ -596,6 +601,36 @@ class _SocketPeer(Peer):
             yield
         finally:
             self._slots.acquire()
+
+
+@dataclass
+class Usage:
+    """What counts toward the limits right now, for a box's folder and for all the user's boxes."""
+
+    #: live jobs (array tasks counted) from the boxes of the box's walled folder
+    live: int = 0
+    #: live jobs from all the user's boxes
+    user_live: int = 0
+    #: today's submissions from the boxes of the box's walled folder
+    today: int = 0
+    #: today's submissions from all the user's boxes
+    user_today: int = 0
+    #: ids of live jobs that were given up; they are not counted
+    ghosts: List[str] = field(default_factory=list)
+
+
+def _box_folder_of(job_dir: Path, job_id: str) -> Optional[str]:
+    """The walled folder a live job counts for, from its ledger folder; None if that is not known."""
+    try:
+        folder = json.loads((job_dir / "spec.json").read_text()).get("box_folder")
+        try:
+            if (job_dir / "jobid").read_text().strip() != job_id:
+                return None  # the folder belongs to another job than the comment says
+        except FileNotFoundError:
+            pass
+    except (OSError, ValueError, AttributeError):
+        return None
+    return folder if isinstance(folder, str) else None
 
 
 @dataclass
@@ -963,20 +998,9 @@ class Broker:
                     if dep not in index:
                         raise Refused(f"walls: sbatch: job {dep} in --dependency is neither one of your pending "
                                       "or running jobs nor a job submitted from a box", kind="never")
-                counted, after["ghosts"] = self._box_jobs(live)
-                from_box = sum(j.tasks for j in counted)
-                if from_box + plan.njobs > self.limits.max_jobs:
-                    raise Refused(
-                        f"walls: sbatch: {from_box} job(s) from boxes are pending or running and this would add "
-                        f"{plan.njobs}, over the limit (slurm.max_jobs = {self.limits.max_jobs}). Wait for jobs "
-                        "to finish, or raise it: " + slurm.on_the_host("set slurm.max_jobs VALUE"), kind="later")
-                today = self._submissions_today()
-                if today >= self.limits.max_submissions_per_day:
-                    raise Refused(
-                        f"walls: sbatch: {today} submissions were made from boxes today, the limit "
-                        f"(slurm.max_submissions_per_day = {self.limits.max_submissions_per_day}). Wait until "
-                        "tomorrow, or raise it: "
-                        + slurm.on_the_host("set slurm.max_submissions_per_day VALUE"), kind="tomorrow")
+                usage = self._usage(live)
+                after["ghosts"] = usage.ghosts
+                self._check_counts(plan.njobs, usage)
                 job_id, number, job_dir, err = self._submit(cwd, plan, job_env, fixed, digest, after)
                 if not job_id:
                     return number, b"", warnings + err  # Slurm's own refusal, with its exit code
@@ -1029,6 +1053,8 @@ class Broker:
                 "cwd": plan.chdir if plan.chdir and plan.chdir.startswith("/") else
                        os.path.normpath(os.path.join(cwd, plan.chdir or ".")),
                 "submit_dir": cwd,
+                # the walled folder the job is counted under: the broker's own, never the request's
+                "box_folder": self.box_folder,
                 "args": plan.script_args,
                 "output": plan.output, "error": plan.error, "input": plan.input, "append": plan.append,
                 "job_name": plan.job_name,
@@ -1105,26 +1131,76 @@ class Broker:
         raise Refused("sbatch: Slurm did not answer in time, and walls could not settle whether the job was "
                       "submitted. Look with squeue before submitting it again.", kind="unknown")
 
-    def _box_jobs(self, live: List[slurm.LiveJob]) -> Tuple[List[slurm.LiveJob], List[str]]:
-        """Split the live jobs from boxes into those that count and those given up.
+    def _usage(self, live: List[slurm.LiveJob]) -> "Usage":
+        """Count the live jobs and today's submissions, for this box's folder and for all boxes.
 
-        Returns
-        -------
-        :
-            ``(counted, ghosts)``: the jobs that count toward the limits, and
-            the ids of jobs whose folder has an ``abandoned`` claim.  Those
-            never run their script; they are left out and to be cancelled.
+        A live job is a box's job only if its comment is exactly walls' with
+        a ledger number.  It counts for the walled folder recorded in that
+        job's folder (``box_folder`` in ``spec.json``), provided the job id
+        recorded there, if any, is the job's.  Without such a record (a job
+        of an older walls, a mismatch, a folder that cannot be read) it
+        counts for the user only.  Jobs whose claim says ``abandoned`` never
+        run their script: they are not counted, and are returned as ghosts
+        for the caller to cancel.
+
+        Raises
+        ------
+        Refused
+            If the count of today's submissions cannot be read.
         """
-        counted: List[slurm.LiveJob] = []
-        ghosts: List[str] = []
+        usage = Usage()
+        jobs = self.root / "jobs"
         for job in live:
             if job.number is None:
                 continue
-            if claim_state(self.root / "jobs" / str(job.number))[0] == "abandoned":
-                ghosts.append(job.job_id)
-            else:
-                counted.append(job)
-        return counted, ghosts
+            job_dir = jobs / str(job.number)
+            if claim_state(job_dir)[0] == "abandoned":
+                usage.ghosts.append(job.job_id)
+                continue
+            usage.user_live += job.tasks
+            if _box_folder_of(job_dir, job.job_id) == self.box_folder:
+                usage.live += job.tasks
+        _date, usage.user_today, folders = self._read_counts()
+        usage.today = folders.get(self.box_folder, 0)
+        return usage
+
+    def _check_counts(self, njobs: int, usage: "Usage") -> None:
+        """Refuse a submission of *njobs* jobs that the counts do not allow right now.
+
+        Raises
+        ------
+        Refused
+            ``later`` when a limit on live jobs is reached, ``tomorrow``
+            when one on the day's submissions is.  Both the folder's and the
+            user's limit are named when both are reached.
+        """
+        lim = self.limits
+        over: List[str] = []
+        how: List[str] = []
+        if usage.live + njobs > lim.max_jobs:
+            over.append(f"{usage.live} job(s) from this folder's boxes are pending or running and this would "
+                        f"add {njobs}, over the folder's limit (slurm.max_jobs = {lim.max_jobs})")
+            how.append(slurm.on_the_host("set slurm.max_jobs VALUE"))
+        if usage.user_live + njobs > lim.user_jobs:
+            over.append(f"{usage.user_live} job(s) from all your boxes are pending or running and this would "
+                        f"add {njobs}, over the limit for all boxes together (slurm.user_max_jobs = "
+                        f"{lim.user_jobs})")
+            how.append(slurm.on_the_host("set slurm.user_max_jobs VALUE", global_only=True))
+        if over:
+            raise Refused("sbatch: " + "; and ".join(over) + ". Wait for jobs to finish, or raise the limit: "
+                          + " And: ".join(how), kind="later")
+        if usage.today >= lim.max_submissions_per_day:
+            over.append(f"{usage.today} submissions were made from this folder's boxes today, the folder's "
+                        f"limit (slurm.max_submissions_per_day = {lim.max_submissions_per_day})")
+            how.append(slurm.on_the_host("set slurm.max_submissions_per_day VALUE"))
+        if usage.user_today >= lim.user_submissions_per_day:
+            over.append(f"{usage.user_today} submissions were made from all your boxes today, the limit for "
+                        f"all boxes together (slurm.user_max_submissions_per_day = "
+                        f"{lim.user_submissions_per_day})")
+            how.append(slurm.on_the_host("set slurm.user_max_submissions_per_day VALUE", global_only=True))
+        if over:
+            raise Refused("sbatch: " + "; and ".join(over) + ". The count starts again at midnight UTC; "
+                          "wait until then, or raise the limit: " + " And: ".join(how), kind="tomorrow")
 
     def _cancel_given_up(self, after: Dict[str, object]) -> None:
         """Cancel the jobs that were given up; the lock is not held, and failing is not an error.
@@ -1252,15 +1328,20 @@ class Broker:
     def _check_fits(self, plan: slurm.SbatchPlan) -> None:
         """Refuse a submission that no amount of waiting makes fit (the kind ``never``)."""
         lim = self.limits
-        if lim.max_jobs == 0 or lim.max_submissions_per_day == 0:
-            key = "max_jobs" if lim.max_jobs == 0 else "max_submissions_per_day"
-            raise Refused(f"sbatch: no jobs can be submitted from this box (slurm.{key} = 0). To change that, "
-                          + slurm.on_the_host(f"set slurm.{key} VALUE"), kind="never")
-        if plan.njobs > lim.max_jobs:
+        for value, key, user in ((lim.max_jobs, "max_jobs", False), (lim.user_jobs, "user_max_jobs", True),
+                                 (lim.max_submissions_per_day, "max_submissions_per_day", False),
+                                 (lim.user_submissions_per_day, "user_max_submissions_per_day", True)):
+            if value == 0:
+                raise Refused(f"sbatch: no jobs can be submitted from this box (slurm.{key} = 0). To change "
+                              "that, " + slurm.on_the_host(f"set slurm.{key} VALUE", global_only=user),
+                              kind="never")
+        if plan.njobs > min(lim.max_jobs, lim.user_jobs):
+            user = lim.user_jobs < lim.max_jobs
+            key, value = ("user_max_jobs", lim.user_jobs) if user else ("max_jobs", lim.max_jobs)
             raise Refused(
                 f"sbatch: this submission is {plan.njobs} jobs, more than may be pending or running at once "
-                f"(slurm.max_jobs = {lim.max_jobs}), so it can never be accepted. Submit fewer tasks, or "
-                "raise it: " + slurm.on_the_host("set slurm.max_jobs VALUE"), kind="never")
+                f"(slurm.{key} = {value}), so it can never be accepted. Submit fewer tasks, or raise it: "
+                + slurm.on_the_host(f"set slurm.{key} VALUE", global_only=user), kind="never")
 
     def _new_job_dir(self) -> Tuple[int, Path]:
         jobs = self.root / "jobs"
@@ -1281,15 +1362,43 @@ class Broker:
             except FileExistsError:
                 continue
 
-    def _submissions_today(self) -> int:
+    def _read_counts(self) -> Tuple[str, int, Dict[str, int]]:
+        """Read the day's submissions from ``submissions.json``.
+
+        The file is ``{"date": day, "count": n, "total": n, "folders":
+        {walled folder: n}}``.  ``count`` equals ``total`` and is what an
+        older walls reads; a file written by one has no ``total`` and no
+        ``folders``.  The file is replaced in one step by its writers, so it
+        can be read without the lock.
+
+        Returns
+        -------
+        :
+            ``(day, submissions from all boxes, submissions per walled
+            folder)``.  The day is the stored one if that is today or later
+            (it is never moved back), otherwise today with nothing counted.
+
+        Raises
+        ------
+        Refused
+            ``later`` if the file could not be read in three tries, ``never``
+            if what it holds cannot be understood.
+        """
         path = self.root / "submissions.json"
+        today = _today()
         for attempt in range(3):
             try:
                 data = json.loads(path.read_text())
-                count, date = int(data["count"]), data["date"]
+                date = data["date"]
+                total = int(data["total"] if "total" in data else data["count"])
+                folders = data.get("folders", {})
+                if (not isinstance(date, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) or total < 0
+                        or not isinstance(folders, dict)
+                        or not all(isinstance(v, int) and v >= 0 for v in folders.values())):
+                    raise ValueError("unexpected content")
                 break
             except FileNotFoundError:
-                return 0
+                return today, 0, {}
             except OSError as exc:
                 # Another broker replaces the file while it is read (a stale handle on NFS):
                 # that passes, and is no reason to tell anybody to delete the file.
@@ -1298,15 +1407,20 @@ class Broker:
                                   f"({exc.strerror or exc}), so nothing was submitted. Try again.",
                                   kind="later") from exc
                 time.sleep(0.05 * (attempt + 1))
-            except (ValueError, KeyError, TypeError) as exc:
+            except (ValueError, KeyError, TypeError, AttributeError) as exc:
                 raise Refused(
                     f"walls: sbatch: the count of today's submissions ({path}) cannot be read, so nothing "
                     "was submitted and nothing will be until it is repaired on the host: delete the file "
                     "there to start the count again.", kind="never") from exc
-        return count if date == _today() else 0
+        if date < today:
+            return today, 0, {}
+        return date, total, folders
 
     def _count_submission(self) -> None:
-        data = {"date": _today(), "count": self._submissions_today() + 1}
+        """Count one submission for this box's folder and for the user.  The lock is held."""
+        date, total, folders = self._read_counts()
+        folders = {**folders, self.box_folder: folders.get(self.box_folder, 0) + 1}
+        data = {"date": date, "count": total + 1, "total": total + 1, "folders": folders}
         _write_atomic(self.root / "submissions.json", json.dumps(data), 0o600)
 
     def _read_back(self, job_id: str) -> Optional[str]:
@@ -1374,9 +1488,12 @@ class LedgerJob:
     number: int
     job_id: str
     name: str
-    folder: str
+    #: the directory in the box that sbatch was run in (what the box said, not a host path)
+    submit_dir: str
     submitted: float  # seconds since the epoch
     path: Path
+    #: the walled folder whose box submitted it ("" for a job of an older walls)
+    box_folder: str = ""
 
 
 def ledger_jobs(root: Optional[Path] = None) -> List[LedgerJob]:
@@ -1401,7 +1518,7 @@ def ledger_jobs(root: Optional[Path] = None) -> List[LedgerJob]:
         except (OSError, ValueError):
             continue
         jobs.append(LedgerJob(int(job_dir.name), job_id, str(spec.get("job_name", "")),
-                              str(spec.get("submit_dir", "")), stamp, job_dir))
+                              str(spec.get("submit_dir", "")), stamp, job_dir, str(spec.get("box_folder", ""))))
     return sorted(jobs, key=lambda j: j.number)
 
 
@@ -1551,11 +1668,17 @@ def doctor_check(cfg: Config, launch: Launch, apptainer: Optional[str]) -> Tuple
     if apptainer and launch.image.exists() and not image_has_perl(apptainer, launch.image):
         return False, (f"Slurm access: the image {launch.image} has no perl with the module "
                        "IO::Socket::UNIX, which the Slurm commands in a box need")
-    lim = slurm.Limits.from_config(cfg["slurm"])
+    try:
+        caps = C.user_caps(C.load_raw())
+    except C.ConfigError as exc:
+        return False, f"Slurm access: {exc}"
+    lim = slurm.Limits.from_config(cfg["slurm"], {k: v[0] for k, v in caps.items()})
     return (True if lim.account else None), (
-        f"Slurm access: on; at most {lim.max_jobs} job(s) at a time and {lim.max_submissions_per_day} "
-        f"submissions a day, each up to {slurm.format_time(lim.max_time)}, {lim.max_cpus} CPU(s), "
-        f"{slurm.format_mem(lim.max_mem)}; "
+        f"Slurm access: on; from this folder at most {lim.max_jobs} job(s) at a time and "
+        f"{lim.max_submissions_per_day} submissions a day, each up to {slurm.format_time(lim.max_time)}, "
+        f"{lim.max_cpus} CPU(s), {slurm.format_mem(lim.max_mem)}; from all folders together at most "
+        f"{lim.user_jobs} job(s) at a time ({caps['user_max_jobs'][1]}) and {lim.user_submissions_per_day} "
+        f"submissions a day ({caps['user_max_submissions_per_day'][1]}); "
         + (f"account {lim.account}" if lim.account else "no account set (slurm.account): jobs go to your default account"))
 
 
@@ -1833,7 +1956,8 @@ class Session:
     warnings: List[str]
 
 
-def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = False) -> Session:
+def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = False,
+                 raw: Optional[Config] = None) -> Session:
     """Prepare a box with Slurm access.
 
     Parameters
@@ -1849,6 +1973,10 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
     dry_run
         If True, nothing is created or checked against the host: the launch
         shows where things would be mounted and there is no broker.
+    raw
+        The whole configuration as read from the file, from which the limits
+        for all boxes together are worked out (`walls.config.user_caps`).
+        If None, it is read here.
 
     Returns
     -------
@@ -1862,7 +1990,8 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
         If Slurm access cannot be given safely (see `check_safe`), a Slurm
         command is missing, or the image lacks perl.
     """
-    limits = slurm.Limits.from_config(cfg["slurm"])
+    caps = C.user_caps(C.load_raw() if raw is None else raw)
+    limits = slurm.Limits.from_config(cfg["slurm"], {k: v[0] for k, v in caps.items()})
     warnings: List[str] = []
     if not limits.account:
         warnings.append("Slurm access is on with no account set (slurm.account): jobs go to your "
@@ -1889,7 +2018,7 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
     run_dir = make_run_dir([str(probe.cwd), *probe.mounts])
     try:
         launch = build(slurm_bin=str(run_dir / "bin"), slurm_run=str(run_dir / "run"))
-        broker = Broker(limits, tools, template, run_dir, box_folder=os.path.realpath(str(probe.cwd)))
+        broker = Broker(limits, tools, template, run_dir, box_folder=C.folder_key(probe.cwd))
     except BaseException:
         shutil.rmtree(run_dir, ignore_errors=True)
         raise

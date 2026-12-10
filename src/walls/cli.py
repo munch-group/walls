@@ -193,7 +193,7 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
         if cfg["slurm"]["enabled"]:
             from . import broker as B  # only needed for a box with Slurm access
 
-            session = B.open_session(build, cfg, dry_run=dry_run)
+            session = B.open_session(build, cfg, dry_run=dry_run, raw=_load_raw())
             launch, broker, session_warnings = session.launch, session.broker, session.warnings
         else:
             launch = build()
@@ -288,10 +288,12 @@ def slurm_jobs(count: int) -> None:
         states, _live = B.job_states(jobs, tools, run)
     except LaunchError:
         states = {}
-    rows = [("JOBID", "STATE", "SUBMITTED", "NAME", "FOLDER")]
+    # "submitted from" is the directory in the box that sbatch was run in, as the box gave it
+    rows = [("JOBID", "STATE", "SUBMITTED", "NAME", "SUBMITTED FROM")]
     for j in jobs:
         when = datetime.datetime.fromtimestamp(j.submitted).strftime("%Y-%m-%d %H:%M")
-        rows.append((j.job_id, states.get(j.job_id, "unknown"), when, B.printable(j.name), B.printable(j.folder)))
+        rows.append((j.job_id, states.get(j.job_id, "unknown"), when, B.printable(j.name),
+                     B.printable(j.submit_dir)))
     widths = [max(len(r[i]) for r in rows) for i in range(4)]
     for r in rows:
         click.echo("  ".join(r[i].ljust(widths[i]) for i in range(4)) + "  " + r[4])
@@ -703,6 +705,7 @@ def config() -> None:
       slurm.enabled, slurm.max_jobs, slurm.max_submissions_per_day,
       slurm.max_time, slurm.max_cpus, slurm.max_mem, slurm.max_array,
       slurm.partitions, slurm.account,
+      slurm.user_max_jobs, slurm.user_max_submissions_per_day,
       slurm.bin_dir, slurm.keep_days   (global only)
 
     Changes apply to the current folder only (--folder DIR for another one);
@@ -726,9 +729,12 @@ def config_show(global_: bool, folder: Optional[str], effective: bool) -> None:
     """Show the current folder's own settings, the config file or the effective settings."""
     raw = _load_raw()
     target = _scope(global_, folder)
+    caps = "\n".join(f"# slurm.{k} is {v} for all folders together ({src})"
+                     for k, (v, src) in C.user_caps(raw).items())
     if effective:
         click.echo(f"# effective settings{_where(target)}")
         click.echo(C.dumps(C.effective(raw, target)))
+        click.echo(caps)
     elif target is not None:
         table = raw.get("folders", {}).get(C.folder_key(target), {})
         click.echo(f"# settings{_where(target)}")
@@ -736,6 +742,7 @@ def config_show(global_: bool, folder: Optional[str], effective: bool) -> None:
     else:
         click.echo(f"# {C.config_path()}")
         click.echo(C.dumps(raw) if raw else "# (empty: built-in defaults apply; see --effective)")
+        click.echo(caps)
 
 
 @config.command("get")

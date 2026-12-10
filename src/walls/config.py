@@ -63,11 +63,14 @@ DEFAULTS: Config = {
         "exclude": ["/bin", "/sbin", "/usr/*", "/opt/apptainer*", "/opt/singularity*"],
     },
     # Slurm access from a box, through a broker that walls runs outside the
-    # box.  The limits apply to everything submitted from boxes by this user.
+    # box.  max_jobs and max_submissions_per_day count what the boxes of one
+    # folder submit; the user_ settings cap all boxes of the user together.
     "slurm": {
         "enabled": False,
         "max_jobs": 4,
         "max_submissions_per_day": 20,
+        "user_max_jobs": "auto",
+        "user_max_submissions_per_day": "auto",
         "max_time": "00:15:00",
         "max_cpus": 1,
         "max_mem": "1G",
@@ -84,7 +87,12 @@ PATH_LIST_KEYS = {"mounts.ro", "mounts.rw"}
 #: Scalar keys whose values are filesystem paths (``~`` is kept, expanded on use).
 PATH_KEYS = {"paths.home", "paths.work", "paths.images"}
 #: Keys that may not be overridden per folder.
-GLOBAL_ONLY_KEYS = {"paths.home", "paths.work", "paths.images", "slurm.bin_dir", "slurm.keep_days"}
+GLOBAL_ONLY_KEYS = {"paths.home", "paths.work", "paths.images", "slurm.bin_dir", "slurm.keep_days",
+                    "slurm.user_max_jobs", "slurm.user_max_submissions_per_day"}
+#: Keys that hold a whole number or ``"auto"``, with the folder setting that
+#: ``auto`` is worked out from (see `user_caps`).
+AUTO_KEYS = {"slurm.user_max_jobs": "slurm.max_jobs",
+             "slurm.user_max_submissions_per_day": "slurm.max_submissions_per_day"}
 #: List keys where a folder's list replaces the global one instead of adding
 #: to it (an allowlist must be narrowable per folder).
 REPLACE_LIST_KEYS = {"slurm.partitions"}
@@ -170,6 +178,10 @@ def parse_value(key: str, values: List[str]) -> Any:
     if len(values) != 1:
         raise ConfigError(f"{key} takes exactly one value")
     v = values[0]
+    if key in AUTO_KEYS:
+        if v != "auto" and not v.isdigit():
+            raise ConfigError(f"{key} expects a whole number or auto, got {v!r}")
+        return v if v == "auto" else int(v)
     if isinstance(default, bool):
         low = v.lower()
         if low in _TRUE:
@@ -233,6 +245,10 @@ def validate_table(table: Dict[str, Any], where: str, folder: bool = False) -> N
                 raise ConfigError(f"{where}: unknown key {key!r}")
             if folder and key in GLOBAL_ONLY_KEYS:
                 raise ConfigError(f"{where}: {key} can only be set globally")
+            if key in AUTO_KEYS:
+                if value != "auto" and not (isinstance(value, int) and not isinstance(value, bool) and value >= 0):
+                    raise ConfigError(f"{where}: {key} must be a whole number or \"auto\"")
+                continue
             if isinstance(default, bool):
                 ok = isinstance(value, bool)
             elif isinstance(default, int):
@@ -373,6 +389,46 @@ def effective(raw: Config, folder: Optional[os.PathLike | str] = None) -> Config
         if cfg["paths"][name] == default:  # the built-in folders follow $WALLS_HOME
             cfg["paths"][name] = str(walls_home() / name)
     return cfg
+
+
+def user_caps(raw: Config) -> Dict[str, tuple]:
+    """Work out the limits that hold for all boxes of the user together.
+
+    Each of the keys in `AUTO_KEYS` is either a number set globally or
+    ``auto``: the largest value its folder setting has anywhere in the
+    configuration (globally, or the built-in default where nothing is set
+    globally, and in every folder's table).  That is the most any box could
+    reach while each box held all of the user's jobs against its own
+    folder's limit, so a configuration from before these keys existed keeps
+    the bound it had.
+
+    Parameters
+    ----------
+    raw
+        The configuration as read from the file (see `load_raw`).
+
+    Returns
+    -------
+    :
+        Per key without its section (``user_max_jobs``, ...): the limit and
+        where it comes from, as text.
+    """
+    out: Dict[str, tuple] = {}
+    glob = effective(raw)
+    for key, folder_key_ in AUTO_KEYS.items():
+        (s, k), (fs, fk) = split_key(key), split_key(folder_key_)
+        value = glob[s][k]
+        if value != "auto":
+            out[k] = (int(value), f"{key}, set globally")
+            continue
+        is_set = fk in raw.get(fs, {})
+        best = (glob[fs][fk], f"{folder_key_}, " + ("set globally" if is_set else "the built-in default"))
+        for path, table in sorted(raw.get("folders", {}).items()):
+            v = table.get(fs, {}).get(fk)
+            if v is not None and v > best[0]:
+                best = (v, f"{folder_key_} of the folder {path}")
+        out[k] = (best[0], f"auto: the largest {best[1]}")
+    return out
 
 
 # --------------------------------------------------------------------------

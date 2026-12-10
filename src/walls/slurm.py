@@ -771,10 +771,18 @@ def render_env_file(pairs: Iterable[Tuple[str, str]]) -> str:
 
 @dataclass(frozen=True)
 class Limits:
-    """The limits for jobs submitted from boxes (see the ``slurm`` settings)."""
+    """The limits for jobs submitted from boxes (see the ``slurm`` settings).
+
+    ``max_jobs`` and ``max_submissions_per_day`` count what the boxes of the
+    box's own walled folder have submitted; ``user_max_jobs`` and
+    ``user_max_submissions_per_day`` count what all boxes of the user have
+    (None: the same number as the folder's limit).
+    """
 
     max_jobs: int = 4
     max_submissions_per_day: int = 20
+    user_max_jobs: Optional[int] = None
+    user_max_submissions_per_day: Optional[int] = None
     max_time: int = 15          # minutes
     max_cpus: int = 1
     max_mem: int = 1024         # megabytes
@@ -783,10 +791,39 @@ class Limits:
     account: str = ""
     keep_days: int = 14         # how long a finished job's folder is kept
 
+    @property
+    def user_jobs(self) -> int:
+        """The cap on live jobs from all the user's boxes."""
+        return self.max_jobs if self.user_max_jobs is None else self.user_max_jobs
+
+    @property
+    def user_submissions_per_day(self) -> int:
+        """The cap on a day's submissions from all the user's boxes."""
+        return (self.max_submissions_per_day if self.user_max_submissions_per_day is None
+                else self.user_max_submissions_per_day)
+
     @classmethod
-    def from_config(cls, section: dict) -> "Limits":
-        """Build the limits from the ``slurm`` section of the configuration."""
+    def from_config(cls, section: dict, user_caps: Optional[Dict[str, int]] = None) -> "Limits":
+        """Build the limits from the ``slurm`` section of the configuration.
+
+        Parameters
+        ----------
+        section
+            The effective ``slurm`` settings of the walled folder.
+        user_caps
+            The limits for all boxes together, by setting name, as worked
+            out from the whole configuration (`walls.config.user_caps`).
+            Without it, a setting that is ``auto`` is left open (None).
+        """
+        def user(key: str) -> Optional[int]:
+            if user_caps and key in user_caps:
+                return int(user_caps[key])
+            value = section.get(key, "auto")
+            return None if value == "auto" else int(value)
+
         return cls(
+            user_max_jobs=user("user_max_jobs"),
+            user_max_submissions_per_day=user("user_max_submissions_per_day"),
             max_jobs=section["max_jobs"],
             max_submissions_per_day=section["max_submissions_per_day"],
             max_time=parse_time(section["max_time"]),

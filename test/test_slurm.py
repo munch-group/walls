@@ -385,7 +385,7 @@ def test_broker_sbatch_plain_output_and_stdin(broker):
 
 def test_broker_job_limit_counts_from_slurm(broker):
     broker.fake.queue = "1|RUNNING|walls:9\n2_[0-1]|PENDING|walls:8\n3|RUNNING|(null)\n"
-    with pytest.raises(B.Refused, match="slurm.max_jobs"):
+    with pytest.raises(B.Refused, match="slurm.user_max_jobs = 3"):
         _sbatch(broker, ["--wrap", "true"])
     assert broker.fake.of("sbatch") == []
     broker.fake.queue = "1|RUNNING|walls:9\n3|RUNNING|(null)\n3|RUNNING|other\n"
@@ -784,7 +784,7 @@ def test_cli_slurm_jobs_log_and_prune(broker, env, monkeypatch):
     res = runner.invoke(walls, ["slurm", "jobs"])
     assert res.exit_code == 0, res.output
     lines = res.output.splitlines()
-    assert lines[0].split() == ["JOBID", "STATE", "SUBMITTED", "NAME", "FOLDER"]
+    assert lines[0].split() == ["JOBID", "STATE", "SUBMITTED", "NAME", "SUBMITTED", "FROM"]
     assert lines[1].split()[:2] == ["501", "COMPLETED"] and lines[1].split()[-2:] == ["first", "/proj"]
     assert lines[2].split()[:2] == ["502", "RUNNING"]
     res = runner.invoke(walls, ["slurm", "log", "--refused"])
@@ -1243,10 +1243,12 @@ def test_a_job_slurm_accepted_is_not_reported_as_failed(broker, monkeypatch, fai
 
 
 def test_count_refusals_say_where_to_change_the_setting(broker):
-    broker.fake.queue = "1|RUNNING|walls:9\n2_[0-1]|PENDING|walls:8\n"
+    for _ in range(3):
+        _sbatch(broker, ["--parsable", "job.sh"])
+    broker.fake.queue = "501|RUNNING|walls:1\n502|RUNNING|walls:2\n503|PENDING|walls:3\n"
     code, _out, err = _answer_sbatch(broker, ["--wrap", "true"])
     assert code != 0 and "walls config set slurm.max_jobs VALUE --folder DIR" in err
-    assert "--global" in err and "boxes started after" in err
+    assert "walls config set slurm.user_max_jobs VALUE --global." in err and "boxes started after" in err
     with pytest.raises(S.PolicyError, match=r"set slurm.max_time VALUE --folder DIR .*--global"):
         S.plan_sbatch(S.parse_sbatch(["-t", "60", "--wrap", "x"]), None, S.Limits())
 
@@ -1849,3 +1851,238 @@ def test_comment_must_be_exactly_a_ledger_number():
                         "5|RUNNING|walls:1/../2\n6|RUNNING|walls:" + "9" * 19 + "\n")
     assert [j.number for j in jobs] == [12, None, None, None, None, None]
     assert [j.from_box for j in jobs] == [True, False, False, False, False, False]
+
+
+# --------------------------------------------------------------------------
+# Limits a box can read, phase 3: counting per folder under a cap for the user
+# --------------------------------------------------------------------------
+
+def _second_broker(broker, env, name, limits, folder):
+    """Another box's broker on the same ledger and the same stand-in for Slurm."""
+    run = env["tmp"] / name
+    (run / "run").mkdir(parents=True)
+    b = B.Broker(limits, broker.tools, broker.template, run, runner=broker.fake, rate=1000.0, burst=1000,
+                 box_folder=folder)
+    b.fake = broker.fake
+    return b
+
+
+def _queue_from_ledger(broker, keep=lambda job: True):
+    """Make the stand-in's queue hold the recorded jobs (those *keep* picks), all running."""
+    broker.fake.queue = "".join(f"{j.job_id}|RUNNING|walls:{j.number}\n"
+                                for j in B.ledger_jobs(broker.root) if keep(j))
+
+
+@pytest.fixture
+def two(broker, env):
+    """Boxes of two walled folders: A with small limits of its own, B with the user's."""
+    user = dict(user_max_jobs=5, user_max_submissions_per_day=8)
+    a = _second_broker(broker, env, "run-a", S.Limits(max_jobs=2, max_submissions_per_day=3, **user), "/folders/a")
+    b = _second_broker(broker, env, "run-b", S.Limits(max_jobs=5, max_submissions_per_day=10, **user), "/folders/b")
+    yield a, b
+    a.close()
+    b.close()
+
+
+def _submit(b, n=1):
+    for _ in range(n):
+        code, _out, err = _answer_sbatch(b, ["--parsable", "--wrap", "true"])
+        assert code == 0, err
+        _queue_from_ledger(b)
+
+
+def test_folders_are_counted_apart_under_the_users_cap(two):
+    a, b = two
+    _submit(b, 3)
+    assert (a._usage(a.live_jobs()).live, a._usage(a.live_jobs()).user_live) == (0, 3)
+    _submit(a, 2)                                    # B's three jobs did not take from A's two
+    code, _out, err = _answer_sbatch(a, ["--wrap", "true"])
+    assert (code, _kind(err)) == (75, "later")       # A: at its own cap and at the user's
+    assert "slurm.max_jobs = 2" in err and "slurm.user_max_jobs = 5" in err
+    assert "2 job(s) from this folder's boxes" in err and "5 job(s) from all your boxes" in err
+    code, _out, err = _answer_sbatch(b, ["--wrap", "true"])
+    assert (code, _kind(err)) == (75, "later")       # B: only the user's
+    assert "slurm.user_max_jobs = 5" in err and "slurm.max_jobs =" not in err and "--folder" not in err
+    _queue_from_ledger(a, keep=lambda j: j.box_folder == "/folders/a")      # B's jobs end
+    code, _out, err = _answer_sbatch(a, ["--wrap", "true"])
+    assert code == 75 and "slurm.max_jobs = 2" in err and "user_max_jobs" not in err
+    _submit(b, 1)                                    # B submits while A is refused
+
+
+def test_daily_counts_are_kept_per_folder_under_the_users_cap(two):
+    a, b = two
+    for broker_, n in ((a, 3), (b, 4)):
+        for _ in range(n):
+            assert _answer_sbatch(broker_, ["--parsable", "--wrap", "true"])[0] == 0
+    data = json.loads((a.root / "submissions.json").read_text())
+    assert data["folders"] == {"/folders/a": 3, "/folders/b": 4} and data["total"] == data["count"] == 7
+    code, _out, err = _answer_sbatch(a, ["--wrap", "true"])
+    assert (code, _kind(err)) == (76, "tomorrow")
+    assert "slurm.max_submissions_per_day = 3" in err and "user_max_submissions_per_day" not in err
+    assert _answer_sbatch(b, ["--parsable", "--wrap", "true"])[0] == 0      # B goes on: 8 in all
+    code, _out, err = _answer_sbatch(b, ["--wrap", "true"])
+    assert (code, _kind(err)) == (76, "tomorrow")
+    assert "slurm.user_max_submissions_per_day = 8" in err and "slurm.max_submissions_per_day =" not in err
+    code, _out, err = _answer_sbatch(a, ["--wrap", "true"])                 # A: both now
+    assert "slurm.max_submissions_per_day = 3" in err and "slurm.user_max_submissions_per_day = 8" in err
+
+
+def test_user_caps_that_can_never_be_met_are_never(two):
+    a, b = two
+    b.limits = S.Limits(max_jobs=8, max_array=8, user_max_jobs=5)
+    code, _out, err = _answer_sbatch(b, ["--array=0-5", "--wrap", "x"])
+    assert (code, _kind(err)) == (77, "never") and "slurm.user_max_jobs = 5" in err and "--global" in err
+    for limits in (S.Limits(user_max_jobs=0), S.Limits(user_max_submissions_per_day=0)):
+        b.limits = limits
+        code, _out, err = _answer_sbatch(b, ["--wrap", "x"])
+        assert (code, _kind(err)) == (77, "never") and "= 0" in err
+
+
+def test_auto_user_caps_are_the_largest_bound_any_box_could_reach(env):
+    def caps(raw):
+        C.validate_table(raw, "x")
+        return {k: v[0] for k, v in C.user_caps(raw).items()}
+
+    assert caps({}) == {"user_max_jobs": 4, "user_max_submissions_per_day": 20}
+    raw = {"slurm": {"max_jobs": 12}}
+    assert caps(raw) == {"user_max_jobs": 12, "user_max_submissions_per_day": 20}
+    raw = {"slurm": {"max_jobs": 2},                                  # a global value below the default
+           "folders": {"/p": {"slurm": {"max_jobs": 16, "max_submissions_per_day": 100}},
+                       "/q": {"slurm": {"max_jobs": 1, "max_submissions_per_day": 5}},
+                       "/r": {"shell": {"prompt": "host"}}}}
+    assert caps(raw) == {"user_max_jobs": 16, "user_max_submissions_per_day": 100}
+    assert "folder /p" in C.user_caps(raw)["user_max_jobs"][1]
+    del raw["folders"]["/p"]
+    assert caps(raw) == {"user_max_jobs": 2, "user_max_submissions_per_day": 20}
+    assert "set globally" in C.user_caps(raw)["user_max_jobs"][1]
+    assert "built-in default" in C.user_caps(raw)["user_max_submissions_per_day"][1]
+    raw["slurm"]["user_max_jobs"] = 30                                # a number is taken as it is
+    assert caps(raw)["user_max_jobs"] == 30
+    # what a box gets: its folder's limits and the caps for all folders
+    raw = {"folders": {str(env["proj"]): {"slurm": {"max_jobs": 16}}}}
+    for folder, own in ((env["proj"], 16), (env["tmp"], 4)):
+        lim = S.Limits.from_config(C.effective(raw, folder)["slurm"], caps(raw))
+        assert (lim.max_jobs, lim.user_jobs, lim.user_submissions_per_day) == (own, 16, 20)
+    assert S.Limits(max_jobs=7).user_jobs == 7                        # left open: the folder's number
+
+
+def test_user_cap_settings(env):
+    assert C.parse_value("slurm.user_max_jobs", ["auto"]) == "auto"
+    assert C.parse_value("slurm.user_max_submissions_per_day", ["40"]) == 40
+    for bad in (["many"], ["-1"], ["1.5"], ["1", "2"]):
+        with pytest.raises(C.ConfigError):
+            C.parse_value("slurm.user_max_jobs", bad)
+    for bad in (True, -1, "many", 1.5, [1]):
+        with pytest.raises(C.ConfigError, match="whole number"):
+            C.validate_table({"slurm": {"user_max_jobs": bad}}, "x")
+    with pytest.raises(C.ConfigError, match="only be set globally"):
+        C.validate_table({"folders": {"/p": {"slurm": {"user_max_jobs": 3}}}}, "x")
+    runner = CliRunner()
+    res = runner.invoke(walls, ["config", "set", "slurm.user_max_jobs", "9", "--folder", str(env["proj"])])
+    assert res.exit_code != 0 and "only be set globally" in res.output
+    assert runner.invoke(walls, ["config", "set", "slurm.max_jobs", "16", "--folder", str(env["proj"])]).exit_code == 0
+    res = runner.invoke(walls, ["config", "show", "--global"])
+    assert f"# slurm.user_max_jobs is 16 for all folders together (auto: the largest slurm.max_jobs of the folder {env['proj']})" in res.output
+    assert runner.invoke(walls, ["config", "set", "slurm.user_max_jobs", "9", "--global"]).exit_code == 0
+    res = runner.invoke(walls, ["config", "show", "--effective", "--global"])
+    assert "# slurm.user_max_jobs is 9 for all folders together (slurm.user_max_jobs, set globally)" in res.output
+    assert "user_max_submissions_per_day is 20" in res.output
+    assert runner.invoke(walls, ["config", "get", "slurm.user_max_submissions_per_day"]).output == "auto\n"
+    cfg = C.effective(C.load_raw(), str(env["proj"]))
+    cfg["slurm"]["enabled"] = True
+    cfg["mounts"]["workdir"] = "/work"
+    launch = build_command(cfg, env["proj"], apptainer="apptainer", aliases=[], host_prompt="")
+    if all(os.path.exists(f"/usr/bin/{t}") for t in B.TOOLS):
+        _ok, msg = B.doctor_check(cfg, launch, None)
+        assert "from this folder at most 16 job(s)" in msg
+        assert "from all folders together at most 9 job(s) at a time (slurm.user_max_jobs, set globally)" in msg
+
+
+def test_submissions_file_is_readable_both_ways(broker):
+    def read_034(path):
+        """How walls 0.3.4 reads the file."""
+        data = json.loads(path.read_text())
+        return int(data["count"]), data["date"]
+
+    path = broker.root / "submissions.json"
+    broker.box_folder = "/folders/a"
+    for _ in range(2):
+        _sbatch(broker, ["--parsable", "job.sh"])
+    assert read_034(path) == (2, B._today())
+    # a broker of 0.3.4 counts one: it writes its own format, without the folders
+    path.write_text(json.dumps({"date": B._today(), "count": 3}))
+    assert broker._read_counts() == (B._today(), 3, {})
+    usage = broker._usage([])
+    assert (usage.user_today, usage.today) == (3, 0)                  # the user's count is kept
+    _sbatch(broker, ["--parsable", "job.sh"])
+    assert json.loads(path.read_text()) == {"date": B._today(), "count": 4, "total": 4,
+                                            "folders": {"/folders/a": 1}}
+    with pytest.raises(B.Refused, match="slurm.user_max_submissions_per_day = 4"):
+        _sbatch(broker, ["--parsable", "job.sh"])
+    for bad in ('{"date": 5, "count": 1}', '{"date": "2026-12-10"}', '{"date": "today", "count": 1}',
+                '{"date": "2026-12-10", "count": 1, "folders": {"/a": "x"}}', '[1]', '{"date": "2026-12-10", "count": -1}'):
+        path.write_text(bad)
+        code, _out, err = _answer_sbatch(broker, ["--wrap", "true"])
+        assert (code, _kind(err)) == (77, "never"), bad
+
+
+def test_the_day_is_the_utc_day_and_never_goes_back(broker, monkeypatch):
+    import datetime
+
+    assert B._today() == datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+    day = ["2026-12-10"]
+    monkeypatch.setattr(B, "_today", lambda: day[0])
+    broker.limits = S.Limits(max_jobs=3, max_submissions_per_day=2)
+    path = broker.root / "submissions.json"
+    for _ in range(2):
+        _sbatch(broker, ["--parsable", "job.sh"])
+    assert _answer_sbatch(broker, ["--wrap", "true"])[0] == 76
+    day[0] = "2026-12-11"                                             # midnight UTC has passed
+    assert _answer_sbatch(broker, ["--parsable", "--wrap", "true"])[0] == 0
+    assert json.loads(path.read_text()) == {"date": "2026-12-11", "count": 1, "total": 1, "folders": {"": 1}}
+    day[0] = "2026-12-10"                         # a broker whose clock is behind: the day stays
+    assert broker._read_counts()[:2] == ("2026-12-11", 1)
+    assert _answer_sbatch(broker, ["--parsable", "--wrap", "true"])[0] == 0
+    assert json.loads(path.read_text())["date"] == "2026-12-11" and json.loads(path.read_text())["count"] == 2
+    assert _answer_sbatch(broker, ["--wrap", "true"])[0] == 76
+
+
+def test_jobs_without_a_trusted_record_count_for_the_user_only(broker):
+    broker.box_folder = "/folders/a"
+    broker.limits = S.Limits(max_jobs=3, user_max_jobs=20)
+    for _ in range(4):
+        _sbatch(broker, ["--parsable", "job.sh"])                     # 501-504 in jobs/1-4
+    jobs = broker.root / "jobs"
+    spec = json.loads((jobs / "2" / "spec.json").read_text())
+    del spec["box_folder"]                                            # a job of an older walls
+    (jobs / "2" / "spec.json").chmod(0o600)
+    (jobs / "2" / "spec.json").write_text(json.dumps(spec))
+    (jobs / "4" / "spec.json").chmod(0o600)
+    (jobs / "4" / "spec.json").write_text("{broken")
+    live = S.parse_jobs(
+        "501|RUNNING|walls:1\n"        # this folder's
+        "502|RUNNING|walls:2\n"        # no box_folder on record
+        "999|RUNNING|walls:3\n"        # the folder's job id is 503: not that job
+        "504|RUNNING|walls:4\n"        # record cannot be read
+        "600|RUNNING|walls:77\n"       # no folder at all
+        "601_[0-2]|PENDING|walls:1abc\n"   # not walls' comment: not a box's job
+        "602|RUNNING|(null)\n")
+    usage = broker._usage(live)
+    assert (usage.live, usage.user_live, usage.ghosts) == (1, 5, [])
+    (jobs / "3" / "jobid").unlink()                                   # no id on record yet: the folder's word counts
+    assert broker._usage(live).live == 2
+
+
+def test_a_box_cannot_choose_the_folder_it_is_counted_under(two):
+    a, b = two
+    code, _out, _err = a.answer(
+        "sbatch", "/folders/b", ["--parsable", "--chdir=/folders/b", "--export=ALL,box_folder=/folders/b",
+                                 "--comment=walls:1", "--wrap", "true"],
+        [("PWD", "/folders/b"), ("WALLS_BOX_FOLDER", "/folders/b"), ("box_folder", "/folders/b")], None)
+    assert code == 0
+    spec = json.loads((a.root / "jobs" / "1" / "spec.json").read_text())
+    assert spec["box_folder"] == "/folders/a" and spec["submit_dir"] == "/folders/b"
+    assert json.loads((a.root / "submissions.json").read_text())["folders"] == {"/folders/a": 1}
+    _queue_from_ledger(a)
+    assert (a._usage(a.live_jobs()).live, b._usage(b.live_jobs()).live) == (1, 0)
+    assert B.ledger_jobs(a.root)[0].box_folder == "/folders/a"
