@@ -5,6 +5,37 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. (The records of earlier runs are still in `OPEN-ITEMS.md`
 and move here with step E2 of `OPEN-ITEMS-PLAN.md`.)
 
+## 2026-12-10: mount rules (plan C3)
+
+Cluster front end (`--no-private-pid`), Apptainer 1.6.0, a `WALLS_HOME` of
+its own per run, walls from the source tree.
+
+    test/cluster/setup.sh DIR
+    python test/cluster/mounts.py DIR --no-private-pid
+    WALLS_SRC=<source at db4585f> python test/cluster/mounts.py DIR2 --no-private-pid   # before the fix
+
+The script makes a "secret" folder beside the walled folder, prepares what
+a box could prepare, starts a real box and looks from inside.
+
+| Case | Before the fix | With the fix |
+|---|---|---|
+| `PATH` entry in the walled folder linked to the secret | the box read the secret | entry skipped with a warning; secret not visible |
+| the same link prepared in another walled folder | the box read the secret | skipped; not visible |
+| `PATH` entry named `x,<secret>` | Apptainer split the mount at the comma and tried to mount the secret at another path (with this name it then failed to start) | entry skipped; box starts; secret not writable |
+| `--ro /run/munge` without Slurm access | mounted | refused |
+| `walls config add mounts.ro <link a box made>` | stored the target | refused, names the real path |
+| `walls --rw <link a box made>` | mounted read-write | refused |
+| a configured read-write mount later made a link | the box wrote into the secret | launch refused |
+| `--image` naming a path in the walled folder | started | refused, names the images folder |
+
+Still working, before and after: an environment inside the walled folder
+and a tool folder outside it on the box `PATH`; an environment reached
+through a link of the user's own to the project; a box started with my
+whole `PATH` (pixi global tools; `pixi --version` ran in the box) with no
+entry skipped by the new rules.
+
+Not run: see the entry "Mount rules" in `OPEN-ITEMS.md`.
+
 ## 2026-12-10: the box's own terminal (plan C2)
 
 Cluster front end `fe-open-02` (`--no-private-pid`) and compute node

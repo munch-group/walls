@@ -431,7 +431,7 @@ Takes `[RO_DIRS]...`.
 |---|---|
 | `--ro DIRECTORY` | Extra folder to mount read-only (repeatable). |
 | `--rw DIRECTORY` | Extra folder to mount read-write (repeatable). |
-| `--image TEXT` | Image name or .sif path (default: image.default). |
+| `--image TEXT` | Image name or .sif path (default: image.default). The file must lie outside every folder a box can write; keep images in the images folder. |
 | `--aliases / --no-aliases` | Import all host aliases, or none (not even the colour aliases). |
 | `--host-path / --no-host-path` | Mount the folders on the host PATH read-only and add them to the box PATH (default: on, see path.mount_host_path). |
 | `--private-pid / --no-private-pid` | Override apptainer.private_pid. |

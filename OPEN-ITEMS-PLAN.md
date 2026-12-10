@@ -248,7 +248,11 @@ Each has a recommendation; the step named waits for the answer.
   clipboard sequences work where the terminal allows them, and the
   terminal's answer to a query printed just before the box ends can arrive
   after the discard.
-- **C3. Mounts that follow links a box made.**
+- **C3. Mounts that follow links a box made.** *Built 2026-12-10 in four
+  commits (`walled.py`, `launch.py`, `broker.recheck_mounts`;
+  `test/cluster/mounts.py`). Not done as written: the job case and the
+  image-as-folder case were not run for real (see `OPEN-ITEMS.md`);
+  `walls doctor` does not list `PATH` mounts under the home yet (D12).*
   - A host `PATH` entry is resolved through symbolic links and mounted
     read-only wherever it leads. Confirmed with `walls --dry-run`. A box
     replaces `<project>/env/bin` by a link to `~/.ssh`, and the next box

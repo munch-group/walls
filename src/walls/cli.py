@@ -181,7 +181,7 @@ def walls() -> None:
               help="Extra folder to mount read-only (repeatable).")
 @click.option("--rw", "rw", multiple=True, type=click.Path(exists=True, file_okay=False),
               help="Extra folder to mount read-write (repeatable).")
-@click.option("--image", help="Image name or .sif path (default: image.default).")
+@click.option("--image", help="Image name or .sif path (default: image.default). The file must lie outside every folder a box can write; keep images in the images folder.")
 @click.option("--aliases/--no-aliases", default=None, help="Import all host aliases, or none (not even the colour aliases).")
 @click.option("--host-path/--no-host-path", default=None, help="Mount the folders on the host PATH read-only and add them to the box PATH (default: on, see path.mount_host_path).")
 @click.option("--private-pid/--no-private-pid", default=None, help="Override apptainer.private_pid.")
