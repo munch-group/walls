@@ -5,6 +5,23 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. (The records of earlier runs are still in `OPEN-ITEMS.md`
 and move here with step E2 of `OPEN-ITEMS-PLAN.md`.)
 
+## 2026-12-10: a box with Slurm access after plan steps C2 to C6
+
+Compute node `cn-1041` through `srun` (no terminal), a `WALLS_HOME` of its
+own with `slurm/last-job-number` set to 960000, account `xy-drive`,
+`APPTAINER_BIND=/etc:/mnt/secret` in walls' environment.
+
+`walls -- bash inbox.sh` with Slurm access on: the box submitted one job
+with `sbatch` (Slurm job 12489569, ledger number 960001), waited for it
+with `squeue`, and read its output. The job ran in its own box on the
+node ("job-ran on cn-1041 BOX=proj"), `/mnt/secret` did not exist there,
+and it had no terminal. The box ended with exit code 0. So the broker
+beside the new way of starting the box, the job's second look at its
+mounts and image, and the built environment for the job's Apptainer work
+together. Not covered by this run: the same from a terminal (the broker's
+threads beside the pseudo-terminal), and a mount that changes before the
+job starts.
+
 ## 2026-12-10: `walls image build` and definition files (plan C6)
 
 Cluster front end, a `WALLS_HOME` of its own, by hand:
