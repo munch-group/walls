@@ -226,6 +226,24 @@ def ensure_ledger() -> Tuple[Path, Path, Path]:
     return root, wrapper, stubs
 
 
+def _not_run(argv: Sequence[str], exc: OSError) -> NotRun:
+    return NotRun(f"walls: cannot run {os.path.basename(argv[0])}: {exc.strerror or exc}\n".encode())
+
+
+def _note_job_id(job_dir: Path, job_id: str) -> None:
+    """Record a job's id in its folder if that is not done yet; failing is not an error.
+
+    For the case that the ordinary write failed: without the id, the folder
+    would count as one of a failed submission.
+    """
+    try:
+        if not (job_dir / "jobid").exists():
+            with open(job_dir / "jobid", "w") as fh:
+                fh.write(job_id + "\n")
+    except OSError:
+        pass
+
+
 def _write_atomic(path: Path, text: str, mode: int) -> None:
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     with open(tmp, "w", encoding="utf-8", errors="surrogateescape") as fh:
@@ -319,8 +337,45 @@ def clean_env() -> Dict[str, str]:
 # The broker
 # --------------------------------------------------------------------------
 
+#: Exit codes for the kinds of answer walls gives when it does not carry a
+#: request out.  ``unknown``: walls cannot say whether a job exists.
+EXIT_CODES = {"unknown": 74}
+
+
 class Refused(Exception):
-    """A request the broker does not carry out; the text goes to the box."""
+    """A request the broker does not carry out; the text goes to the box.
+
+    Parameters
+    ----------
+    text
+        What to tell the box.
+    kind
+        A key of `EXIT_CODES`, or None for a refusal that exits with 1 and
+        the text as it is.
+    """
+
+    def __init__(self, text: str, kind: Optional[str] = None) -> None:
+        super().__init__(text)
+        self.kind = kind
+
+
+class NotRun(bytes):
+    """The message for a Slurm command that could not be started (in place of its stderr)."""
+
+
+def refusal(exc: Exception) -> Tuple[int, bytes, bytes]:
+    """The exit code and text for the box when a request is refused.
+
+    A refusal with a kind gets one line that starts with ``walls: unknown: ``
+    and the exit code of the kind.
+    """
+    text = str(exc).rstrip("\n")
+    kind = getattr(exc, "kind", None)
+    if kind is None:
+        return 1, b"", (text + "\n").encode("utf-8", "replace")
+    if text.startswith("walls: "):
+        text = text[len("walls: "):]
+    return EXIT_CODES[kind], b"", f"walls: {kind}: {text}\n".encode("utf-8", "replace")
 
 
 class Peer:
@@ -507,12 +562,7 @@ class Broker:
                 return _read_script(fh)
 
             self._throttle()
-            try:
-                code, out, err = self.handle(cmd, cwd, args, env, ask_script, _SocketPeer(conn, self._slots))
-            except (Refused, slurm.PolicyError) as exc:
-                code, out, err = 1, b"", (str(exc).rstrip("\n") + "\n").encode()
-            except Exception as exc:  # never let a request take the broker down
-                code, out, err = 1, b"", f"walls: internal error in the Slurm broker: {exc!r}\n".encode()
+            code, out, err = self.answer(cmd, cwd, args, env, ask_script, _SocketPeer(conn, self._slots))
             self._log(cmd, args, code, err)
             _reply(conn, code, out, err)
         except OSError:
@@ -543,6 +593,8 @@ class Broker:
                                  capture_output=True, timeout=COMMAND_TIMEOUT)
         except subprocess.TimeoutExpired:
             return TIMED_OUT, b"", f"walls: {os.path.basename(argv[0])} did not answer in time\n".encode()
+        except OSError as exc:  # such as a command line too long to start the command with
+            return 1, b"", _not_run(argv, exc)
         return res.returncode, res.stdout, res.stderr
 
     def _log(self, cmd: str, args: List[str], code: int, err: bytes) -> None:
@@ -574,6 +626,20 @@ class Broker:
                 fcntl.flock(fh, fcntl.LOCK_UN)
 
     # --- requests ----------------------------------------------------------
+
+    def answer(self, cmd: str, cwd: str, args: List[str], env: List[Tuple[str, str]],
+               ask_script: Callable[[str], str], peer: Optional[Peer] = None) -> Tuple[int, bytes, bytes]:
+        """Carry out one request as `handle` does, but never raise.
+
+        A refusal becomes the exit code and text for the box (see `refusal`),
+        any other failure an "internal error" with exit code 1.
+        """
+        try:
+            return self.handle(cmd, cwd, args, env, ask_script, peer)
+        except (Refused, slurm.PolicyError) as exc:
+            return refusal(exc)
+        except Exception as exc:  # never let a request take the broker down
+            return 1, b"", f"walls: internal error in the Slurm broker: {exc!r}\n".encode()
 
     def handle(self, cmd: str, cwd: str, args: List[str], env: List[Tuple[str, str]],
                ask_script: Callable[[str], str], peer: Optional[Peer] = None) -> Tuple[int, bytes, bytes]:
@@ -637,15 +703,24 @@ class Broker:
         text = slurm.rewrite_job_records(out.decode("utf-8", "replace"), spec, self.user)
         return 0, text.encode(), err
 
-    def _job_dir(self, base_id: str) -> Optional[Path]:
-        """The ledger folder of the job with this id (without array task), if a box submitted it."""
-        for job_dir in sorted((self.root / "jobs").iterdir(), key=lambda p: p.name, reverse=True):
+    def _job_index(self) -> Dict[str, Path]:
+        """The ledger folders of the jobs boxes have submitted, by job id (without array task).
+
+        One pass over the ledger: a request that looks up several ids builds
+        this once.
+        """
+        index: Dict[str, Path] = {}
+        for job_dir in (self.root / "jobs").iterdir():
             try:
-                if (job_dir / "jobid").read_text().strip() == base_id:
-                    return job_dir
+                index[(job_dir / "jobid").read_text().strip()] = job_dir
             except OSError:
                 continue
-        return None
+        index.pop("", None)
+        return index
+
+    def _job_dir(self, base_id: str) -> Optional[Path]:
+        """The ledger folder of the job with this id (without array task), if a box submitted it."""
+        return self._job_index().get(base_id)
 
     def _sbatch(self, cwd: str, args: List[str], env: List[Tuple[str, str]],
                 ask_script: Callable[[str], str], peer: Peer) -> Tuple[int, bytes, bytes]:
@@ -674,58 +749,79 @@ class Broker:
                 raise Refused(
                     f"walls: sbatch: {from_box} job(s) from boxes are pending or running and this would add "
                     f"{plan.njobs}, over the limit (slurm.max_jobs = {self.limits.max_jobs}). Wait for jobs "
-                    "to finish, or raise it on the host: walls config set slurm.max_jobs VALUE")
+                    "to finish, or raise it: " + slurm.on_the_host("set slurm.max_jobs VALUE"))
             today = self._submissions_today()
             if today >= self.limits.max_submissions_per_day:
                 raise Refused(
                     f"walls: sbatch: {today} submissions were made from boxes today, the limit "
                     f"(slurm.max_submissions_per_day = {self.limits.max_submissions_per_day}). To raise "
-                    "it, run on the host: walls config set slurm.max_submissions_per_day VALUE")
+                    "it, " + slurm.on_the_host("set slurm.max_submissions_per_day VALUE"))
             mine = {j.job_id for j in live}
+            index: Optional[Dict[str, Path]] = None
             for dep in plan.dependencies:
+                if dep in mine:
+                    continue
+                if index is None:  # read the ledger once, however many ids are named
+                    index = self._job_index()
                 # a job from a box that has just ended is fine too, as it is for Slurm
-                if dep not in mine and self._job_dir(dep) is None:
+                if dep not in index:
                     raise Refused(f"walls: sbatch: job {dep} in --dependency is neither one of your pending or "
                                   "running jobs nor a job submitted from a box")
 
             number, job_dir = self._new_job_dir()
-            spec = {
-                "version": 1,
-                "argv": self.template.argv,
-                "scaffold": self.template.scaffold,
-                "cwd": plan.chdir if plan.chdir and plan.chdir.startswith("/") else
-                       os.path.normpath(os.path.join(cwd, plan.chdir or ".")),
-                "submit_dir": cwd,
-                "args": plan.script_args,
-                "output": plan.output, "error": plan.error, "input": plan.input, "append": plan.append,
-                "job_name": plan.job_name,
-                "script_path": plan.script_path,
-            }
+            # From here on the folder is removed again on every way out, unless
+            # Slurm took the job or may have taken it.
+            keep = False
+            job_id = ""
             try:
+                spec = {
+                    "version": 1,
+                    "argv": self.template.argv,
+                    "scaffold": self.template.scaffold,
+                    "cwd": plan.chdir if plan.chdir and plan.chdir.startswith("/") else
+                           os.path.normpath(os.path.join(cwd, plan.chdir or ".")),
+                    "submit_dir": cwd,
+                    "args": plan.script_args,
+                    "output": plan.output, "error": plan.error, "input": plan.input, "append": plan.append,
+                    "job_name": plan.job_name,
+                    "script_path": plan.script_path,
+                }
                 _write_atomic(job_dir / "script", plan.script, 0o500)
                 _write_atomic(job_dir / "env", job_env, 0o400)
                 _write_atomic(job_dir / "rcfile", self.template.rcfile_text, 0o400)
                 _write_atomic(job_dir / "spec.json", json.dumps(spec), 0o400)
-            except BaseException:
-                shutil.rmtree(job_dir, ignore_errors=True)
-                raise
-            log = "wrapper-%A_%a.log" if plan.is_array else "wrapper-%j.log"
-            argv = [self.tools["sbatch"], "--parsable", *fixed, f"--chdir={job_dir}", f"--output={log}",
-                    f"--error={log}", f"--comment={slurm.COMMENT_PREFIX}{number}", *plan.options,
-                    str(self.wrapper), str(job_dir)]
-            code, out, err = self._run(argv)
-            job_id = out.decode("utf-8", "replace").strip().split(";")[0]
-            if code != 0 or not re.fullmatch(r"\d+", job_id):
-                if code == TIMED_OUT:
-                    # Slurm may have taken the job all the same: its folder stays, so
-                    # that such a job finds the script it was submitted with.
-                    err += (b"walls: sbatch: it is not known whether the job was submitted; look with squeue "
-                            b"before submitting it again\n")
-                else:
+                log = "wrapper-%A_%a.log" if plan.is_array else "wrapper-%j.log"
+                argv = [self.tools["sbatch"], "--parsable", *fixed, f"--chdir={job_dir}", f"--output={log}",
+                        f"--error={log}", f"--comment={slurm.COMMENT_PREFIX}{number}", *plan.options,
+                        str(self.wrapper), str(job_dir)]
+                try:
+                    code, out, err = self._run(argv)
+                except OSError as exc:
+                    code, out, err = 1, b"", _not_run(argv, exc)
+                answer = out.decode("utf-8", "replace").strip().split(";")[0]
+                if code != 0 or not re.fullmatch(r"\d+", answer):
+                    if code == TIMED_OUT and not isinstance(err, NotRun):
+                        # Slurm may have taken the job all the same: its folder stays, so
+                        # that such a job finds the script it was submitted with.
+                        keep = True
+                        err += (b"walls: sbatch: it is not known whether the job was submitted; look with "
+                                b"squeue before submitting it again\n")
+                    return code or 1, b"", warnings + err
+                job_id, keep = answer, True
+                # The id first: a job whose folder has none is taken for a failed submission.
+                _write_atomic(job_dir / "jobid", job_id + "\n", 0o400)
+                self._count_submission()
+            except Exception as exc:
+                if not job_id:
+                    raise
+                # Slurm has the job, so "it failed" would be wrong and invite a second submission.
+                _note_job_id(job_dir, job_id)
+                raise Refused(
+                    f"sbatch: job {job_id} was submitted, but walls could not record it ({exc!r}). Look "
+                    f"with 'squeue -j {job_id}' before submitting anything again.", kind="unknown") from exc
+            finally:
+                if not keep:
                     shutil.rmtree(job_dir, ignore_errors=True)
-                return code or 1, b"", warnings + err
-            self._count_submission()
-            _write_atomic(job_dir / "jobid", job_id + "\n", 0o400)
         problem = self._read_back(job_id)
         if problem:
             if self._run([self.tools["scancel"], job_id])[0] == 0:

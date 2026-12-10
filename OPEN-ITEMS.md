@@ -28,6 +28,8 @@ Things that are untested or unresolved in `walls`. Remove an item once it has be
 
 - **Slurm client without `MIME::Base64` (2026-12-08).** The plain `docker://ubuntu` images (27.04; 24.04 and 26.04 were refused the same way) have only `perl-base`, without `MIME::Base64`, and the perl of 27.04 refuses `pack("m")`. The client now does base64 with `pack("u")`. Run for real on the front end in a box on the 27.04 image (`--no-private-pid`): `squeue`, `sinfo`, `sacct`, `sbatch --test-only`, and `sbatch` with `--wrap` and with a script on stdin were accepted. Not checked: a submitted job running to its end on this image, a box on a compute node, and the 24.04 and 26.04 images (their files are gone). A missing image file is reported as an image without perl.
 
+- **Slurm limits a box can read (`LIMITS-PLAN.md`), phase 0 (2026-12-10).** Covered by unit tests with a stand-in for Slurm only: the 4 KiB cap on option values (`--wrap` and `--export` keep 64 KiB: they never reach Slurm's command line), repeated `--dependency` ids collapsed and at most 100 jobs named, the ledger read once per dependency check, a job folder removed on every way out before Slurm took the job, and the `walls: unknown:` answer (exit 74) when Slurm took a job that walls could then not record. When the job id cannot be written at all (a full home folder), `walls-job-log` finds the job only through a second, plain attempt to write the id; if that fails too the job is found again only once the claim file of phase 2 exists.
+
 - **Python 3.9/3.10.** Tests ran on Python 3.13 only. The source parses as Python 3.9 syntax, but it has not been run on 3.9 or 3.10.
 
 ## Open points

@@ -35,6 +35,13 @@ _ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 MAX_SCRIPT = 4 * 1024 * 1024
 #: Largest environment carried into a job.
 MAX_ENV = 1024 * 1024
+#: Longest value of one option, in bytes.  The values end up on the command
+#: line of the real Slurm command, where one argument over 128 KiB makes the
+#: command fail to start.  ``--wrap`` and ``--export`` never get there (they
+#: become the job's script and environment file) and have a larger limit.
+MAX_VALUE = 4096
+#: Most job ids one ``--dependency`` may name.
+MAX_DEPENDENCIES = 100
 
 #: What Slurm puts in ``%a`` for a job that is not an array task.
 NO_ARRAY_TASK = "4294967294"
@@ -137,7 +144,8 @@ class Opt:
     ``arg`` is ``"yes"``, ``"no"`` or ``"optional"`` (a value only as
     ``--name=value``).  ``action`` is ``"allow"``, ``"drop"`` (accepted and
     left out, silently) or ``"ignore"`` (left out with a warning).  ``check``
-    returns the canonical form of a value or raises `PolicyError`.
+    returns the canonical form of a value or raises `PolicyError`.  ``limit``
+    is the longest value accepted, in bytes.
     """
 
     name: str
@@ -145,6 +153,7 @@ class Opt:
     arg: str = "yes"
     action: str = "allow"
     check: Optional[Callable[[str], str]] = None
+    limit: int = MAX_VALUE
 
 
 def _text(limit: int = 4096) -> Callable[[str], str]:
@@ -206,18 +215,28 @@ _DEP_TYPES = ("after", "afterany", "afterok", "afternotok", "aftercorr")
 
 
 def _dependency(v: str) -> str:
+    """Check a dependency and return it with repeated job ids left out."""
+    parts: List[str] = []
+    seen: set = set()
     for part in v.split(","):
         kind, _, ids = part.partition(":")
         if kind not in _DEP_TYPES or not ids or not all(JOBID_RE.fullmatch(i) for i in ids.split(":")):
             raise PolicyError(
-                f"{v!r} is not a dependency walls accepts ({', '.join(_DEP_TYPES)}, "
+                f"{v[:200]!r} is not a dependency walls accepts ({', '.join(_DEP_TYPES)}, "
                 "each followed by :jobid[:jobid...])")
-    return v
+        fresh = [i for i in dict.fromkeys(ids.split(":")) if (kind, i) not in seen]
+        seen.update((kind, i) for i in fresh)
+        if fresh:
+            parts.append(":".join([kind, *fresh]))
+    value = ",".join(parts)
+    if len(dependency_ids(value)) > MAX_DEPENDENCIES:
+        raise PolicyError(f"a dependency may name at most {MAX_DEPENDENCIES} jobs")
+    return value
 
 
 def dependency_ids(value: str) -> List[str]:
-    """Return the job ids (without array task) named in a checked dependency."""
-    return [i.split("_")[0] for part in value.split(",") for i in part.split(":")[1:]]
+    """Return the job ids (without array task) named in a checked dependency, each once."""
+    return list(dict.fromkeys(i.split("_")[0] for part in value.split(",") for i in part.split(":")[1:]))
 
 
 def _jobids(v: str) -> str:
@@ -280,9 +299,9 @@ SBATCH = _table(
     Opt("input", "i", check=_pattern),
     Opt("open-mode", check=_open_mode),
     Opt("chdir", "D", check=_text()),
-    Opt("export", check=_text(65536)),
+    Opt("export", check=_text(65536), limit=65536),
     Opt("constraint", "C", check=_constraint),
-    Opt("wrap", check=_text(65536)),
+    Opt("wrap", check=_text(65536), limit=65536),
     Opt("parsable", arg="no"),
     Opt("test-only", arg="no"),
     Opt("wait", "W", arg="no"),
@@ -431,6 +450,8 @@ def parse_options(
         if value is not None:
             if any(c in value for c in "\n\r\0"):
                 raise PolicyError(f"walls: {cmd}: the value of {shown} has a line break or NUL")
+            if len(value.encode("utf-8", "surrogateescape")) > opt.limit:
+                raise PolicyError(f"walls: {cmd}: the value of {shown} is too long (over {opt.limit} bytes)")
             if opt.action == "allow" and opt.check:
                 try:
                     value = opt.check(value)
@@ -822,10 +843,20 @@ class SbatchPlan:
     is_array: bool
 
 
+def on_the_host(command: str, global_only: bool = False) -> str:
+    """How to change a setting, for a refusal: the command with its scope spelled out.
+
+    Without a scope ``walls config`` writes to the folder it is run in, which
+    is rarely the walled folder.
+    """
+    scope = "--global" if global_only else "--folder DIR (DIR: the walled folder; or --global for all folders)"
+    return f"run on the host: walls config {command} {scope}. It takes effect in boxes started after that."
+
+
 def _over(what: str, asked: str, key: str, limit: str) -> PolicyError:
     return PolicyError(
         f"walls: sbatch: the job asks for {what} {asked}, over the limit for jobs from a box "
-        f"(slurm.{key} = {limit}). To raise it, run on the host: walls config set slurm.{key} VALUE")
+        f"(slurm.{key} = {limit}). To raise it, " + on_the_host(f"set slurm.{key} VALUE"))
 
 
 def parse_sbatch(args: Sequence[str]) -> SbatchCommand:
@@ -967,13 +998,13 @@ def plan_sbatch(cmd: SbatchCommand, script: Optional[str], limits: Limits) -> Sb
             allowed = ", ".join(limits.partitions) or "none; jobs go to the cluster's default partition"
             raise PolicyError(
                 f"walls: sbatch: partition {bad[0]} is not allowed for jobs from a box (allowed: {allowed}). "
-                f"To allow it, run on the host: walls config add slurm.partitions {bad[0]}")
+                "To allow it, " + on_the_host(f"add slurm.partitions {bad[0]}"))
         real.append(f"--partition={opts['partition']}")
     if "account" in opts and opts["account"] != limits.account:
         allowed = limits.account or "none set"
         raise PolicyError(
             f"walls: sbatch: account {opts['account']} is not the one set for jobs from a box ({allowed}). "
-            f"To use it, run on the host: walls config set slurm.account {opts['account']}")
+            "To use it, " + on_the_host(f"set slurm.account {opts['account']}"))
     if limits.account:
         real.append(f"--account={limits.account}")
     for name in ("array", "dependency", "constraint"):

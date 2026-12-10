@@ -1116,3 +1116,135 @@ def test_shim_base64_matches_python(tmp_path):
         assert run("enc", data) == base64.b64encode(data), n
         lines = b"".join(base64.b64encode(data[k:k + 32768]) + b"\n" for k in range(0, n, 32768))
         assert run("dec", lines) == data, n
+
+
+# --------------------------------------------------------------------------
+# Limits a box can read (LIMITS-PLAN.md), phase 0: fixes it depends on
+# --------------------------------------------------------------------------
+
+def _answer_sbatch(b, args, script=SCRIPT, cwd="/proj", env=(("A", "1"),)):
+    """As `_sbatch`, but a refusal comes back as the box would see it."""
+    code, out, err = b.answer("sbatch", cwd, list(args), list(env), lambda question: script)
+    return code, out.decode(), err.decode()
+
+
+def test_option_values_are_capped():
+    long_array = ",".join(["0"] * 3000)                       # one task, 6 KiB
+    long_dep = "afterok:" + ":".join(["12345678"] * 600)      # one job, 5 KiB
+    for args in (["--array", long_array], [f"--array={long_array}"], ["-a" + long_array],
+                 [f"--dependency={long_dep}"], ["-J", "n" * 5000], ["-p", ",".join(["short"] * 1000)]):
+        with pytest.raises(S.PolicyError, match="too long"):
+            S.parse_sbatch([*args, "--wrap", "true"])
+    with pytest.raises(S.PolicyError, match="too long"):
+        S.plan_sbatch(S.parse_sbatch(["job.sh"]), f"#!/bin/sh\n#SBATCH --array={long_array}\n", S.Limits())
+    with pytest.raises(S.PolicyError, match="too long"):
+        S.plan_query("squeue", ["--name", ",".join(["a"] * 3000)], "me")
+    # --wrap and --export do not end up on Slurm's command line and keep their own limit
+    plan = S.plan_sbatch(S.parse_sbatch(["--wrap", "x" * 20000, "--export", "A=" + "y" * 20000]), None, S.Limits())
+    assert len(plan.script) > 20000 and not any(len(o) > 100 for o in plan.options)
+    with pytest.raises(S.PolicyError):
+        S.parse_sbatch(["--wrap", "x" * 70000])
+
+
+def test_dependency_ids_are_collapsed_and_bounded():
+    plan = S.plan_sbatch(S.parse_sbatch(["--dependency=afterok:7:7:8_1:7,afterok:7,afterany:9:9", "--wrap", "x"]),
+                         None, S.Limits())
+    assert "--dependency=afterok:7:8_1,afterany:9" in plan.options
+    assert plan.dependencies == ["7", "8", "9"]
+    ids = ":".join(str(1000 + i) for i in range(S.MAX_DEPENDENCIES))
+    assert len(S.plan_sbatch(S.parse_sbatch(["-d", f"afterok:{ids}", "--wrap", "x"]),
+                             None, S.Limits()).dependencies) == S.MAX_DEPENDENCIES
+    with pytest.raises(S.PolicyError, match="at most 100"):
+        S.parse_sbatch([f"--dependency=afterok:{ids}:5", "--wrap", "x"])
+
+
+def test_dependency_check_reads_the_ledger_once(broker, monkeypatch):
+    for _ in range(3):
+        _sbatch(broker, ["--parsable", "job.sh"])              # 501-503, none in the queue
+    calls = []
+    real = broker._job_index
+    monkeypatch.setattr(broker, "_job_index", lambda: calls.append(1) or real())
+    assert _sbatch(broker, ["--dependency=afterok:501:502:503", "--wrap", "x"])[0] == 0
+    assert len(calls) == 1
+
+
+def test_sbatch_that_cannot_start_leaves_no_job_folder(broker):
+    fake = broker.fake
+
+    def too_long(argv):
+        if argv[0].endswith("sbatch"):
+            raise OSError(7, "Argument list too long")
+        return fake(argv)
+
+    broker._run = too_long
+    code, out, err = _answer_sbatch(broker, ["--wrap", "true"])
+    assert code != 0 and "cannot run sbatch: Argument list too long" in err
+    assert list((broker.root / "jobs").iterdir()) == []
+    # the broker's own runner reports it instead of raising
+    code, _out, err = broker._run_command(["/bin/true", "x" * 200_000])
+    assert code == 1 and isinstance(err, B.NotRun) and b"cannot run true" in err
+    code, _out, err = broker._run_command([str(broker.root / "no-such-command")])
+    assert code == 1 and b"cannot run no-such-command" in err
+
+
+@pytest.mark.parametrize("where", ["script", "spec.json", "runner"])
+def test_any_failure_before_slurm_answers_leaves_no_job_folder(broker, monkeypatch, where):
+    real = B._write_atomic
+
+    def failing(path, text, mode):
+        if path.name == where:
+            raise RuntimeError("boom")
+        real(path, text, mode)
+
+    monkeypatch.setattr(B, "_write_atomic", failing)
+    if where == "runner":
+        fake = broker.fake
+
+        def runner(argv):
+            if argv[0].endswith("sbatch"):
+                raise RuntimeError("boom")
+            return fake(argv)
+
+        broker._run = runner
+    code, _out, err = _answer_sbatch(broker, ["--wrap", "true"])
+    assert code == 1 and "internal error" in err and "boom" in err
+    assert list((broker.root / "jobs").iterdir()) == []
+    assert not (broker.root / "submissions.json").exists()
+
+
+def test_slurm_refusing_a_job_leaves_no_job_folder(broker):
+    fake = broker.fake
+    broker._run = lambda argv: ((1, b"", b"sbatch: error: Batch job submission failed: Invalid account\n")
+                                if argv[0].endswith("sbatch") else fake(argv))
+    code, _out, err = _answer_sbatch(broker, ["--wrap", "true"])
+    assert code == 1 and err == "sbatch: error: Batch job submission failed: Invalid account\n"
+    assert list((broker.root / "jobs").iterdir()) == []
+
+
+@pytest.mark.parametrize("failing_step", ["jobid", "count"])
+def test_a_job_slurm_accepted_is_not_reported_as_failed(broker, monkeypatch, failing_step):
+    real = B._write_atomic
+
+    def failing(path, text, mode):
+        if path.name == ("jobid" if failing_step == "jobid" else "submissions.json"):
+            raise OSError(122, "Disk quota exceeded")
+        real(path, text, mode)
+
+    monkeypatch.setattr(B, "_write_atomic", failing)
+    code, out, err = _answer_sbatch(broker, ["--wrap", "true"])
+    assert code == 74 and out == ""
+    assert err.startswith("walls: unknown: ") and "job 501" in err and err.count("\n") == 1
+    monkeypatch.setattr(B, "_write_atomic", real)
+    # the job keeps its folder and can be found by its id
+    assert (broker.root / "jobs" / "1" / "script").exists()
+    assert b"no log yet" in broker.handle("walls-job-log", "/", ["501"], [], None)[2]
+    assert [j.job_id for j in B.ledger_jobs(broker.root)] == ["501"]
+
+
+def test_count_refusals_say_where_to_change_the_setting(broker):
+    broker.fake.queue = "1|RUNNING|walls:9\n2_[0-1]|PENDING|walls:8\n"
+    code, _out, err = _answer_sbatch(broker, ["--wrap", "true"])
+    assert code != 0 and "walls config set slurm.max_jobs VALUE --folder DIR" in err
+    assert "--global" in err and "boxes started after" in err
+    with pytest.raises(S.PolicyError, match=r"set slurm.max_time VALUE --folder DIR .*--global"):
+        S.plan_sbatch(S.parse_sbatch(["-t", "60", "--wrap", "x"]), None, S.Limits())
