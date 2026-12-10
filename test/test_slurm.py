@@ -1109,7 +1109,7 @@ def test_nothing_of_slurm_without_slurm_access(env, monkeypatch):
     assert not any("/walls/slurm" in a for a in launch.argv) and "/walls/slurm" not in launch.rcfile_text
     ran = []
     monkeypatch.setattr("walls.launch.prepare", lambda l: None)
-    monkeypatch.setattr("walls.launch.supervise", lambda argv: ran.append(argv[0]) or 3)
+    monkeypatch.setattr("walls.launch.supervise", lambda argv, **kw: ran.append(argv[0]) or 3)
     from walls.launch import execute
     with pytest.raises(SystemExit) as exc:
         execute(launch)
@@ -1613,7 +1613,7 @@ def test_timeout_when_the_job_is_pending_cancels_it_after_the_lock(broker, monke
     assert (code, _kind(err)) == (75, "later")
     assert cancels == [(["900"], True)]                               # only that job, and with the lock free
     # the job starts all the same: it runs nothing and does not exit with 0
-    monkeypatch.setattr(os, "execv", lambda *a: pytest.fail("a box was started"))
+    monkeypatch.setattr(os, "execve", lambda *a: pytest.fail("a box was started"))
     monkeypatch.setenv("SLURM_JOB_ID", "900")
     with pytest.raises(SystemExit) as exit_:
         B.job_run(str(broker.root / "jobs" / "1"))
@@ -1689,7 +1689,7 @@ def test_a_job_does_not_run_on_a_claim_it_cannot_trust(broker, monkeypatch, caps
         d.chmod(0o700)
     with pytest.raises(LaunchError):
         B.may_start(str(broker.root), _job_environ(5))                # not a job folder
-    monkeypatch.setattr(os, "execv", lambda *a: pytest.fail("a box was started"))
+    monkeypatch.setattr(os, "execve", lambda *a: pytest.fail("a box was started"))
     monkeypatch.setenv("SLURM_JOB_ID", "5")
     for folder in (d, jobs / "77"):
         with pytest.raises(SystemExit) as exit_:
@@ -1699,13 +1699,17 @@ def test_a_job_does_not_run_on_a_claim_it_cannot_trust(broker, monkeypatch, caps
 
 def test_a_job_that_may_start_runs_its_box(broker, monkeypatch):
     _sbatch(broker, ["--parsable", "job.sh"])
-    ran = []
-    monkeypatch.setattr(os, "execv", lambda path, argv: ran.append(path))
+    ran, envs = [], []
+    monkeypatch.setattr(os, "execve", lambda path, argv, env: ran.append(path) or envs.append(env))
     monkeypatch.setattr(B, "fresh_session_keyring", lambda: True)
     monkeypatch.setenv("SLURM_JOB_ID", "501")
     monkeypatch.setenv("TMPDIR", str(broker.run_dir))
+    # what a site's job prolog, or the job's exported variables, could set
+    monkeypatch.setenv("APPTAINER_BIND", "/etc:/mnt")
+    monkeypatch.setenv("APPTAINERENV_LD_PRELOAD", "/x.so")
     B.job_run(str(broker.root / "jobs" / "1"))
     assert ran == ["/usr/bin/apptainer"]
+    assert not [k for k in envs[0] if k.startswith("APPTAINER")] and envs[0]["TMPDIR"] == str(broker.run_dir)
     assert (broker.root / "jobs" / "1" / "claim").read_text() == "started 501\n"
 
 

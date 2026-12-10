@@ -17,6 +17,8 @@ import subprocess
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
+from . import hostenv
+
 from .config import cache_dir
 
 #: A glibc version as ``(major, minor)``, e.g. ``(2, 34)``.
@@ -194,6 +196,7 @@ def image_glibc(
     image: os.PathLike | str,
     apptainer: Optional[str] = None,
     timeout: float = 120.0,
+    env: Optional[Dict[str, str]] = None,
 ) -> Optional[Version]:
     """Return the glibc version of *image*.
 
@@ -239,6 +242,7 @@ def image_glibc(
             timeout=timeout,
             text=True,
             start_new_session=True,   # the image's program gets no terminal of ours
+            env=env if env is not None else hostenv.build("box"),
         )
     except (OSError, subprocess.SubprocessError):
         return None  # not cached: the runtime failed, which says nothing about the image

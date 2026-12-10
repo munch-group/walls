@@ -12,6 +12,7 @@ from typing import List, Optional, Tuple
 
 from . import config as C
 from . import glibc as G
+from . import hostenv, walled
 from .launch import (
     NO_PRIVATE_PID,
     LaunchError,
@@ -222,7 +223,7 @@ def run_in_box(cfg: C.Config, script: str) -> int:
     # As for any box: a session and terminal of its own.  The script sources
     # the box home's .bashrc and runs programs from there, which an earlier
     # box may have written.
-    return supervise(launch.argv)
+    return supervise(launch.argv, env=launch.env())
 
 
 def install_claude(cfg: C.Config) -> int:
@@ -252,7 +253,7 @@ def _process_check(private_pid: bool) -> Tuple[Optional[bool], str]:
 def _glibc_check(cfg: C.Config, image: Path, path_entries: List[str]) -> Tuple[Optional[bool], str]:
     """Check the host ``PATH`` programs available in a box against the image's glibc."""
     try:
-        have = G.image_glibc(image, find_apptainer(cfg))
+        have = G.image_glibc(image, find_apptainer(cfg), env=hostenv.build("box"))
     except LaunchError:
         have = None
     if have is None:
@@ -284,7 +285,8 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
     app: Optional[str] = None
     try:
         app = find_apptainer(cfg)
-        ver = subprocess.run([app, "--version"], capture_output=True, text=True, timeout=20)
+        ver = subprocess.run([app, "--version"], capture_output=True, text=True, timeout=20,
+                             env=hostenv.build("plain"), stdin=subprocess.DEVNULL)
         out.append((True, f"container runtime: {app} ({ver.stdout.strip() or 'unknown version'})"))
     except (LaunchError, OSError, subprocess.SubprocessError) as exc:
         out.append((False, f"container runtime: {exc}"))
@@ -311,6 +313,19 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
         out.append((True, f"this folder can be walled: {launch.cwd} (box '{launch.box}')"))
         for w in launch.warnings:
             out.append((False, w))
+        for line in launch.left_out:
+            out.append((None, f"host programs: {line}"))
+        unused = hostenv.ignored()
+        if unused:
+            out.append((None, "these variables of the container program are set in your shell and are not "
+                              f"handed on to it: {', '.join(unused)}. They have no effect on a box; use "
+                              "walls' own settings (mounts.ro, shell.env_pass)"))
+        for dotfile in ("~/.bashrc", "~/.bash_profile", "~/.gitconfig", "~/.config/git", "~/.ssh/config"):
+            place = walled.writable_place(os.path.expanduser(dotfile), cfg, also=[launch.cwd])
+            if place and os.path.lexists(os.path.expanduser(dotfile)):
+                out.append((None, f"{dotfile} leads into {place}, which a box can write to. walls reads it "
+                                  "on the host (bash for aliases and prompt, git for 'walls push'): a box "
+                                  "can change what runs there"))
         out.append(_process_check(launch.private_pid))
         if cfg["path"]["mount_host_path"]:
             out.append((True, f"host PATH: {len(launch.path_mounts)} read-only mount(s)"))

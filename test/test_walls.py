@@ -910,7 +910,7 @@ def test_run_in_box_builds_a_plain_box(env, monkeypatch):
     monkeypatch.setattr(P, "find_apptainer", lambda cfg, *a, **k: "apptainer", raising=False)
     monkeypatch.setattr("walls.launch.find_apptainer", lambda cfg, *a, **k: "apptainer")
     monkeypatch.setattr(P, "prepare", lambda launch: None)
-    monkeypatch.setattr(P, "supervise", lambda argv: seen.setdefault("argv", argv) and 0)
+    monkeypatch.setattr(P, "supervise", lambda argv, **kw: seen.setdefault("argv", argv) and 0)
     assert P.run_in_box(cfg, "true") == 0
     binds = _binds(seen["argv"])
     admin = env["home"] / ".walls/work/_walls-admin"
@@ -928,7 +928,7 @@ def test_setup_and_claude_commands_can_run_without_private_pid(env, fake_pull, m
     (fake_pull / "ubuntu.sif").write_text("sif")
     monkeypatch.setattr(L, "private_pid_supported", lambda: False)
     seen = []
-    monkeypatch.setattr(P, "supervise", lambda argv: seen.append(argv) or 0)
+    monkeypatch.setattr(P, "supervise", lambda argv, **kw: seen.append(argv) or 0)
 
     r = CliRunner().invoke(walls, ["setup", "--yes"])
     assert r.exit_code != 0 and "'walls setup --no-private-pid'" in r.output, r.output

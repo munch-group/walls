@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List, Optional, Tuple
 
+from . import hostenv
 from .config import Config, expand
 from .launch import check_image, find_apptainer, image_path, supervise
 
@@ -50,7 +51,7 @@ def run(cmd: List[str]) -> int:
     (see `walls.launch.supervise`).  Ctrl-C still stops it.
     """
     Path(cmd[-2]).parent.mkdir(parents=True, exist_ok=True)
-    return supervise(cmd)
+    return supervise(cmd, env=hostenv.build("image"))
 
 
 def human_size(n: int) -> str:

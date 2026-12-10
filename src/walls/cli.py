@@ -14,6 +14,7 @@ from . import config as C
 from . import glibc as G
 from . import images as I
 from . import provision as P
+from . import hostenv
 from . import walled as W
 from .launch import (NO_PRIVATE_PID, Launch, LaunchError, build_command, check_image, execute,
                      mount_problem, own_keyring, seed_record)
@@ -245,7 +246,7 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
     warnings = [*launch.warnings, *session_warnings]
     if launch.path_entries:
         # a dry run starts nothing, so it only uses a remembered image version
-        have = G.image_glibc(launch.image, None if dry_run else launch.argv[0])
+        have = G.image_glibc(launch.image, None if dry_run else launch.argv[0], env=launch.env())
         glibc_warning = G.launch_warning(G.host_glibc(), have)
         if glibc_warning:
             warnings.append(glibc_warning)
@@ -887,7 +888,16 @@ def config_edit() -> None:
     path = C.config_path()
     if not path.exists():
         C.save_raw({})
-    click.edit(filename=str(path))
+    # Started by walls itself: the library would look the editor up through
+    # the whole PATH, the walled folder's environment included.
+    try:
+        editor = hostenv.editor_command()
+    except hostenv.HostProgramError as exc:
+        _fail(str(exc))
+    import subprocess
+    rc = subprocess.call([*editor, str(path)], env=hostenv.build("editor"), cwd=str(path.parent))
+    if rc != 0:
+        _fail(f"the editor ({editor[0]}) ended with exit code {rc}")
     try:
         C.load_raw()
     except C.ConfigError as exc:

@@ -7,7 +7,7 @@ import os
 import re
 import shlex
 import subprocess
-from typing import Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 #: One line of ``alias -p`` output: ``alias name='value'``.
 _ALIAS_RE = re.compile(r"^alias (?:-- )?([A-Za-z0-9_.:+@%,-]+)='(?:[^']|'\\'')*'$")
@@ -20,22 +20,45 @@ _PS1_MARK = "__walls_host_PS1__"
 FALLBACK_PROMPT = r"\w\$ "
 
 
-def capture_host_shell(timeout: float = 10.0) -> Tuple[List[str], Optional[str]]:
+def capture_host_shell(timeout: float = 10.0, also: Sequence[os.PathLike | str] = (),
+                       environ: Optional[Dict[str, str]] = None) -> Tuple[List[str], Optional[str]]:
     """Return the aliases and the prompt of the user's interactive bash.
 
     Runs one ``bash -i`` on the host (so ``~/.bashrc`` is read).  Of the
     aliases only well-formed ``alias name='value'`` lines are kept.  The
     prompt is the value of ``PS1``, or None if it is empty.  Returns
     ``([], None)`` if bash fails or times out.
+
+    ``~/.bashrc`` runs programs by name.  So bash is started with the
+    environment and ``PATH`` of `walls.hostenv` (nothing in a place a box
+    can write), in ``/`` and not in the walled folder.  A prompt or alias
+    that depends on a variable or ``PATH`` entry left out there comes out
+    differently than in the user's own shell.
+
+    Parameters
+    ----------
+    also
+        Places a box can write that are not in the record yet.
+    environ
+        The environment to build from (default: that of walls).
     """
+    from . import hostenv  # imported here: hostenv is not needed to render an rcfile
+
+    try:
+        bash = hostenv.find("bash", also, environ)
+    except hostenv.HostProgramError:
+        return [], None
     try:
         res = subprocess.run(
-            ["bash", "-ic", f"alias -p; printf '\\n%s\\n%s' {_PS1_MARK} \"$PS1\""],
+            [bash, "-ic", f"alias -p; printf '\\n%s\\n%s' {_PS1_MARK} \"$PS1\""],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             timeout=timeout,
             text=True,
+            env=hostenv.build("plain", also, environ),
+            cwd="/",
+            start_new_session=True,
         )
     except (OSError, subprocess.SubprocessError):
         return [], None

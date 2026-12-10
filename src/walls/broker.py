@@ -44,7 +44,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
-from . import shim, slurm, walled
+from . import hostenv, shim, slurm, walled
 from . import config as C
 from .config import Config, cache_dir, walls_home
 from .launch import Launch, LaunchError, RCFILE_IN_BOX, fresh_session_keyring, supervise
@@ -452,7 +452,8 @@ def make_run_dir(mounts: Sequence[str] = (), cfg: Optional[Config] = None) -> Pa
     return run
 
 
-def image_has_perl(apptainer: str, image: os.PathLike, timeout: float = 120.0) -> bool:
+def image_has_perl(apptainer: str, image: os.PathLike, timeout: float = 120.0,
+                   env: Optional[Dict[str, str]] = None) -> bool:
     """Whether *image* has perl with the modules the Slurm commands need.
 
     The answer is remembered per image file (path, size and modification
@@ -476,7 +477,8 @@ def image_has_perl(apptainer: str, image: os.PathLike, timeout: float = 120.0) -
         try:
             # a session of its own: the image's program gets no terminal of ours
             res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
-                                 start_new_session=True)
+                                 start_new_session=True,
+                                 env=env if env is not None else hostenv.build("box"))
         except (OSError, subprocess.SubprocessError):
             return False
         cache = {k: v for k, v in cache.items() if not k.startswith(real + "|")}
@@ -2180,7 +2182,9 @@ def job_run(spec_dir: str) -> None:
     if not fresh_session_keyring():
         print("walls: warning: could not give the job's box its own session keyring", file=sys.stderr)
     sys.stdout.flush()
-    os.execv(argv[0], argv)
+    # The environment is built here too: on a compute node a site's job
+    # prolog, or the job's own exported variables, could set APPTAINER_BIND.
+    os.execve(argv[0], argv, hostenv.build("box", environ=environ))
 
 
 # --------------------------------------------------------------------------
@@ -2250,7 +2254,7 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
     apptainer = shutil.which(probe.argv[0]) or probe.argv[0]
     apptainer = os.path.realpath(apptainer)
     check_safe(probe, tools, apptainer, cfg)
-    if not image_has_perl(apptainer, probe.image):
+    if not image_has_perl(apptainer, probe.image, env=probe.env()):
         raise LaunchError(
             f"Slurm access is on (slurm.enabled), but the image {probe.image} has no perl with the "
             "module IO::Socket::UNIX, which the Slurm commands in a box need. "

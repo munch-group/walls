@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
 from . import config as C
+from . import hostenv
 
 #: Paths whose change is worth a second look before it reaches the remote:
 #: they are run or obeyed by GitHub, by an editor, or by a tool on entering
@@ -102,6 +103,24 @@ def _within(path: str, parent: str) -> bool:
     return os.path.commonpath([path, parent]) == parent
 
 
+def _git_program() -> str:
+    """The git to run: one that no box can have put on ``PATH`` (`walls.hostenv`)."""
+    try:
+        return hostenv.find("git")
+    except hostenv.HostProgramError as exc:
+        raise PushError(str(exc)) from exc
+
+
+def _git_env() -> dict:
+    """The environment for git: built from a list of what git and its helpers need.
+
+    ``GIT_SSH_COMMAND``, ``GIT_CONFIG_*`` and the like are not on it, and
+    ``PATH`` has no entry a box can write: git runs ``ssh``, credential
+    helpers and ``gpg`` by name.
+    """
+    return {k: v for k, v in hostenv.build("git").items() if k not in _GIT_ENV_DROPPED}
+
+
 def _git(clone: Path, *args: str, check: bool = True, quiet: bool = False,
          cwd: Optional[Path] = None) -> subprocess.CompletedProcess:
     """Run git on the push clone, never in the folder walls was started from.
@@ -110,8 +129,7 @@ def _git(clone: Path, *args: str, check: bool = True, quiet: bool = False,
     explicitly, so git does not go looking for one and cannot find the walled
     repository. Variables that would point git elsewhere are dropped.
     """
-    env = {k: v for k, v in os.environ.items() if k not in _GIT_ENV_DROPPED}
-    proc = subprocess.run(["git", f"--git-dir={clone}", *args], cwd=str(cwd or clone), env=env,
+    proc = subprocess.run([_git_program(), f"--git-dir={clone}", *args], cwd=str(cwd or clone), env=_git_env(),
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE if quiet else None,
                           text=True, errors="replace")
     if check and proc.returncode != 0:
@@ -192,8 +210,8 @@ def setup(folder: os.PathLike | str, url: str) -> Path:
     root = push_root()
     root.mkdir(parents=True, exist_ok=True)
     os.chmod(root, 0o700)
-    made = subprocess.run(["git", "init", "--quiet", "--bare", str(clone)], cwd=str(root),
-                          env={k: v for k, v in os.environ.items() if k not in _GIT_ENV_DROPPED})
+    made = subprocess.run([_git_program(), "init", "--quiet", "--bare", str(clone)], cwd=str(root),
+                          env=_git_env())
     if made.returncode != 0:
         raise PushError(f"could not make {clone}")
     _git(clone, "remote", "add", "origin", url)

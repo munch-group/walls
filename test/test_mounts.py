@@ -217,7 +217,7 @@ def test_a_value_that_env_would_split_goes_through_apptainers_environment(env):
                                           "B": "x,PATH=/evil", "C": "line\nbreak"})
     envs = [v for f, v in zip(launch.argv, launch.argv[1:]) if f == "--env"]
     assert "A=plain:1" in envs and not any(v.startswith(("B=", "C=")) for v in envs)
-    assert launch.environ == {"APPTAINERENV_B": "x,PATH=/evil"}
+    assert "APPTAINERENV_C" not in launch.environ
     assert launch.env()["APPTAINERENV_B"] == "x,PATH=/evil"
     assert any("C is not passed" in w for w in launch.warnings)
 

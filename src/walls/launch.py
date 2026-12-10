@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence
 
-from . import walled
+from . import hostenv, walled
 from .config import Config, ConfigError, check_extra_args, expand, load_raw, walls_home
 from .shellenv import (
     _is_within, box_prompt, capture_host_shell, color_aliases, host_path_mounts, render_rcfile,
@@ -75,13 +75,16 @@ class Launch:
     #: What this launch lets a box write, as ``(real path, kind)``: written
     #: to the record of `walls.walled` before the box starts.
     record: List[tuple] = field(default_factory=list)
-    #: Variables to add to Apptainer's own environment (``APPTAINERENV_X``):
-    #: values that ``--env`` would split.
+    #: The whole environment Apptainer is started with (`walls.hostenv`),
+    #: with the values that ``--env`` would split handed over as
+    #: ``APPTAINERENV_X``.
     environ: Dict[str, str] = field(default_factory=dict)
+    #: What was not handed on to Apptainer, as lines for ``walls doctor``.
+    left_out: List[str] = field(default_factory=list)
 
-    def env(self) -> Optional[Dict[str, str]]:
-        """The environment to start Apptainer with (None: that of walls)."""
-        return {**os.environ, **self.environ} if self.environ else None
+    def env(self) -> Dict[str, str]:
+        """The environment to start Apptainer with."""
+        return dict(self.environ) if self.environ else hostenv.build("box", [self.cwd])
 
     def shell_command(self) -> str:
         """The argv as a copy-pasteable shell command."""
@@ -530,7 +533,8 @@ def build_command(
     want_aliases = import_all or cfg["shell"]["import_color_aliases"]
     want_prompt = cfg["shell"]["prompt"] == "host"
     if (want_aliases and aliases is None) or (want_prompt and host_prompt is None):
-        read_aliases, read_prompt = capture_host_shell()  # one bash start for both
+        # one bash start for both
+        read_aliases, read_prompt = capture_host_shell(also=[cwd, *rw], environ=environ)
         aliases = read_aliases if aliases is None else aliases
         host_prompt = read_prompt if host_prompt is None else host_prompt
     if not want_aliases:
@@ -569,7 +573,7 @@ def build_command(
         elif any(c in value for c in ',"\\'):
             # --env takes NAME=value pairs separated by commas: such a value
             # would be cut, and what follows read as further variables.
-            handed[f"APPTAINERENV_{var}"] = value
+            handed[var] = value
         else:
             argv += ["--env", f"{var}={value}"]
     # With mounts.workdir = "host" (the default) the walled folder is mounted
@@ -640,6 +644,13 @@ def build_command(
         argv += ["--pid", "--ipc"]
     argv += list(cfg["apptainer"]["extra_args"])
     argv.append(str(img))
+    # Apptainer's own environment: built from a list, so that nothing set in
+    # the shell (APPTAINER_BIND would add mounts no check here knows of)
+    # reaches it.  Singularity reads the hand-over under its own prefix.
+    prefix = "SINGULARITYENV_" if os.path.basename(argv[0]).startswith("singularity") else "APPTAINERENV_"
+    left_out: List[str] = []
+    box_env = hostenv.build("box", [cwd, *rw], environ,
+                            extra={prefix + k: v for k, v in handed.items()}, left_out=left_out)
     box_argv = list(argv)
     if command:
         argv += ["bash", "-c", f'. {RCFILE_IN_BOX}; exec "$@"', "walls", *command]
@@ -663,7 +674,8 @@ def build_command(
         box_argv=box_argv,
         record=[(str(cwd), "folder"), *((str(p), "rw") for p in rw),
                 (str(claude_home), "home"), (str(work_root), "work")],
-        environ=handed,
+        environ=box_env,
+        left_out=left_out,
     )
 
 
@@ -703,16 +715,22 @@ def private_pid_supported(timeout: float = 20.0) -> Optional[bool]:
         True or False, or None if it could not be tried (no ``unshare``
         program, or it did not finish).
     """
-    unshare = shutil.which("unshare")
-    if not unshare:
+    try:
+        unshare = hostenv.find("unshare")
+    except hostenv.HostProgramError:
+        return None
+    true = next((p for p in ("/usr/bin/true", "/bin/true") if os.path.exists(p)), None)
+    if true is None:
         return None
     try:
         res = subprocess.run(
-            [unshare, "-Urpf", "--mount-proc", "true"],
+            [unshare, "-Urpf", "--mount-proc", true],     # by path: not looked up in the new namespace
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=timeout,
+            env=hostenv.build("plain"),
+            start_new_session=True,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -1208,8 +1226,8 @@ def execute(launch: Launch, broker: Optional[object] = None) -> None:
     serves the box's Slurm requests meanwhile.
     """
     prepare(launch)
-    extra = {"env": launch.env()} if launch.environ else {}
+    env = launch.env()
     if broker is None:
-        sys.exit(supervise(launch.argv, **extra))
+        sys.exit(supervise(launch.argv, env=env))
     broker.start()  # type: ignore[attr-defined]
-    sys.exit(broker.run_box(launch.argv, **extra))  # type: ignore[attr-defined]
+    sys.exit(broker.run_box(launch.argv, env=env))  # type: ignore[attr-defined]
