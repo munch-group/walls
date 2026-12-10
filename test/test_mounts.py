@@ -422,3 +422,78 @@ def test_the_stored_job_names_its_path_mounts(env):
     from walls import broker as B
     assert '"path_mounts": list(self.template.path_mounts)' in inspect.getsource(B.Broker)
     assert "path_mounts=list(job.path_mounts)" in inspect.getsource(B.open_session)
+
+
+# --- the scratch folder and the box home ------------------------------------------------
+
+def _ready(env, monkeypatch, **kw):
+    launch = build(env, **kw)
+    monkeypatch.setattr("walls.launch.private_pid_supported", lambda: True)
+    launch.image.parent.mkdir(parents=True, exist_ok=True)
+    launch.image.write_text("sif")
+    return launch
+
+
+@pytest.mark.parametrize("part", ["tmp", "var_tmp", "scaffold"])
+def test_a_link_in_the_scratch_folder_stops_the_launch(env, monkeypatch, part):
+    """The box's /tmp lies in the scratch folder: Apptainer would mount where the link leads."""
+    launch = _ready(env, monkeypatch)
+    launch.workdir.mkdir(parents=True)
+    (launch.workdir / part).symlink_to(env["secret"])
+    with pytest.raises(LaunchError, match="is a link or not a folder"):
+        prepare(launch)
+
+
+def test_the_rcfile_is_not_written_through_a_link(env, monkeypatch):
+    launch = _ready(env, monkeypatch)
+    launch.workdir.mkdir(parents=True)
+    launch.rcfile.symlink_to(env["secret"] / "key")
+    with pytest.raises(LaunchError, match="does not write through a link"):
+        prepare(launch)
+    assert (env["secret"] / "key").read_text() == "k"
+
+
+def test_a_link_in_the_box_home_counts_as_content_and_is_not_followed(env):
+    """A box links ~/.cache in the box home to an empty folder: a mount there would still hide it."""
+    from walls.launch import _shadows_home
+    box_home = env["home"] / ".walls" / "home"
+    empty = env["tmp"] / "empty"
+    (empty / "deep").mkdir(parents=True)
+    box_home.mkdir(parents=True)
+    (box_home / "tools").symlink_to(empty)
+    assert _shadows_home(Path("/home/u/tools"), "/home/u", box_home)
+    assert _shadows_home(Path("/home/u/tools/deep"), "/home/u", box_home)
+    (box_home / "plain").mkdir()
+    assert _shadows_home(Path("/home/u/plain"), "/home/u", box_home) is None
+
+
+# --- Slurm access asks the record ---------------------------------------------------------
+
+def test_slurm_access_is_refused_when_a_program_lies_in_another_walled_folder(env):
+    from walls import broker as B
+    other = env["tmp"] / "other"
+    (other / "bin").mkdir(parents=True)
+    (other / "bin" / "sbatch").write_text("#!/bin/sh\n")
+    W.add(other, "folder")
+    launch = build(env)
+    cfg = C.effective({}, str(env["proj"]))
+    tools = {"sbatch": str(other / "bin" / "sbatch")}
+    with pytest.raises(LaunchError, match="Slurm command sbatch"):
+        B.check_safe(launch, tools, "/usr/bin/apptainer", cfg)
+    (env["home"] / "s").symlink_to(other / "bin")              # reached through a link
+    with pytest.raises(LaunchError, match="Slurm command sbatch"):
+        B.check_safe(launch, {"sbatch": str(env["home"] / "s" / "sbatch")}, "/usr/bin/apptainer", cfg)
+
+
+def test_the_run_folder_is_not_made_where_a_box_can_write(env, monkeypatch):
+    from walls import broker as B
+    import tempfile
+    other = Path(tempfile.mkdtemp(prefix="w", dir="/tmp"))     # a short path: a long TMPDIR is not used
+    try:
+        W.add(other, "folder")
+        monkeypatch.setenv("TMPDIR", str(other))
+        with pytest.raises(LaunchError, match="folder for temporary files"):
+            B.make_run_dir([], C.effective({}, str(env["proj"])))
+        assert not list(other.iterdir())
+    finally:
+        other.rmdir()

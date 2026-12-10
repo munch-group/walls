@@ -309,8 +309,12 @@ def mount_problem(given: os.PathLike | str, cfg: Config, also: Sequence[os.PathL
 
 
 def _has_content(path: Path) -> bool:
-    """True if *path* exists and is anything other than an empty folder."""
-    if not path.is_dir():
+    """True if *path* exists and is anything other than an empty folder.
+
+    A link counts as content and is not followed: boxes write the box home,
+    and a link there says nothing about what a mount would hide.
+    """
+    if path.is_symlink() or not path.is_dir():
         return path.exists() or path.is_symlink()
     try:
         return any(path.iterdir())
@@ -332,6 +336,11 @@ def _shadows_home(target: Path, box_home: str, claude_home: Path) -> Optional[st
         return f"{t} would cover the box home {box_home}"
     if _is_within(t, box_home) and t != box_home:
         rel = os.path.relpath(t, box_home)
+        part = claude_home
+        for name in Path(rel).parts[:-1]:
+            part = part / name
+            if part.is_symlink():      # made by a box: not followed, and counted as content
+                return f"{t} would hide {part} in the box home"
         if _has_content(claude_home / rel):
             return f"{t} would hide {claude_home / rel} in the box home"
     return None
@@ -810,8 +819,34 @@ def prepare(launch: Launch) -> None:
         # Empty read-only mount points for the mirrored project's parents,
         # including the project's own mount point (the deepest dir).
         Path(launch.scaffold).mkdir(parents=True, exist_ok=True)
-    launch.rcfile.write_text(launch.rcfile_text)
+    # The box writes below the scratch folder (its /tmp and /var/tmp are
+    # there).  Nothing walls uses there may be a link: Apptainer would mount,
+    # and walls would write, where it leads.
+    scratch = str(launch.workdir)
+    for part in (scratch, *(os.path.join(scratch, n) for n in ("tmp", "var_tmp", "scaffold")),
+                 *([launch.scaffold] if launch.scaffold else [])):
+        if os.path.lexists(part) and (os.path.realpath(part) != part or not os.path.isdir(part)):
+            raise LaunchError(
+                f"{walled.printable(part)} in the box's scratch folder is a link or not a folder. walls "
+                "made it as a plain folder; remove it (or the scratch folder) and start again.")
+    write_plain(launch.rcfile, launch.rcfile_text)
     own_keyring()
+
+
+def write_plain(path: os.PathLike | str, text: str) -> None:
+    """Write *text* to the file *path* without following a link at *path*.
+
+    Raises
+    ------
+    LaunchError
+        If *path* is a link or cannot be written.
+    """
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
+    except OSError as exc:
+        raise LaunchError(f"cannot write {path}: {exc.strerror} (walls does not write through a link)") from exc
+    with os.fdopen(fd, "w") as fh:
+        fh.write(text)
 
 
 #: Seconds a box gets to end by itself after walls was told to terminate or

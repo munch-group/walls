@@ -219,8 +219,11 @@ def check_safe(launch: Launch, tools: Dict[str, str], apptainer: str, cfg: Optio
         With the offending path and what to do about it.
     """
     writable = [str(launch.cwd)] + [m for m, mode in launch.mounts.items() if mode == "rw"]
-    if cfg is not None:  # the box home and the boxes' scratch folders are writable from a box too
-        writable += [os.path.realpath(os.path.expanduser(cfg["paths"][k])) for k in ("home", "work")]
+    if cfg is not None:
+        # The box home and the boxes' scratch folders are writable from a box
+        # too, and so is every folder walled before: all boxes share the box
+        # home, so what another folder's box prepared counts as well.
+        writable = list(dict.fromkeys([*writable, *walled.places(cfg)]))
     trusted = {
         "the Python that runs walls": os.path.realpath(sys.executable),
         "the Python that runs walls (as started)": os.path.abspath(sys.executable),
@@ -230,6 +233,14 @@ def check_safe(launch: Launch, tools: Dict[str, str], apptainer: str, cfg: Optio
     }
     trusted.update({f"the Slurm command {k}": v for k, v in tools.items()})
     for what, path in trusted.items():
+        # a link on the way to the program, and folders known only by their scratch folder
+        place = walled.writable_place(path, cfg, also=writable) if cfg is not None and path else None
+        if place:
+            raise LaunchError(
+                f"Slurm access is on (slurm.enabled), but {what} ({path}) is inside or reached through {place}, "
+                "which a box can write to. A job submitted from the box runs that program outside any "
+                "box, so this would let the box out. Start the box without Slurm access "
+                "('walls --no-slurm'), or use a walls that is installed outside this folder.")
         for w in writable:
             # either way round: a writable folder inside an installation changes it too
             if path and (_is_within(path, w) or (w != str(launch.cwd) and _is_within(w, path) and
@@ -402,7 +413,7 @@ def _write_atomic(path: Path, text: str, mode: int) -> None:
     os.replace(tmp, path)
 
 
-def make_run_dir(mounts: Sequence[str] = ()) -> Path:
+def make_run_dir(mounts: Sequence[str] = (), cfg: Optional[Config] = None) -> Path:
     """Create the private folder (node-local) for the socket and the commands.
 
     Parameters
@@ -421,6 +432,12 @@ def make_run_dir(mounts: Sequence[str] = ()) -> Path:
     if not os.path.isdir(base) or len(base) > 60:
         base = "/tmp"
     real = os.path.realpath(base)
+    place = walled.writable_place(base, cfg) if cfg is not None else None
+    if place:
+        raise LaunchError(
+            f"Slurm access is on (slurm.enabled), but the folder for temporary files ({real}) is inside "
+            f"{place}, which a box can write to. The Slurm commands walls makes for the box would lie "
+            "where a box can change them. Set TMPDIR to a folder outside it, or use 'walls --no-slurm'.")
     for m in mounts:
         if _is_within(real, m):
             raise LaunchError(
@@ -2243,7 +2260,7 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
                 apptainer=apptainer, private_pid=True)
     template = JobTemplate(argv=job.box_argv, rcfile_text=job.rcfile_text, scaffold=job.scaffold,
                            path_mounts=list(job.path_mounts))
-    run_dir = make_run_dir([str(probe.cwd), *probe.mounts])
+    run_dir = make_run_dir([str(probe.cwd), *probe.mounts], cfg)
     try:
         launch = build(slurm_bin=str(run_dir / "bin"), slurm_run=str(run_dir / "run"))
         broker = Broker(limits, tools, template, run_dir, box_folder=C.folder_key(probe.cwd))
