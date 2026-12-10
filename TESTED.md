@@ -15,7 +15,9 @@ own with `slurm/last-job-number` set to 960000, account `xy-drive`,
 with `sbatch` (Slurm job 12489569, ledger number 960001), waited for it
 with `squeue`, and read its output. The job ran in its own box on the
 node ("job-ran on cn-1041 BOX=proj"), `/mnt/secret` did not exist there,
-and it had no terminal. The box ended with exit code 0. So the broker
+and it had no terminal. Slurm lists the job as FAILED with exit code 1: the
+script's last command was `tty`, which returns 1 without a terminal, so that
+is the script's own result. The box ended with exit code 0. So the broker
 beside the new way of starting the box, the job's second look at its
 mounts and image, and the built environment for the job's Apptainer work
 together. Not covered by this run: the same from a terminal (the broker's
