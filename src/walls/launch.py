@@ -6,6 +6,7 @@ import ctypes
 import getpass
 import os
 import platform
+import re
 import shlex
 import shutil
 import subprocess
@@ -74,6 +75,13 @@ class Launch:
     #: What this launch lets a box write, as ``(real path, kind)``: written
     #: to the record of `walls.walled` before the box starts.
     record: List[tuple] = field(default_factory=list)
+    #: Variables to add to Apptainer's own environment (``APPTAINERENV_X``):
+    #: values that ``--env`` would split.
+    environ: Dict[str, str] = field(default_factory=dict)
+
+    def env(self) -> Optional[Dict[str, str]]:
+        """The environment to start Apptainer with (None: that of walls)."""
+        return {**os.environ, **self.environ} if self.environ else None
 
     def shell_command(self) -> str:
         """The argv as a copy-pasteable shell command."""
@@ -210,6 +218,53 @@ def _resolve_existing(p: str, what: str) -> Path:
     return real
 
 
+def _plain(path: os.PathLike | str, what: str) -> None:
+    """Refuse a path that Apptainer would read as something else."""
+    bad = walled.bad_character(path)
+    if bad:
+        raise LaunchError(
+            f"{what} {walled.printable(str(path))} has {bad} in its path. walls does not hand such a "
+            "path to Apptainer, which splits a mount at commas and colons and would mount "
+            "something else. Rename the folder or reach it by a plain path.")
+
+
+def mount_problem(given: os.PathLike | str, cfg: Config, also: Sequence[os.PathLike | str] = (),
+                  inside_walls_home: bool = False) -> Optional[str]:
+    """Why the folder *given* must not be mounted, or None.
+
+    The rules for the walled folder and for every mount the user asks for
+    (`walls.walled`): no character that Apptainer reads as a separator, as
+    given or as resolved; not reached through a link in a place a box can
+    write; and not in or around the munge socket, Slurm's folders or
+    ``WALLS_HOME``.
+
+    Parameters
+    ----------
+    given
+        The path as the user or the configuration gave it.
+    also
+        Places a box can write that are not in the record yet.
+    inside_walls_home
+        True for walls' own folders (the folder ``walls setup`` works in).
+    """
+    text = os.path.expanduser(str(given))
+    real = os.path.realpath(text)
+    for form in (text, real):
+        bad = walled.bad_character(form)
+        if bad:
+            return (f"it has {bad} in its path ({walled.printable(form)}), and Apptainer splits a mount "
+                    "at commas and colons. Rename the folder or reach it by a plain path")
+    place = walled.through_link(text, cfg, also)
+    if place:
+        return (f"it is reached through a link inside {place}, a folder a box can write to. A box "
+                f"could have made the link. Give the real path ({real}) if that is the folder you mean")
+    near = walled.forbidden(real)
+    if near and not (inside_walls_home and walled.is_within(real, near)):
+        what = "walls' own folder" if near == os.path.realpath(walls_home()) else "Slurm's"
+        return f"it is, is inside, or contains {near}, which is {what} and is never put into a box"
+    return None
+
+
 def _has_content(path: Path) -> bool:
     """True if *path* exists and is anything other than an empty folder."""
     if not path.is_dir():
@@ -259,6 +314,7 @@ def build_command(
     slurm_bin: Optional[str] = None,
     slurm_run: Optional[str] = None,
     pass_env: bool = True,
+    inside_walls_home: bool = False,
 ) -> Launch:
     """Build the command that starts a box in *cwd*.
 
@@ -302,6 +358,9 @@ def build_command(
     pass_env
         If False, the variables in ``shell.env_pass`` are not passed in (a
         batch job has no terminal to take them from).
+    inside_walls_home
+        True when *cwd* is a folder of walls' own inside ``WALLS_HOME`` (the
+        one ``walls setup`` works in); any other folder there is refused.
 
     Returns
     -------
@@ -316,10 +375,14 @@ def build_command(
     except ConfigError as exc:
         raise LaunchError(str(exc)) from exc
     home = Path(os.path.realpath(environ.get("HOME") or os.path.expanduser("~")))
+    given_cwd = os.path.abspath(str(cwd))
     cwd = Path(os.path.realpath(str(cwd)))
     warnings: List[str] = []
 
     check_writable(cwd, cfg, home, "walled folder")
+    why = mount_problem(given_cwd, cfg, inside_walls_home=inside_walls_home)
+    if why:
+        raise LaunchError(f"cannot wall {walled.printable(given_cwd)}: {why}")
 
     claude_home = Path(os.path.realpath(expand(cfg["paths"]["home"])))
     work_root = Path(os.path.realpath(expand(cfg["paths"]["work"])))
@@ -328,12 +391,31 @@ def build_command(
     workdir = work_root / scratch
     rcfile = workdir / "walls.bashrc"
     img = image_path(cfg, image)
+    for path, what in ((claude_home, "the box home"), (work_root, "the scratch root"), (workdir, "the scratch folder")):
+        _plain(path, what)
+        near = None if walled.is_within(str(path), os.path.realpath(walls_home())) else walled.forbidden(path)
+        if near:
+            raise LaunchError(f"{what} ({path}) is, is inside, or contains {near}, which is never put into a box")
+    _plain(box_home, "the home folder in the box")
+    if cfg["mounts"]["workdir"] != "host":
+        _plain(cfg["mounts"]["workdir"], "mounts.workdir")
+    for path in (slurm_bin, slurm_run):
+        if path and not path.startswith("<"):       # a dry run names a placeholder
+            _plain(path, "the folder of the Slurm commands for the box")
 
     # --- user mounts ------------------------------------------------------
-    rw = [_resolve_existing(p, "read-write folder") for p in [*cfg["mounts"]["rw"], *extra_rw]]
-    ro = [_resolve_existing(p, "read-only folder") for p in [*cfg["mounts"]["ro"], *extra_ro]]
+    asked_rw = [*cfg["mounts"]["rw"], *extra_rw]
+    asked_ro = [*cfg["mounts"]["ro"], *extra_ro]
+    rw = [_resolve_existing(p, "read-write folder") for p in asked_rw]
+    ro = [_resolve_existing(p, "read-only folder") for p in asked_ro]
     for p in rw:
         check_writable(p, cfg, home, "read-write mount")
+    # A box of this launch can write its read-write mounts as well: a link
+    # there is no better than one in the walled folder.
+    for p in [*asked_rw, *asked_ro]:
+        why = mount_problem(p, cfg, also=[cwd, *rw])
+        if why:
+            raise LaunchError(f"cannot mount {walled.printable(str(p))}: {why}")
     for p in rw + ro:
         why = _shadows_home(p, box_home, claude_home)
         if why:
@@ -343,8 +425,26 @@ def build_command(
     path_mounts: List[str] = []
     path_append: List[str] = []
     if cfg["path"]["mount_host_path"]:
+        followed: List[str] = []
+        for raw in environ.get("PATH", "").split(os.pathsep):
+            if not raw or not os.path.isabs(raw) or raw in followed:
+                continue
+            shown = walled.printable(raw)
+            bad = walled.bad_character(raw) or walled.bad_character(os.path.realpath(raw))
+            if bad:
+                if os.path.isdir(raw):
+                    warnings.append(f"host PATH: skipped {shown}: it has {bad} in its path")
+                continue
+            place = walled.leaves_its_place(raw, cfg, also=[cwd, *rw])
+            if place:
+                warnings.append(
+                    f"host PATH: skipped {shown}: it is a link, or goes through one, that leads out "
+                    f"of {place}, a folder a box can write to. A box could have made the link, and "
+                    f"walls would mount where it leads ({walled.printable(os.path.realpath(raw))})")
+                continue
+            followed.append(raw)
         candidates, entries = host_path_mounts(
-            environ.get("PATH", ""),
+            os.pathsep.join(followed),
             cfg["path"]["exclude"],
             str(cwd),
             never_prefix=[str(home), _account_home(), box_home, str(claude_home), str(work_root)],
@@ -353,6 +453,11 @@ def build_command(
             why = _shadows_home(Path(m), box_home, claude_home)
             if why:
                 warnings.append(f"host PATH: skipped {m}: {why}")
+                continue
+            near = walled.forbidden(m)
+            if near:
+                warnings.append(f"host PATH: skipped {m}: it is, is inside, or contains {near}, "
+                                "which is never put into a box")
                 continue
             path_mounts.append(m)
         covered = [str(cwd)] + [str(p) for p in rw + ro] + path_mounts
@@ -401,9 +506,20 @@ def build_command(
         "--env", f"PREPEND_PATH={box_home}/.local/bin",
         "--env", f"BOX={display}",
     ]
+    handed: Dict[str, str] = {}
     for var in cfg["shell"]["env_pass"] if pass_env else []:
-        if var in environ:
-            argv += ["--env", f"{var}={environ[var]}"]
+        if var not in environ:
+            continue
+        value = environ[var]
+        if not value.isprintable() or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", var):
+            warnings.append(f"shell.env_pass: {walled.printable(var)} is not passed into the box: its "
+                            "name or value has a character that cannot be handed over safely")
+        elif any(c in value for c in ',"\\'):
+            # --env takes NAME=value pairs separated by commas: such a value
+            # would be cut, and what follows read as further variables.
+            handed[f"APPTAINERENV_{var}"] = value
+        else:
+            argv += ["--env", f"{var}={value}"]
     # With mounts.workdir = "host" (the default) the walled folder is mounted
     # read-write at its own host path, so absolute paths match inside and
     # outside the box.  A folder that cannot be mounted there is refused:
@@ -495,6 +611,7 @@ def build_command(
         box_argv=box_argv,
         record=[(str(cwd), "folder"), *((str(p), "rw") for p in rw),
                 (str(claude_home), "home"), (str(work_root), "work")],
+        environ=handed,
     )
 
 
@@ -626,6 +743,15 @@ def prepare(launch: Launch) -> None:
         )
     if launch.private_pid and private_pid_supported() is False:
         raise LaunchError(NO_PRIVATE_PID)
+    # The last look before Apptainer: time has passed since the command was
+    # built (the host's bash was asked for aliases, an image was probed), and
+    # other boxes run meanwhile.  Every folder to mount must still be its own
+    # real path.
+    for source in dict.fromkeys([str(launch.cwd), *launch.mounts]):
+        if os.path.realpath(source) != source or not os.path.isdir(source):
+            raise LaunchError(
+                f"{walled.printable(source)} was a folder when walls looked a moment ago and is now a "
+                "link or gone. Something is changing it; the box is not started.")
     try:
         for path, kind in launch.record:
             walled.add(path, kind, again=True)
@@ -1001,7 +1127,8 @@ def execute(launch: Launch, broker: Optional[object] = None) -> None:
     serves the box's Slurm requests meanwhile.
     """
     prepare(launch)
+    extra = {"env": launch.env()} if launch.environ else {}
     if broker is None:
-        sys.exit(supervise(launch.argv))
+        sys.exit(supervise(launch.argv, **extra))
     broker.start()  # type: ignore[attr-defined]
-    sys.exit(broker.run_box(launch.argv))  # type: ignore[attr-defined]
+    sys.exit(broker.run_box(launch.argv, **extra))  # type: ignore[attr-defined]

@@ -217,7 +217,7 @@ def run_in_box(cfg: C.Config, script: str) -> int:
     plain["path"]["mount_host_path"] = False
     plain["shell"]["import_aliases"] = False
     plain["mounts"] = {"ro": [], "rw": [], "workdir": "/work"}
-    launch = build_command(plain, admin, command=["bash", "-c", script])
+    launch = build_command(plain, admin, command=["bash", "-c", script], inside_walls_home=True)
     prepare(launch)
     # As for any box: a session and terminal of its own.  The script sources
     # the box home's .bashrc and runs programs from there, which an earlier

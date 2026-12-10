@@ -790,13 +790,13 @@ class Broker:
                 pass
         shutil.rmtree(self.run_dir, ignore_errors=True)
 
-    def run_box(self, argv: Sequence[str]) -> int:
+    def run_box(self, argv: Sequence[str], env: Optional[Dict[str, str]] = None) -> int:
         """Run the box as a child, serve it until it ends, and return its exit code.
 
         Signals are handled as for any box (see `walls.launch.supervise`).
         """
         try:
-            return supervise(argv)
+            return supervise(argv, env=env)
         finally:
             self.close()
 

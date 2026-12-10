@@ -376,3 +376,103 @@ def writable_place(path: os.PathLike | str, cfg: Dict[str, Any],
         if found:
             return found
     return None
+
+
+# --------------------------------------------------------------------------
+# Rules for what may be mounted
+# --------------------------------------------------------------------------
+
+#: Characters that change the meaning of a path handed to Apptainer:
+#: ``--bind`` is split at ``,`` and ``:`` and reads ``\`` as an escape.
+BIND_UNSAFE = ',:\\"'
+
+#: Folders that are never mounted, nor anything in or around them: who can
+#: reach the munge socket or Slurm's own folders talks to Slurm past walls.
+#: ``WALLS_HOME`` is added by `forbidden`.
+NEVER_MOUNTED = ("/run/munge", "/run/slurm", "/run/slurmctld", "/run/slurmdbd")
+
+
+def bad_character(path: os.PathLike | str) -> Optional[str]:
+    """Name the first character of *path* that walls does not hand to Apptainer.
+
+    Returns
+    -------
+    :
+        A description such as ``"a comma"``, or None if the path is plain.
+    """
+    names = {",": "a comma", ":": "a colon", "\\": "a backslash", '"': "a double quote"}
+    for ch in str(path):
+        if ch in names:
+            return names[ch]
+        if not ch.isprintable():
+            return "a control character" if ord(ch) < 32 or ord(ch) == 127 else "an unprintable character"
+    return None
+
+
+def forbidden(path: os.PathLike | str) -> Optional[str]:
+    """The folder of `NEVER_MOUNTED` or ``WALLS_HOME`` that *path* is, is in, or contains."""
+    real = os.path.realpath(str(path))
+    for place in (*NEVER_MOUNTED, os.path.realpath(walls_home())):
+        if is_within(real, place) or is_within(place, real):
+            return place
+    return None
+
+
+def _outermost(form: str, known: Sequence[str], roots: Sequence[str]) -> Optional[str]:
+    """The outermost place a box can write that holds *form*, or None."""
+    found = [p for p in known if is_within(form, p)]
+    learned = learn(form, roots)
+    if learned:
+        found.append(learned)
+    return min(found, key=len) if found else None
+
+
+def leaves_its_place(path: os.PathLike | str, cfg: Dict[str, Any],
+                     also: Sequence[os.PathLike | str] = ()) -> Optional[str]:
+    """Say whether resolving *path* leads out of a place a box can write.
+
+    This is the rule for a host ``PATH`` entry.  A box can turn any part of
+    a path in its folder into a link, and the entry would then be mounted
+    wherever the link leads (``env/bin`` linked to ``~/.ssh``).  So from the
+    first step of resolving that lies in a place a box can write, every
+    later step and the result must stay inside the outermost such place
+    around it.  Links before that, such as the user's own ``~/X`` to a
+    project folder, are followed.
+
+    Returns
+    -------
+    :
+        None if the path may be followed; otherwise the place it leaves.
+    """
+    known = places(cfg, also)
+    roots = work_roots(cfg)
+    forms = steps(path)
+    for i, form in enumerate(forms):
+        place = _outermost(form, known, roots)
+        if place is None:
+            continue
+        for later in forms[i + 1:]:
+            if not is_within(later, place):
+                return place
+        return None
+    return None
+
+
+def through_link(path: os.PathLike | str, cfg: Dict[str, Any],
+                 also: Sequence[os.PathLike | str] = ()) -> Optional[str]:
+    """The place a box can write in which *path* passes through a link, or None.
+
+    This is the rule for a mount the user asks for and for the walled
+    folder: the path may go through links of the user's own, but once it is
+    in a place a box can write it must be real from there on.  A box could
+    have made the link, and the target would be mounted (read-write, for
+    ``--rw``).
+    """
+    known = places(cfg, also)
+    roots = work_roots(cfg)
+    forms = steps(path)
+    for form in forms[:-1]:          # every form but the real path still has a link in it
+        place = _outermost(form, known, roots)
+        if place is not None:
+            return place
+    return None
