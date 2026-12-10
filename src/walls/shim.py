@@ -111,7 +111,15 @@ while (my $line = <$sock>) {
         last;
     }
 }
-print STDERR "$cmd: walls: the Slurm broker closed the connection\n" unless $done;
+if (!$done) {
+    if ($cmd eq "sbatch") {
+        # The request was sent, so a job may exist: say so in the form a program can read.
+        print STDERR "walls: unknown: sbatch: the Slurm broker closed the connection before it answered, ",
+            "so it is not known whether a job was submitted. Look with squeue before submitting it again.\n";
+        exit 74;
+    }
+    print STDERR "$cmd: walls: the Slurm broker closed the connection\n";
+}
 exit $exit;
 '''
 

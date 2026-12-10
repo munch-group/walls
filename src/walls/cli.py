@@ -249,16 +249,25 @@ def slurm_group() -> None:
 
 
 def _ledger_lock():
-    """Open and lock the ledger, so that no box submits meanwhile."""
-    import fcntl
+    """Lock the ledger, so that no box submits meanwhile; fails if that takes too long."""
+    import contextlib
 
     from . import broker as B
 
     root = B.ledger_root()
     (root / "jobs").mkdir(parents=True, exist_ok=True)
-    fh = open(root / "lock", "a")
-    fcntl.flock(fh, fcntl.LOCK_EX)
-    return fh
+
+    @contextlib.contextmanager
+    def locked():
+        with contextlib.ExitStack() as stack:
+            try:
+                stack.enter_context(B.ledger_lock(root))
+            except B.LockTimeout as exc:
+                _fail(f"the record of jobs from boxes has been locked by {exc} for over {B.LOCK_WAIT:.0f} "
+                      "seconds; nothing was removed. If that process is stuck, end it and try again.")
+            yield
+
+    return locked()
 
 
 @slurm_group.command("jobs")

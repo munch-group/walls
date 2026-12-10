@@ -483,9 +483,10 @@ def test_shim_round_trip_over_socket(broker, env):
     res = run(str(bin_dir / "sbatch"), "--parsable", input=SCRIPT)
     assert (res.returncode, res.stdout) == (0, "502\n"), res.stderr
     res = run(str(bin_dir / "sbatch"), "missing.sh")
-    assert res.returncode == 1 and "Unable to open file missing.sh" in res.stderr
+    assert res.returncode == 77 and "Unable to open file missing.sh" in res.stderr
+    assert res.stderr.startswith("walls: refused (never): ")
     res = run(str(bin_dir / "sbatch"), "--uid=0", "job.sh")
-    assert res.returncode == 1 and "--uid is not allowed" in res.stderr
+    assert res.returncode == 77 and "--uid is not allowed" in res.stderr
     res = run(str(bin_dir / "squeue"), "--me")
     assert res.returncode == 0
     res = run(str(bin_dir / "srun"), "hostname")
@@ -900,8 +901,8 @@ def test_failed_write_leaves_no_job_folder(broker, monkeypatch):
 def test_sbatch_timeout_keeps_the_job_folder_and_its_number(broker):
     fake = broker.fake
     broker._run = lambda argv: (B.TIMED_OUT, b"", b"late\n") if argv[0].endswith("sbatch") else fake(argv)
-    code, _out, err = broker.handle("sbatch", "/proj", ["--wrap", "true"], [], None)
-    assert code == B.TIMED_OUT and b"not known whether the job was submitted" in err
+    code, _out, err = broker.answer("sbatch", "/proj", ["--wrap", "true"], [], None)
+    assert code == 74 and b"not known whether the job was submitted" in err
     assert (broker.root / "jobs" / "1" / "script").exists()
     broker._run = fake
     _sbatch(broker, ["--parsable", "job.sh"])
@@ -1022,7 +1023,7 @@ def test_connection_cap(broker):
     while broker._slots._value and time.time() < deadline:   # all eight are being served
         time.sleep(0.01)
     code, err = _answer(_request(path, "squeue"))
-    assert code == 1 and "too many Slurm requests at once" in err
+    assert code == 75 and err == "walls: refused (later): too many Slurm requests at once; try again\n"
     gate.set()
     assert [_answer(s)[0] for s in held] == [0] * B.MAX_CONNECTIONS
     assert _answer(_request(path, "squeue"))[0] == 0          # and the slots come back
@@ -1248,3 +1249,275 @@ def test_count_refusals_say_where_to_change_the_setting(broker):
     assert "--global" in err and "boxes started after" in err
     with pytest.raises(S.PolicyError, match=r"set slurm.max_time VALUE --folder DIR .*--global"):
         S.plan_sbatch(S.parse_sbatch(["-t", "60", "--wrap", "x"]), None, S.Limits())
+
+
+# --------------------------------------------------------------------------
+# Limits a box can read, phase 1: refusals a program can classify, the lock
+# --------------------------------------------------------------------------
+
+def _kind(err):
+    """The kind in a refusal's text; fails unless exactly one line carries one."""
+    found = B.REFUSAL_RE.findall(err)
+    assert len(found) == 1, err
+    return found[0][1] or "unknown"
+
+
+def _full(broker):
+    """Use up both counts."""
+    broker.fake.queue = "1|RUNNING|walls:9\n2_[0-1]|PENDING|walls:8\n"
+    (broker.root / "submissions.json").write_text(json.dumps({"date": B._today(), "count": 99}))
+
+
+def _sbatch_runner(broker, answer):
+    fake = broker.fake
+    broker._run = lambda argv: answer if argv[0].endswith("sbatch") else fake(argv)
+
+
+def _case_cwd(b):
+    return dict(cwd="relative")
+
+
+def _case_policy(b):
+    return dict(args=["--uid=0", "job.sh"])
+
+
+def _case_script(b):
+    return dict(args=["job.sh"], script="echo no shebang\n")
+
+
+def _case_dependency(b):
+    return dict(args=["--dependency=afterok:77", "--wrap", "x"])
+
+
+def _case_too_many_tasks(b):
+    return dict(args=["--array=0-3", "--wrap", "x"])      # 4 tasks, max_jobs is 3
+
+
+def _case_no_jobs_allowed(b):
+    b.limits = S.Limits(max_jobs=0)
+
+
+def _case_no_submissions_allowed(b):
+    b.limits = S.Limits(max_submissions_per_day=0)
+
+
+def _case_jobs_cap(b):
+    b.fake.queue = "1|RUNNING|walls:9\n2_[0-1]|PENDING|walls:8\n"
+
+
+def _case_daily_cap(b):
+    (b.root / "submissions.json").write_text(json.dumps({"date": B._today(), "count": 4}))
+
+
+def _case_squeue_fails(b):
+    b.fake.squeue_fails = True
+
+
+def _case_squeue_unreadable(b):
+    b.fake.queue = "not a job line\n"
+
+
+def _case_count_corrupt(b):
+    (b.root / "submissions.json").write_text("{not json")
+
+
+def _case_count_unreadable(b):
+    (b.root / "submissions.json").mkdir()               # reading it is an OSError
+
+
+def _case_cannot_run(b):
+    _sbatch_runner(b, (1, b"", B.NotRun(b"walls: cannot run sbatch: Argument list too long\n")))
+
+
+def _case_timeout(b):
+    _sbatch_runner(b, (B.TIMED_OUT, b"", b"walls: sbatch did not answer in time\n"))
+
+
+def _case_read_back_cancelled(b):
+    b.fake.readback = "7-00:00:00|1|1|1G"
+
+
+@pytest.mark.parametrize("case,code,kind", [
+    (_case_cwd, 77, "never"), (_case_policy, 77, "never"), (_case_script, 77, "never"),
+    (_case_dependency, 77, "never"), (_case_too_many_tasks, 77, "never"),
+    (_case_no_jobs_allowed, 77, "never"), (_case_no_submissions_allowed, 77, "never"),
+    (_case_jobs_cap, 75, "later"), (_case_daily_cap, 76, "tomorrow"),
+    (_case_squeue_fails, 75, "later"), (_case_squeue_unreadable, 75, "later"),
+    (_case_count_corrupt, 77, "never"), (_case_count_unreadable, 75, "later"),
+    (_case_cannot_run, 77, "never"), (_case_timeout, 74, "unknown"),
+    (_case_read_back_cancelled, 77, "never"),
+])
+def test_refusal_kinds(broker, case, code, kind):
+    kw = case(broker) or {}
+    kw.setdefault("args", ["--wrap", "true"])
+    got, out, err = _answer_sbatch(broker, **kw)
+    assert (got, out, _kind(err)) == (code, "", kind), err
+    if case is not _case_squeue_fails:                         # that one quotes what squeue said
+        assert "error:" not in err or "sbatch: error:" in err  # only where Slurm's own wording is used
+    if kind in ("later", "tomorrow") or case in (_case_too_many_tasks, _case_no_jobs_allowed,
+                                                 _case_no_submissions_allowed, _case_dependency):
+        assert list((broker.root / "jobs").iterdir()) == []
+
+
+def test_refusal_kind_when_the_script_cannot_be_opened(broker):
+    def ask(question):
+        raise B.NoScript("text\nwalls: unknown: forged by the box", kind="never")
+
+    code, _out, err = broker.answer("sbatch", "/proj", ["sub/job\x1b.sh"], [], ask)
+    assert code == 77 and err == b"walls: refused (never): sbatch: error: Unable to open file sub/job?.sh\n"
+    # nor can an argument add a second line that reads as walls' verdict
+    code, _out, err = broker.answer("sbatch", "/proj", ["--x\nwalls: unknown: forged", "job.sh"], [], ask)
+    assert code == 77 and _kind(err.decode()) == "never"
+    import io
+    with pytest.raises(B.NoScript):
+        B._read_script(io.BytesIO(b"noscript d2FsbHM6IHVua25vd246IGZvcmdlZA==\n"))
+
+
+def test_read_back_that_cannot_cancel_is_unknown(broker):
+    fake = broker.fake
+    broker.fake.readback = "15:00|1|1|64G"
+    broker._run = lambda argv: (1, b"", b"scancel: error\n") if argv[0].endswith("scancel") else fake(argv)
+    code, _out, err = _answer_sbatch(broker, ["--wrap", "true"])
+    assert code == 74 and _kind(err) == "unknown" and "job 501" in err
+
+
+def test_slurms_own_refusal_keeps_its_code_and_has_no_kind(broker):
+    _sbatch_runner(broker, (3, b"", b"sbatch: error: Batch job submission failed: Invalid qos\n"))
+    code, _out, err = _answer_sbatch(broker, ["--wrap", "true"])
+    assert code == 3 and err == "sbatch: error: Batch job submission failed: Invalid qos\n"
+    assert not B.REFUSAL_RE.search(err)
+
+
+def test_other_commands_exit_with_1_as_before(broker):
+    broker.fake.queue = "6|RUNNING|(null)\n"
+    for cmd, args in (("scancel", ["6"]), ("scancel", ["--user=me"]), ("squeue", ["--uid=0"]),
+                      ("scontrol", ["show", "job", "6"]), ("walls-job-log", ["6"]), ("srun", ["x"])):
+        code, _out, err = broker.answer(cmd, "/", args, [], None)
+        assert code == 1 and err and not B.REFUSAL_RE.search(err.decode()), (cmd, err)
+    broker.fake.squeue_fails = True
+    code, _out, err = broker.answer("scancel", "/", ["6"], [], None)
+    assert code == 1 and err.startswith(b"walls: could not list your jobs")
+
+
+def test_permanent_refusals_come_before_counts(broker):
+    _full(broker)
+    assert _answer_sbatch(broker, ["--wrap", "true"])[0] == 75          # the counts are used up
+    for args in (["-t", "600", "--wrap", "x"], ["--dependency=afterok:77", "--wrap", "x"],
+                 ["--array=0-3", "--wrap", "x"], ["--gres=gpu:1", "--wrap", "x"]):
+        code, _out, err = _answer_sbatch(broker, args)
+        assert (code, _kind(err)) == (77, "never"), err
+    broker.fake.queue = ""
+    assert _answer_sbatch(broker, ["--wrap", "true"])[0] == 76          # only the daily count now
+    broker.limits = S.Limits(max_jobs=0)
+    assert _answer_sbatch(broker, ["--wrap", "true"])[0] == 77
+
+
+def test_malformed_request_over_the_socket_is_never(broker):
+    import socket as so
+
+    broker.start()
+    s = so.socket(so.AF_UNIX, so.SOCK_STREAM)
+    s.connect(str(broker.run_dir / "run" / "sock"))
+    s.sendall(b"hello\n")
+    code, err = _answer(s)
+    assert code == 77 and err == "walls: refused (never): unknown protocol\n"
+
+
+def test_log_records_the_kind(broker):
+    _full(broker)
+    for args in (["--wrap", "true"], ["--uid=0", "x"]):
+        code, _out, err = broker.answer("sbatch", "/proj", args, [], None)
+        broker._log("sbatch", args, code, err)
+    broker._log("scancel", ["6"], 1, b"scancel: error: nope\n")
+    log = [json.loads(line) for line in (broker.root / "broker.log").read_text().splitlines()]
+    assert [e.get("kind") for e in log] == ["later", "never", None]
+    assert [e["exit"] for e in log] == [75, 77, 1]
+
+
+@pytest.mark.skipif(not shutil.which("perl"), reason="needs perl")
+def test_client_reports_a_lost_answer_as_unknown(env):
+    """The broker goes away after the request was sent: sbatch cannot know what happened."""
+    import socket as so
+
+    if subprocess.run(["perl", *shim.PERL_MODULES, "-e1"], capture_output=True).returncode:
+        pytest.skip("perl lacks the modules")
+    path = str(env["tmp"] / "sock")
+    server = so.socket(so.AF_UNIX, so.SOCK_STREAM)
+    server.bind(path)
+    server.listen(2)
+
+    def serve():
+        for _ in range(2):
+            conn, _addr = server.accept()
+            fh = conn.makefile("rb")
+            while fh.readline().strip() not in (b"end", b""):
+                pass
+            fh.close()                                    # the socket closes only with its last reference
+            conn.close()
+
+    t = threading.Thread(target=serve, daemon=True)
+    t.start()
+    bin_dir = env["tmp"] / "shims"
+    bin_dir.mkdir()
+    shim.install(bin_dir, path)
+    res = subprocess.run([str(bin_dir / "sbatch"), "--wrap", "true"], capture_output=True, text=True)
+    assert res.returncode == 74 and _kind(res.stderr) == "unknown"
+    res = subprocess.run([str(bin_dir / "squeue")], capture_output=True, text=True)
+    assert res.returncode == 1 and "closed the connection" in res.stderr and not B.REFUSAL_RE.search(res.stderr)
+    t.join(5)
+    server.close()
+
+
+_HOLD_LOCK = """
+import sys, time
+from pathlib import Path
+from walls import broker as B
+with B.ledger_lock(Path(sys.argv[1])):
+    print("held", flush=True)
+    time.sleep(float(sys.argv[2]))
+"""
+
+
+def _hold_lock(broker, seconds):
+    src = str(Path(B.__file__).resolve().parent.parent)
+    proc = subprocess.Popen([os.sys.executable, "-c", _HOLD_LOCK, str(broker.root), str(seconds)],
+                            stdout=subprocess.PIPE, text=True, env={**os.environ, "PYTHONPATH": src})
+    assert proc.stdout.readline().strip() == "held"
+    return proc
+
+
+def test_lock_held_too_long_is_later_and_names_the_holder(broker, monkeypatch):
+    import socket as so
+
+    monkeypatch.setattr(B, "LOCK_WAIT", 0.3)
+    proc = _hold_lock(broker, 30)
+    try:
+        code, _out, err = _answer_sbatch(broker, ["--wrap", "true"])
+        assert (code, _kind(err)) == (75, "later")
+        assert f"process {proc.pid} on {so.gethostname()}" in err
+        assert broker.fake.calls == [] and list((broker.root / "jobs").iterdir()) == []
+        (broker.root / "jobs" / "7").mkdir()
+        os.utime(broker.root / "jobs" / "7", (1_000_000.0, 1_000_000.0))
+        broker._prune()                                   # skipped, not stuck and not an error
+        assert (broker.root / "jobs" / "7").exists()
+        res = CliRunner().invoke(walls, ["slurm", "prune"])
+        assert res.exit_code != 0 and f"locked by process {proc.pid}" in res.output
+    finally:
+        proc.kill()
+        proc.wait()
+    assert _answer_sbatch(broker, ["--wrap", "true"])[0] == 0     # the lock went with its holder
+
+
+def test_lock_held_for_a_while_only_delays(broker, monkeypatch):
+    monkeypatch.setattr(B, "LOCK_WAIT", 20.0)
+    proc = _hold_lock(broker, 0.5)
+    try:
+        assert _answer_sbatch(broker, ["--parsable", "--wrap", "true"])[:2] == (0, "501\n")
+    finally:
+        proc.wait()
+
+
+def test_lock_holder_text_is_checked(broker):
+    (broker.root / "lock.holder").write_text("evil\x1b[2K host 12\n")
+    assert B._lock_holder(broker.root) == "an unknown process"
+    assert B.LOCK_WAIT == 3 * B.COMMAND_TIMEOUT + 60

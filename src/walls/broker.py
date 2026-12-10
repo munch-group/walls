@@ -38,7 +38,7 @@ import sys
 import tempfile
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple
@@ -76,6 +76,10 @@ MAX_LOG = 256 * 1024
 MAX_BROKER_LOG = 1024 * 1024
 #: Seconds between two looks at a job that ``sbatch --wait`` waits for: first and longest.
 WAIT_POLL = (5.0, 30.0)
+#: Longest wait for the per-user lock.  Longer than the longest proper hold
+#: (three Slurm commands), so that a slow controller does not turn a waiting
+#: submission into a refusal, while a stopped holder does not block every box.
+LOCK_WAIT = 3 * COMMAND_TIMEOUT + 60.0
 
 _SAFE_PATH_RE = re.compile(r"^[A-Za-z0-9._/+-]+$")
 
@@ -244,6 +248,11 @@ def _note_job_id(job_dir: Path, job_id: str) -> None:
         pass
 
 
+def _today() -> str:
+    """The day the daily counts are kept for, as ``YYYY-MM-DD``."""
+    return datetime.date.today().isoformat()
+
+
 def _write_atomic(path: Path, text: str, mode: int) -> None:
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     with open(tmp, "w", encoding="utf-8", errors="surrogateescape") as fh:
@@ -337,9 +346,16 @@ def clean_env() -> Dict[str, str]:
 # The broker
 # --------------------------------------------------------------------------
 
-#: Exit codes for the kinds of answer walls gives when it does not carry a
-#: request out.  ``unknown``: walls cannot say whether a job exists.
-EXIT_CODES = {"unknown": 74}
+#: Exit codes for the kinds of answer walls gives when it does not carry out
+#: an ``sbatch`` (or ``walls-limits``) request.  ``later``: may work after
+#: waiting.  ``tomorrow``: may work once the daily counts start again.
+#: ``never``: not until the request or the configuration on the host changes.
+#: ``unknown``: walls cannot say whether a job exists.
+EXIT_CODES = {"later": 75, "tomorrow": 76, "never": 77, "unknown": 74}
+#: The commands whose refusals carry a kind; the others exit with 1.
+KINDED = ("sbatch", "walls-limits")
+#: What exactly one line of stderr matches when walls refuses or cannot settle such a request.
+REFUSAL_RE = re.compile(r"^walls: (refused \((later|tomorrow|never)\)|unknown): ", re.MULTILINE)
 
 
 class Refused(Exception):
@@ -359,23 +375,93 @@ class Refused(Exception):
         self.kind = kind
 
 
+class NoScript(Refused):
+    """The box could not open the script file it was asked for."""
+
+
 class NotRun(bytes):
     """The message for a Slurm command that could not be started (in place of its stderr)."""
 
 
-def refusal(exc: Exception) -> Tuple[int, bytes, bytes]:
-    """The exit code and text for the box when a request is refused.
-
-    A refusal with a kind gets one line that starts with ``walls: unknown: ``
-    and the exit code of the kind.
-    """
-    text = str(exc).rstrip("\n")
-    kind = getattr(exc, "kind", None)
-    if kind is None:
-        return 1, b"", (text + "\n").encode("utf-8", "replace")
+def refusal_line(kind: str, text: str) -> bytes:
+    """The text for the box for a refusal of *kind*: its first line carries the kind."""
+    text = printable(text.rstrip("\n"), keep_newlines=True)
     if text.startswith("walls: "):
         text = text[len("walls: "):]
-    return EXIT_CODES[kind], b"", f"walls: {kind}: {text}\n".encode("utf-8", "replace")
+    prefix = "walls: unknown: " if kind == "unknown" else f"walls: refused ({kind}): "
+    # Only the first line may read as a verdict: part of the text can come from the box.
+    first, *rest = text.split("\n")
+    rest = [" " + line if REFUSAL_RE.match(line) else line for line in rest]
+    return ("\n".join([prefix + first, *rest]) + "\n").encode("utf-8", "replace")
+
+
+def refusal(exc: Exception, cmd: str = "sbatch") -> Tuple[int, bytes, bytes]:
+    """The exit code and text for the box when the request *cmd* is refused.
+
+    For ``sbatch`` and ``walls-limits`` a refusal has a kind: one line of
+    the text matches `REFUSAL_RE` and the exit code is that of the kind
+    (`EXIT_CODES`).  A request walls' rules do not allow (`slurm.PolicyError`)
+    is of the kind ``never``.  The other commands exit with 1 and the text
+    as it is.
+    """
+    kind = getattr(exc, "kind", None)
+    if isinstance(exc, slurm.PolicyError):
+        kind = "never"
+    if kind is None or cmd not in KINDED:
+        return 1, b"", (str(exc).rstrip("\n") + "\n").encode("utf-8", "replace")
+    return EXIT_CODES[kind], b"", refusal_line(kind, str(exc))
+
+
+class LockTimeout(Exception):
+    """The per-user lock was not obtained in time; the text names who holds it."""
+
+
+def _lock_holder(root: Path) -> str:
+    try:
+        text = (root / "lock.holder").read_text().strip()
+    except OSError:
+        text = ""
+    m = re.fullmatch(r"([A-Za-z0-9._-]{1,255}) (\d{1,10})", text)
+    return f"process {m.group(2)} on {m.group(1)}" if m else "an unknown process"
+
+
+@contextmanager
+def ledger_lock(root: Path, wait: Optional[float] = None) -> Iterator[None]:
+    """Hold the per-user lock of the ledger *root*.
+
+    Parameters
+    ----------
+    root
+        The ledger folder.
+    wait
+        Seconds to wait for the lock (default: `LOCK_WAIT`).
+
+    Raises
+    ------
+    LockTimeout
+        If another process holds the lock for longer than *wait*.  The
+        order in which waiting processes get the lock is not fixed.
+    """
+    deadline = time.monotonic() + (LOCK_WAIT if wait is None else wait)
+    delay = 0.01
+    with open(root / "lock", "a") as fh:
+        while True:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise LockTimeout(_lock_holder(root)) from None
+                time.sleep(delay)
+                delay = min(delay * 2, 0.5)
+        try:
+            try:  # for the message of whoever waits too long
+                _write_atomic(root / "lock.holder", f"{socket.gethostname()} {os.getpid()}\n", 0o600)
+            except OSError:
+                pass
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
 
 
 class Peer:
@@ -542,7 +628,9 @@ class Broker:
             except OSError:
                 return
             if not self._slots.acquire(blocking=False):
-                _reply(conn, 1, b"", b"walls: too many Slurm requests at once; try again\n")
+                # the command is not known yet, so the kind is given whatever it is
+                _reply(conn, EXIT_CODES["later"], b"",
+                       refusal_line("later", "too many Slurm requests at once; try again"))
                 conn.close()
                 continue
             threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
@@ -554,7 +642,7 @@ class Broker:
             try:
                 cmd, cwd, args, env = _read_request(fh)
             except Refused as exc:
-                _reply(conn, 1, b"", f"walls: {exc}\n".encode())
+                _reply(conn, EXIT_CODES["never"], b"", refusal_line("never", str(exc)))
                 return
 
             def ask_script(question: str) -> str:
@@ -604,7 +692,11 @@ class Broker:
         entry = {"time": datetime.datetime.now().isoformat(timespec="seconds"), "cmd": printable(cmd[:40]),
                  "args": shown, "exit": code}
         if code:
-            entry["message"] = printable(err.decode("utf-8", "replace")[:500], keep_newlines=True)
+            text = err.decode("utf-8", "replace")
+            entry["message"] = printable(text[:500], keep_newlines=True)
+            kind = REFUSAL_RE.search(text)
+            if kind:
+                entry["kind"] = kind.group(2) or "unknown"
         log = self.root / "broker.log"
         try:
             with self._log_lock:
@@ -617,13 +709,22 @@ class Broker:
 
     @contextmanager
     def _locked(self) -> Iterator[None]:
-        """Hold the per-user lock: counting, submitting and recording are one step."""
-        with open(self.root / "lock", "a") as fh:
-            fcntl.flock(fh, fcntl.LOCK_EX)
+        """Hold the per-user lock: counting, submitting and recording are one step.
+
+        Raises
+        ------
+        Refused
+            If another process holds the lock for longer than `LOCK_WAIT`.
+        """
+        with ExitStack() as stack:
             try:
-                yield
-            finally:
-                fcntl.flock(fh, fcntl.LOCK_UN)
+                stack.enter_context(ledger_lock(self.root))
+            except LockTimeout as exc:
+                raise Refused(
+                    f"sbatch: the record of jobs from boxes has been locked by {exc} for over "
+                    f"{LOCK_WAIT:.0f} seconds, so nothing was submitted. Try again later; if it stays like "
+                    "this, that process is stuck and has to be looked at on the host.", kind="later") from exc
+            yield
 
     # --- requests ----------------------------------------------------------
 
@@ -637,7 +738,7 @@ class Broker:
         try:
             return self.handle(cmd, cwd, args, env, ask_script, peer)
         except (Refused, slurm.PolicyError) as exc:
-            return refusal(exc)
+            return refusal(exc, cmd)
         except Exception as exc:  # never let a request take the broker down
             return 1, b"", f"walls: internal error in the Slurm broker: {exc!r}\n".encode()
 
@@ -673,11 +774,12 @@ class Broker:
                                     f"--format={slurm.JOBS_FORMAT}"])
         if code != 0:
             raise Refused("walls: could not list your jobs, so nothing was submitted or cancelled: "
-                          + err.decode("utf-8", "replace").strip())
+                          + " ".join(err.decode("utf-8", "replace").split()), kind="later")
         try:
             return slurm.parse_jobs(out.decode("utf-8", "replace"))
         except slurm.PolicyError as exc:
-            raise Refused(f"walls: could not read the list of your jobs ({exc}); nothing was done") from exc
+            raise Refused(f"walls: could not read the list of your jobs ({exc}); nothing was done",
+                          kind="later") from exc
 
     def _scancel(self, args: List[str]) -> Tuple[int, bytes, bytes]:
         options, ids = slurm.plan_scancel(args)
@@ -725,13 +827,17 @@ class Broker:
     def _sbatch(self, cwd: str, args: List[str], env: List[Tuple[str, str]],
                 ask_script: Callable[[str], str], peer: Peer) -> Tuple[int, bytes, bytes]:
         if not cwd.startswith("/") or any(c in cwd for c in "\n\r\0"):
-            raise Refused("walls: sbatch: the working directory is not an absolute path")
+            raise Refused("walls: sbatch: the working directory is not an absolute path", kind="never")
         cmd = slurm.parse_sbatch(args)
         script: Optional[str] = None
-        if cmd.source == "file":
-            script = ask_script(f"want file {cmd.script_index}")
-        elif cmd.source == "stdin":
-            script = ask_script("want stdin")
+        try:
+            if cmd.source == "file":
+                script = ask_script(f"want file {cmd.script_index}")
+            elif cmd.source == "stdin":
+                script = ask_script("want stdin")
+        except NoScript as exc:  # the text is walls' own: what the box sent with it is not passed on
+            raise Refused("sbatch: error: Unable to open file " + printable(cmd.script_path[:LOG_ARG]),
+                          kind="never") from exc
         plan = slurm.plan_sbatch(cmd, script, self.limits)
         job_env = slurm.render_env_file(slurm.job_environment(plan.export, env))
         warnings = "".join(w + "\n" for w in plan.warnings).encode()
@@ -742,20 +848,10 @@ class Broker:
                                         f"--chdir={self.root}", str(self.wrapper), str(self.root)])
             return code, out, warnings + err
 
+        self._check_fits(plan)
         with self._locked():
             live = self.live_jobs()
-            from_box = sum(j.tasks for j in live if j.from_box)
-            if from_box + plan.njobs > self.limits.max_jobs:
-                raise Refused(
-                    f"walls: sbatch: {from_box} job(s) from boxes are pending or running and this would add "
-                    f"{plan.njobs}, over the limit (slurm.max_jobs = {self.limits.max_jobs}). Wait for jobs "
-                    "to finish, or raise it: " + slurm.on_the_host("set slurm.max_jobs VALUE"))
-            today = self._submissions_today()
-            if today >= self.limits.max_submissions_per_day:
-                raise Refused(
-                    f"walls: sbatch: {today} submissions were made from boxes today, the limit "
-                    f"(slurm.max_submissions_per_day = {self.limits.max_submissions_per_day}). To raise "
-                    "it, " + slurm.on_the_host("set slurm.max_submissions_per_day VALUE"))
+            # What can never be accepted is refused first, so that it is never answered with "later".
             mine = {j.job_id for j in live}
             index: Optional[Dict[str, Path]] = None
             for dep in plan.dependencies:
@@ -766,7 +862,20 @@ class Broker:
                 # a job from a box that has just ended is fine too, as it is for Slurm
                 if dep not in index:
                     raise Refused(f"walls: sbatch: job {dep} in --dependency is neither one of your pending or "
-                                  "running jobs nor a job submitted from a box")
+                                  "running jobs nor a job submitted from a box", kind="never")
+            from_box = sum(j.tasks for j in live if j.from_box)
+            if from_box + plan.njobs > self.limits.max_jobs:
+                raise Refused(
+                    f"walls: sbatch: {from_box} job(s) from boxes are pending or running and this would add "
+                    f"{plan.njobs}, over the limit (slurm.max_jobs = {self.limits.max_jobs}). Wait for jobs "
+                    "to finish, or raise it: " + slurm.on_the_host("set slurm.max_jobs VALUE"), kind="later")
+            today = self._submissions_today()
+            if today >= self.limits.max_submissions_per_day:
+                raise Refused(
+                    f"walls: sbatch: {today} submissions were made from boxes today, the limit "
+                    f"(slurm.max_submissions_per_day = {self.limits.max_submissions_per_day}). Wait until "
+                    "tomorrow, or raise it: " + slurm.on_the_host("set slurm.max_submissions_per_day VALUE"),
+                    kind="tomorrow")
 
             number, job_dir = self._new_job_dir()
             # From here on the folder is removed again on every way out, unless
@@ -799,14 +908,16 @@ class Broker:
                 except OSError as exc:
                     code, out, err = 1, b"", _not_run(argv, exc)
                 answer = out.decode("utf-8", "replace").strip().split(";")[0]
+                if isinstance(err, NotRun):
+                    raise Refused(err.decode("utf-8", "replace"), kind="never")
+                if code == TIMED_OUT:
+                    # Slurm may have taken the job all the same: its folder stays, so
+                    # that such a job finds the script it was submitted with.
+                    keep = True
+                    raise Refused("sbatch: Slurm did not answer in time, so it is not known whether the job "
+                                  "was submitted. Look with squeue before submitting it again.", kind="unknown")
                 if code != 0 or not re.fullmatch(r"\d+", answer):
-                    if code == TIMED_OUT and not isinstance(err, NotRun):
-                        # Slurm may have taken the job all the same: its folder stays, so
-                        # that such a job finds the script it was submitted with.
-                        keep = True
-                        err += (b"walls: sbatch: it is not known whether the job was submitted; look with "
-                                b"squeue before submitting it again\n")
-                    return code or 1, b"", warnings + err
+                    return code or 1, b"", warnings + err  # Slurm's own refusal, as it gave it
                 job_id, keep = answer, True
                 # The id first: a job whose folder has none is taken for a failed submission.
                 _write_atomic(job_dir / "jobid", job_id + "\n", 0o400)
@@ -825,9 +936,10 @@ class Broker:
         problem = self._read_back(job_id)
         if problem:
             if self._run([self.tools["scancel"], job_id])[0] == 0:
-                raise Refused(f"walls: sbatch: job {job_id} was cancelled again: {problem}")
+                raise Refused(f"walls: sbatch: job {job_id} was cancelled again: {problem}. It still counts "
+                              "as one of today's submissions.", kind="never")
             raise Refused(f"walls: sbatch: job {job_id} is over a limit ({problem}) and could not be "
-                          f"cancelled; cancel it with: scancel {job_id}")
+                          f"cancelled; cancel it with: scancel {job_id}", kind="unknown")
         hint = (f"walls: messages from Slurm about this job (time limit, memory) are not in its output "
                 f"file; see them with: walls-job-log {job_id}\n").encode()
         if plan.parsable:
@@ -873,6 +985,19 @@ class Broker:
         return 1, b"", (f"walls: sbatch: stopped waiting for job {job_id}: Slurm has no record of it; "
                         f"see: sacct -j {job_id}\n").encode()
 
+    def _check_fits(self, plan: slurm.SbatchPlan) -> None:
+        """Refuse a submission that no amount of waiting makes fit (the kind ``never``)."""
+        lim = self.limits
+        if lim.max_jobs == 0 or lim.max_submissions_per_day == 0:
+            key = "max_jobs" if lim.max_jobs == 0 else "max_submissions_per_day"
+            raise Refused(f"sbatch: no jobs can be submitted from this box (slurm.{key} = 0). To change that, "
+                          + slurm.on_the_host(f"set slurm.{key} VALUE"), kind="never")
+        if plan.njobs > lim.max_jobs:
+            raise Refused(
+                f"sbatch: this submission is {plan.njobs} jobs, more than may be pending or running at once "
+                f"(slurm.max_jobs = {lim.max_jobs}), so it can never be accepted. Submit fewer tasks, or "
+                "raise it: " + slurm.on_the_host("set slurm.max_jobs VALUE"), kind="never")
+
     def _new_job_dir(self) -> Tuple[int, Path]:
         jobs = self.root / "jobs"
         number = max((int(p.name) for p in jobs.iterdir() if p.name.isdigit()), default=0)
@@ -893,20 +1018,31 @@ class Broker:
                 continue
 
     def _submissions_today(self) -> int:
-        try:
-            data = json.loads((self.root / "submissions.json").read_text())
-            count, date = int(data["count"]), data["date"]
-        except FileNotFoundError:
-            return 0
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            raise Refused(
-                f"walls: sbatch: the count of today's submissions ({self.root}/submissions.json) cannot be "
-                "read, so nothing was submitted. Delete the file on the host to start the count again."
-            ) from exc
-        return count if date == datetime.date.today().isoformat() else 0
+        path = self.root / "submissions.json"
+        for attempt in range(3):
+            try:
+                data = json.loads(path.read_text())
+                count, date = int(data["count"]), data["date"]
+                break
+            except FileNotFoundError:
+                return 0
+            except OSError as exc:
+                # Another broker replaces the file while it is read (a stale handle on NFS):
+                # that passes, and is no reason to tell anybody to delete the file.
+                if attempt == 2:
+                    raise Refused(f"sbatch: the count of today's submissions could not be read "
+                                  f"({exc.strerror or exc}), so nothing was submitted. Try again.",
+                                  kind="later") from exc
+                time.sleep(0.05 * (attempt + 1))
+            except (ValueError, KeyError, TypeError) as exc:
+                raise Refused(
+                    f"walls: sbatch: the count of today's submissions ({path}) cannot be read, so nothing "
+                    "was submitted and nothing will be until it is repaired on the host: delete the file "
+                    "there to start the count again.", kind="never") from exc
+        return count if date == _today() else 0
 
     def _count_submission(self) -> None:
-        data = {"date": datetime.date.today().isoformat(), "count": self._submissions_today() + 1}
+        data = {"date": _today(), "count": self._submissions_today() + 1}
         _write_atomic(self.root / "submissions.json", json.dumps(data), 0o600)
 
     def _read_back(self, job_id: str) -> Optional[str]:
@@ -1149,7 +1285,7 @@ def _b64(line: bytes) -> str:
     try:
         return base64.b64decode(line, validate=True).decode("utf-8", "surrogateescape")
     except ValueError as exc:
-        raise Refused("malformed request") from exc
+        raise Refused("malformed request", kind="never") from exc
 
 
 def _read_request(fh) -> Tuple[str, str, List[str], List[Tuple[str, str]]]:
@@ -1197,12 +1333,12 @@ def _read_script(fh) -> str:
     """Read the script the box sends after being asked for it."""
     line = fh.readline(2 * slurm.MAX_SCRIPT)
     if not line.endswith(b"\n"):
-        raise Refused("sbatch: error: Batch script is too large")
+        raise Refused("sbatch: error: Batch script is too large", kind="never")
     key, _, value = line[:-1].partition(b" ")
     if key == b"noscript":
-        raise Refused(_b64(value))
+        raise NoScript("the box could not open the script file", kind="never")
     if key != b"script":
-        raise Refused("malformed request")
+        raise Refused("malformed request", kind="never")
     return _b64(value)
 
 
