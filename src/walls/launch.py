@@ -158,6 +158,49 @@ def image_path(cfg: Config, name: Optional[str] = None) -> Path:
     return expand(cfg["paths"]["images"]) / f"{name}.sif"
 
 
+def check_image(path: os.PathLike | str, cfg: Config, also: Sequence[os.PathLike | str] = ()) -> Path:
+    """Return the real path of the image *path*, or refuse it.
+
+    Apptainer runs whatever the image path names, and takes a folder as an
+    image too.  An image where a box can write is the next box's root file
+    system as that box chose it, and a link there can name any folder.  So
+    an image must lie outside every place a box can write, on every step of
+    resolving its path, and be a regular file.  Apptainer is given the real
+    path.
+
+    Parameters
+    ----------
+    path
+        The image as named (see `image_path`).  It need not exist yet: a
+        missing image is reported at launch, and a new one is checked by
+        where it would be written.
+    also
+        Places a box can write that are not in the record yet.
+
+    Raises
+    ------
+    LaunchError
+        If the image is in a place a box can write, is not a regular file,
+        or has a character in its path that Apptainer reads as a separator.
+    """
+    given = os.path.abspath(os.path.expanduser(str(path)))
+    real = os.path.realpath(given)
+    shown = walled.printable(given)
+    place = walled.writable_place(given, cfg, also)
+    if place:
+        raise LaunchError(
+            f"the image {shown} is in {place}, a folder a box can write to. A box could have put it "
+            "there or changed it, and the next box would run it. Keep images in the images folder "
+            f"({expand(cfg['paths']['images'])}): 'walls image pull' and 'walls image build' put them there.")
+    for form in (given, real):
+        bad = walled.bad_character(form)
+        if bad:
+            raise LaunchError(f"the image {walled.printable(form)} has {bad} in its path; rename it")
+    if os.path.lexists(real) and not os.path.isfile(real):
+        raise LaunchError(f"the image {shown} is not a file. walls starts boxes from .sif files only.")
+    return Path(real)
+
+
 def box_names(cwd: Path) -> tuple[str, str]:
     """Return ``(display name, scratch dir name)`` for a walled folder.
 
@@ -390,7 +433,7 @@ def build_command(
     display, scratch = box_names(cwd)
     workdir = work_root / scratch
     rcfile = workdir / "walls.bashrc"
-    img = image_path(cfg, image)
+    img = check_image(image_path(cfg, image), cfg, also=[cwd])
     for path, what in ((claude_home, "the box home"), (work_root, "the scratch root"), (workdir, "the scratch folder")):
         _plain(path, what)
         near = None if walled.is_within(str(path), os.path.realpath(walls_home())) else walled.forbidden(path)
@@ -741,6 +784,9 @@ def prepare(launch: Launch) -> None:
         raise LaunchError(
             f"image {launch.image} not found; run 'walls image pull' (or 'walls setup') first"
         )
+    if os.path.realpath(launch.image) != str(launch.image) or not launch.image.is_file():
+        raise LaunchError(f"the image {launch.image} is not a file of its own (a link or a folder); "
+                          "the box is not started")
     if launch.private_pid and private_pid_supported() is False:
         raise LaunchError(NO_PRIVATE_PID)
     # The last look before Apptainer: time has passed since the command was

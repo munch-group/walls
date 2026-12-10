@@ -15,7 +15,8 @@ from . import glibc as G
 from . import images as I
 from . import provision as P
 from . import walled as W
-from .launch import NO_PRIVATE_PID, Launch, LaunchError, build_command, execute, own_keyring, seed_record
+from .launch import (NO_PRIVATE_PID, Launch, LaunchError, build_command, check_image, execute,
+                     mount_problem, own_keyring, seed_record)
 
 _FOLDER_HELP = "Apply to the folder DIR instead of the current folder."
 _GLOBAL_HELP = "Apply globally instead of to the current folder."
@@ -27,16 +28,55 @@ def _scope_options(fn):
     return click.option("--global", "global_", is_flag=True, help=_GLOBAL_HELP)(fn)
 
 
-def _scope(global_: bool, folder: Optional[str]) -> Optional[str]:
+def _scope(global_: bool, folder: Optional[str], check: bool = False) -> Optional[str]:
     """Return the folder a setting applies to, or None for a global setting.
 
-    Without --global and --folder that is the current folder.
+    Without --global and --folder that is the current folder.  With *check*
+    (commands that make a setting) a folder named through a link that a box
+    could have made is refused: the setting is stored under the real path.
     """
     if global_ and folder is not None:
         _fail("use either --global or --folder, not both")
     if global_:
         return None
+    if folder is not None and check:
+        why = mount_problem(folder, _cfg(), also=[os.getcwd()])
+        if why:
+            _fail(f"--folder {W.printable(folder)}: {why}")
     return folder if folder is not None else os.getcwd()
+
+
+def _check_setting(key: str, values: Sequence[str]) -> None:
+    """Refuse a setting that names a path a box could have prepared.
+
+    The configuration stores resolved paths, so a link that is there when
+    the setting is made is gone by the time a box starts: it is looked at
+    here, in the values as they were typed.
+    """
+    cfg = _cfg()
+    try:
+        if key in C.PATH_LIST_KEYS:
+            for v in values:
+                why = mount_problem(v, cfg, also=[os.getcwd()])
+                if why:
+                    _fail(f"{key}: cannot mount {W.printable(v)}: {why}")
+        elif key in C.PATH_KEYS:
+            for v in values:
+                given = os.path.abspath(os.path.expanduser(v))
+                bad = W.bad_character(given) or W.bad_character(os.path.realpath(given))
+                if bad:
+                    _fail(f"{key}: {W.printable(v)} has {bad} in its path")
+                known = [e.path for e in W.entries() if e.kind in ("folder", "rw")] + [os.getcwd()]
+                for form in W.steps(given):
+                    place = next((p for p in known if W.is_within(form, p)), None) or W.learn(form, W.work_roots(cfg))
+                    if place:
+                        _fail(f"{key}: {W.printable(v)} is in {place}, a folder a box can write to. "
+                              "walls keeps its own folders where no box reaches them.")
+        elif key == "image.default":
+            for v in values:
+                check_image(I.image_path(cfg, v), cfg, also=[os.getcwd()])
+    except LaunchError as exc:
+        _fail(f"{key}: {exc}")
 
 
 def _where(folder: Optional[str]) -> str:
@@ -659,12 +699,14 @@ def image_list() -> None:
 @_scope_options
 def image_use(name: str, global_: bool, folder: Optional[str]) -> None:
     """Make NAME the default image for the current folder (or --global)."""
-    folder = _scope(global_, folder)
+    folder = _scope(global_, folder, check=True)
     cfg = _cfg()
     try:
-        I.resolve_existing(cfg, name)
+        check_image(I.resolve_existing(cfg, name), cfg, also=[os.getcwd()])
     except FileNotFoundError as exc:
         _fail(f"no such image: {exc}")
+    except LaunchError as exc:
+        _fail(str(exc))
     raw = _load_raw()
     C.set_value(raw, "image.default", name, folder)
     C.save_raw(raw)
@@ -784,11 +826,12 @@ def config_set(key: str, values: Sequence[str], global_: bool, folder: Optional[
       walls config set mounts.ro /data/ref /data/db --folder ~/proj
       walls config set shell.import_aliases true --global
     """
-    folder = _scope(global_, folder)
+    folder = _scope(global_, folder, check=True)
     try:
         value = C.parse_value(key, list(values))
     except C.ConfigError as exc:
         _fail(str(exc))
+    _check_setting(key, values)
     _edit(C.set_value, folder, key, value)
     click.echo(f"{key}{_where(folder)} = {value!r}")
 
@@ -809,13 +852,14 @@ def config_unset(key: str, global_: bool, folder: Optional[str]) -> None:
 @_scope_options
 def config_add(key: str, values: Sequence[str], global_: bool, folder: Optional[str]) -> None:
     """Append VALUES to the list KEY (such as mounts.ro)."""
-    folder = _scope(global_, folder)
+    folder = _scope(global_, folder, check=True)
     try:
         vals = C.parse_value(key, list(values))
     except C.ConfigError as exc:
         _fail(str(exc))
     if not isinstance(vals, list):
         _fail(f"{key} is not a list; use 'walls config set'")
+    _check_setting(key, values)
     _edit(C.add_values, folder, key, vals)
     click.echo(f"added to {key}{_where(folder)}: {', '.join(vals)}")
 

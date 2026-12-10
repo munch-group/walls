@@ -220,3 +220,124 @@ def test_a_value_that_env_would_split_goes_through_apptainers_environment(env):
     assert launch.environ == {"APPTAINERENV_B": "x,PATH=/evil"}
     assert launch.env()["APPTAINERENV_B"] == "x,PATH=/evil"
     assert any("C is not passed" in w for w in launch.warnings)
+
+
+# --- settings ------------------------------------------------------------------------
+
+def _cli(env, monkeypatch, *args):
+    from click.testing import CliRunner
+    from walls.cli import walls
+    monkeypatch.chdir(env["proj"])
+    return CliRunner().invoke(walls, list(args))
+
+
+@pytest.mark.parametrize("command", ["set", "add"])
+@pytest.mark.parametrize("key", ["mounts.ro", "mounts.rw"])
+def test_config_refuses_a_mount_named_through_a_link_in_a_walled_folder(env, monkeypatch, command, key):
+    """The configuration stores the real path: the link has to be seen when the setting is made."""
+    (env["proj"] / "data").symlink_to(env["secret"])
+    r = _cli(env, monkeypatch, "config", command, key, "data")
+    assert r.exit_code != 0 and "reached through a link" in r.output, r.output
+    assert str(env["secret"]) not in str(C.load_raw())
+
+
+def test_config_takes_a_real_folder_and_one_through_the_users_own_link(env, monkeypatch):
+    (env["proj"] / "real").mkdir()
+    data = env["tmp"] / "data"
+    data.mkdir()
+    (env["home"] / "d").symlink_to(data)
+    assert _cli(env, monkeypatch, "config", "add", "mounts.ro", "real").exit_code == 0
+    assert _cli(env, monkeypatch, "config", "add", "mounts.ro", str(env["home"] / "d")).exit_code == 0
+    assert C.effective(C.load_raw(), str(env["proj"]))["mounts"]["ro"] == [str(env["proj"] / "real"), str(data)]
+
+
+def test_config_refuses_a_folder_option_named_through_such_a_link(env, monkeypatch):
+    other = env["tmp"] / "other"
+    other.mkdir()
+    (env["proj"] / "there").symlink_to(other)
+    r = _cli(env, monkeypatch, "config", "set", "slurm.enabled", "true", "--folder", "there")
+    assert r.exit_code != 0 and "reached through a link" in r.output, r.output
+    assert _cli(env, monkeypatch, "config", "unset", "slurm.enabled", "--folder", "there").exit_code == 0
+
+
+@pytest.mark.parametrize("key", ["paths.home", "paths.work", "paths.images"])
+def test_walls_own_folders_cannot_be_set_into_a_walled_folder(env, monkeypatch, key):
+    W.add(env["proj"], "folder")
+    r = _cli(env, monkeypatch, "config", "set", key, str(env["proj"] / "x"), "--global")
+    assert r.exit_code != 0 and "a folder a box can write to" in r.output, r.output
+    assert _cli(env, monkeypatch, "config", "set", key, str(env["tmp"] / "elsewhere"), "--global").exit_code == 0
+
+
+def test_a_configured_mount_that_a_box_later_made_a_link_stops_the_launch(env, monkeypatch):
+    (env["proj"] / "data").mkdir()
+    assert _cli(env, monkeypatch, "config", "add", "mounts.rw", "data").exit_code == 0
+    (env["proj"] / "data").rmdir()
+    (env["proj"] / "data").symlink_to(env["secret"])
+    cfg = C.effective(C.load_raw(), str(env["proj"]))
+    cfg["mounts"]["workdir"] = "/work"
+    with pytest.raises(LaunchError, match="reached through a link"):
+        build_command(cfg, env["proj"], apptainer="apptainer", aliases=[], host_prompt="", user="u",
+                      environ={"HOME": str(env["home"]), "PATH": ""})
+
+
+# --- the image -------------------------------------------------------------------------
+
+def test_an_image_in_the_walled_folder_is_refused(env):
+    (env["proj"] / "env.sif").write_text("sif")
+    with pytest.raises(LaunchError, match="a folder a box can write to") as exc:
+        build(env, image=str(env["proj"] / "env.sif"))
+    assert "images folder" in str(exc.value)
+
+
+def test_an_image_in_another_walled_folder_or_the_box_home_is_refused(env):
+    other = env["tmp"] / "other"
+    other.mkdir()
+    (other / "x.sif").write_text("sif")
+    W.add(other, "folder")
+    with pytest.raises(LaunchError, match="a folder a box can write to"):
+        build(env, image=str(other / "x.sif"))
+    with pytest.raises(LaunchError, match="a folder a box can write to"):
+        build(env, image=str(env["home"] / ".walls" / "home" / "x.sif"))
+
+
+def test_an_image_that_is_a_folder_is_refused(env):
+    (env["tmp"] / "img.sif").mkdir()
+    with pytest.raises(LaunchError, match="is not a file"):
+        build(env, image=str(env["tmp"] / "img.sif"))
+
+
+def test_apptainer_gets_the_real_path_of_an_image_named_through_a_link(env):
+    real = env["tmp"] / "store" / "a.sif"
+    real.parent.mkdir()
+    real.write_text("sif")
+    (env["home"] / "a.sif").symlink_to(real)
+    launch = build(env, image=str(env["home"] / "a.sif"))
+    assert launch.image == real and str(real) in launch.argv
+
+
+def test_an_image_that_became_a_folder_stops_the_launch(env, monkeypatch):
+    launch = build(env)
+    monkeypatch.setattr("walls.launch.private_pid_supported", lambda: True)
+    launch.image.mkdir(parents=True)
+    with pytest.raises(LaunchError, match="not a file of its own"):
+        prepare(launch)
+
+
+def test_image_use_and_the_setting_refuse_an_image_a_box_can_write(env, monkeypatch):
+    (env["proj"] / "env.sif").write_text("sif")
+    for args in (["image", "use", "./env.sif"], ["config", "set", "image.default", str(env["proj"] / "env.sif")]):
+        r = _cli(env, monkeypatch, *args)
+        assert r.exit_code != 0 and "a folder a box can write to" in r.output, r.output
+
+
+def test_an_image_is_not_pulled_or_built_into_a_walled_folder(env, monkeypatch):
+    from walls import images as I
+    monkeypatch.chdir(env["proj"])
+    W.add(env["proj"], "folder")
+    cfg = C.effective({}, str(env["proj"]))
+    monkeypatch.setattr(I, "find_apptainer", lambda cfg: "apptainer")
+    for make in (lambda: I.pull_command(cfg, "docker://x", str(env["proj"] / "new.sif")),
+                 lambda: I.build_command(cfg, "def", str(env["proj"] / "new.sif"))):
+        with pytest.raises(LaunchError, match="a folder a box can write to"):
+            make()
+    assert I.pull_command(cfg, "docker://x", "plain")[-2].endswith("/.walls/images/plain.sif")

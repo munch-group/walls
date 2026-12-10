@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 from .config import Config, expand
-from .launch import find_apptainer, image_path, supervise
+from .launch import check_image, find_apptainer, image_path, supervise
 
 
 def image_dir(cfg: Config) -> Path:
@@ -27,7 +27,7 @@ def pull_command(cfg: Config, source: str, name: str, force: bool = False) -> Li
     cmd = [find_apptainer(cfg), "pull"]
     if force:
         cmd.append("--force")
-    return cmd + [str(image_path(cfg, name)), source]
+    return cmd + [str(check_image(image_path(cfg, name), cfg)), source]
 
 
 def build_command(
@@ -39,7 +39,7 @@ def build_command(
         cmd.append("--fakeroot")
     if force:
         cmd.append("--force")
-    return cmd + [str(image_path(cfg, name)), str(expand(deffile))]
+    return cmd + [str(check_image(image_path(cfg, name), cfg)), str(expand(deffile))]
 
 
 def run(cmd: List[str]) -> int:
