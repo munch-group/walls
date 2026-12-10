@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Hardening (see OPEN-ITEMS-PLAN.md, part C)
+
+- walls records every folder it walls and every read-write mount it gives (`~/.walls/walled`, listed by `walls config walled`). What lies in such a place is treated as something a box may have prepared, also by a launch in another folder: all boxes share one box home. The record is filled once from what earlier versions left (folders with settings, the Slurm ledger, push clones, scratch folders). The first check to use it is the lookup of `apptainer`; a program is also passed over when a link on the way to it lies in such a place.
+- `apptainer.extra_args` accepts only arguments that do not add or change a mount. **A configuration with `--bind` or the like there is refused**: use `mounts.ro` and `mounts.rw`.
+
 ### Slurm access: limits a box can read
 
 - `walls-limits`, a new command in a box, prints what may be submitted and how much is left (`key=value` lines, `format=1` first).

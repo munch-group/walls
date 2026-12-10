@@ -220,6 +220,51 @@ def _check_format(key: str, value: str) -> None:
         raise ConfigError(f"{key}: {exc}") from exc
 
 
+#: The only arguments ``apptainer.extra_args`` may hold, with whether each
+#: takes a value.  A list of what is allowed, not of what is refused: the
+#: flags that add or change a mount (``--bind``, ``--mount``, ``--overlay``,
+#: ``--home``, ``--workdir``, ``--scratch``, ``--fusemount`` and their short
+#: forms) would pass every check walls makes on mounts, and are too many to
+#: name.
+EXTRA_ARGS_ALLOWED = {
+    "--hostname": True, "--uts": False, "--no-umask": False, "--no-eval": False,
+    "--no-init": False, "--no-privs": False, "--drop-caps": True, "--security": True,
+    "--cpus": True, "--cpu-shares": True, "--cpuset-cpus": True, "--cpuset-mems": True,
+    "--memory": True, "--memory-reservation": True, "--memory-swap": True,
+    "--pids-limit": True, "--oom-kill-disable": False, "--blkio-weight": True,
+    "--net": False, "--network": True, "--network-args": True, "--dns": True,
+    "--nv": False, "--rocm": False,
+}
+
+
+def check_extra_args(args: List[str]) -> None:
+    """Refuse anything in ``apptainer.extra_args`` that is not in `EXTRA_ARGS_ALLOWED`.
+
+    Raises
+    ------
+    ConfigError
+        Naming the argument and what is allowed.
+    """
+    allowed = ", ".join(sorted(EXTRA_ARGS_ALLOWED))
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        name, eq, _value = arg.partition("=")
+        if name not in EXTRA_ARGS_ALLOWED:
+            raise ConfigError(
+                f"apptainer.extra_args: {arg!r} is not allowed. walls checks the mounts of a box "
+                "itself, and an argument that adds or changes one would pass those checks; use "
+                f"mounts.ro and mounts.rw for mounts. Allowed are: {allowed}")
+        takes_value = EXTRA_ARGS_ALLOWED[name]
+        if eq and not takes_value:
+            raise ConfigError(f"apptainer.extra_args: {name} takes no value")
+        if takes_value and not eq:
+            if i + 1 >= len(args) or args[i + 1].startswith("-"):
+                raise ConfigError(f"apptainer.extra_args: {name} needs a value")
+            i += 1
+        i += 1
+
+
 def os_path_value(v: str) -> str:
     """Resolve a path given on the command line to an absolute real path."""
     return os.path.realpath(os.path.expanduser(v))
@@ -266,6 +311,11 @@ def validate_table(table: Dict[str, Any], where: str, folder: bool = False) -> N
                     continue
                 try:
                     _check_format(key, item)
+                except ConfigError as exc:
+                    raise ConfigError(f"{where}: {exc}") from exc
+            if key == "apptainer.extra_args":
+                try:
+                    check_extra_args(value)
                 except ConfigError as exc:
                     raise ConfigError(f"{where}: {exc}") from exc
             if key == "mounts.workdir" and value != "host" and not value.startswith("/"):

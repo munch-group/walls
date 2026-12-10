@@ -123,7 +123,7 @@ List settings (such as `mounts.ro`) from different levels are combined rather th
 | `image.source_name` | `ubuntu` | the image name that pull is stored under |
 | `apptainer.binary` | `auto` | `apptainer`, falling back to `singularity` |
 | `apptainer.private_pid` | `true` | give the box its own process and IPC namespaces (`--pid --ipc`); no box is started on hosts that refuse this |
-| `apptainer.extra_args` | `[]` | extra arguments passed to `apptainer exec` |
+| `apptainer.extra_args` | `[]` | extra arguments passed to `apptainer exec`; only arguments that do not add or change a mount are accepted (such as `--nv`, `--hostname`, `--memory`; `walls config set apptainer.extra_args` lists them when it refuses one). Use `mounts.ro` and `mounts.rw` for mounts |
 | `mounts.ro` / `mounts.rw` | `[]` | extra folders, mounted at their real paths |
 | `mounts.workdir` | `host` | where the walled folder is mounted: `host` for its real host path, or an absolute path such as `/work` |
 | `shell.import_aliases` | `false` | copy the aliases from your host `bash` into the box |

@@ -132,6 +132,7 @@ are combined.
 | [`walls config set`](#walls-config-set) | Set KEY to VALUES (lists take several values and replace the list). |
 | [`walls config show`](#walls-config-show) | Show the current folder's own settings, the config file or the effective settings. |
 | [`walls config unset`](#walls-config-unset) | Remove KEY, so the inherited value applies again. |
+| [`walls config walled`](#walls-config-walled) | List what walls has let boxes write: walled folders and read-write mounts. |
 
 #### `walls config add` {#walls-config-add}
 
@@ -255,6 +256,27 @@ Takes `KEY`.
 |---|---|
 | `--global` | Apply globally instead of to the current folder. |
 | `--folder DIR` | Apply to the folder DIR instead of the current folder. |
+
+#### `walls config walled` {#walls-config-walled}
+
+```console
+walls config walled [OPTIONS]
+```
+
+List what walls has let boxes write: walled folders and read-write mounts.
+
+walls records every folder it walls and every read-write mount it gives.
+A program, a PATH folder or a mount in one of these places is treated as
+something a box may have prepared, also when walls is started somewhere
+else: all boxes share one box home, so what runs in one can run in all.
+
+Drop an entry only for a folder no box was ever let into by mistake, or
+whose content you have looked through: its files are trusted again
+afterwards.
+
+| Option | |
+|---|---|
+| `--drop DIR` | Take DIR out of the record (it is not put back unless it is walled again). |
 
 ### `walls doctor` {#walls-doctor}
 

@@ -14,7 +14,8 @@ from . import config as C
 from . import glibc as G
 from . import images as I
 from . import provision as P
-from .launch import NO_PRIVATE_PID, Launch, LaunchError, build_command, execute
+from . import walled as W
+from .launch import NO_PRIVATE_PID, Launch, LaunchError, build_command, execute, seed_record
 
 _FOLDER_HELP = "Apply to the folder DIR instead of the current folder."
 _GLOBAL_HELP = "Apply globally instead of to the current folder."
@@ -865,6 +866,45 @@ def config_folders(prune: bool) -> None:
             del folders[f]
         C.save_raw(raw)
         click.echo(f"pruned {len(gone)} folder(s)")
+
+
+_WALLED_KINDS = {"folder": "walled folder", "rw": "read-write mount",
+                 "home": "box home", "work": "scratch folders"}
+
+
+@config.command("walled")
+@click.option("--drop", "drop", metavar="DIR", multiple=True,
+              help="Take DIR out of the record (it is not put back unless it is walled again).")
+def config_walled(drop: Sequence[str]) -> None:
+    """List what walls has let boxes write: walled folders and read-write mounts.
+
+    walls records every folder it walls and every read-write mount it gives.
+    A program, a PATH folder or a mount in one of these places is treated as
+    something a box may have prepared, also when walls is started somewhere
+    else: all boxes share one box home, so what runs in one can run in all.
+
+    Drop an entry only for a folder no box was ever let into by mistake, or
+    whose content you have looked through: its files are trusted again
+    afterwards.
+    """
+    seed_record()
+    for path in drop:
+        real = os.path.realpath(os.path.expanduser(path))
+        try:
+            known = W.drop(real)
+        except OSError as exc:
+            _fail(f"cannot change the record: {exc}")
+        click.echo(f"dropped {W.printable(real)}" if known
+                   else f"{W.printable(real)} was not in the record; it will not be added by itself")
+    if drop:
+        return
+    found = W.entries()
+    if not found:
+        click.echo("nothing recorded yet")
+        return
+    for entry in found:
+        missing = "" if os.path.isdir(entry.path) else "  (missing)"
+        click.echo(f"{_WALLED_KINDS.get(entry.kind, entry.kind):17} {W.printable(entry.path)}{missing}")
 
 
 def main() -> None:  # pragma: no cover

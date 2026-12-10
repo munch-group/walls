@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import ctypes
 import getpass
-import hashlib
 import os
 import platform
-import re
 import shlex
 import shutil
 import subprocess
@@ -16,7 +14,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence
 
-from .config import Config, expand, walls_home
+from . import walled
+from .config import Config, ConfigError, check_extra_args, expand, load_raw, walls_home
 from .shellenv import (
     _is_within, box_prompt, capture_host_shell, color_aliases, host_path_mounts, render_rcfile,
 )
@@ -72,6 +71,9 @@ class Launch:
     mounts: Dict[str, str] = field(default_factory=dict)
     #: The argv up to and including the image (without the command to run).
     box_argv: List[str] = field(default_factory=list)
+    #: What this launch lets a box write, as ``(real path, kind)``: written
+    #: to the record of `walls.walled` before the box starts.
+    record: List[tuple] = field(default_factory=list)
 
     def shell_command(self) -> str:
         """The argv as a copy-pasteable shell command."""
@@ -87,8 +89,11 @@ def find_apptainer(cfg: Config, writable: Sequence[os.PathLike | str] = ()) -> s
 
     A program that lies where a box can write is never used: a box could
     have put it there, and walls would run it outside any box.  Such places
-    are the box home, the boxes' scratch folders, the current folder and
-    whatever *writable* names (the walled folder and read-write mounts).
+    are every folder walls has walled and every read-write mount it has
+    given (the record of `walls.walled`), the box home, the boxes' scratch
+    folders, the current folder and whatever *writable* names (the walled
+    folder and read-write mounts of the launch being built).  A program
+    counts as lying there also when a link on the way to it does.
     ``PATH`` often starts with a folder inside the walled folder (a pixi or
     conda environment); an ``apptainer`` there is passed over and the next
     one on ``PATH`` is used.
@@ -106,15 +111,8 @@ def find_apptainer(cfg: Config, writable: Sequence[os.PathLike | str] = ()) -> s
         If no usable program is found, or ``apptainer.binary`` names one a
         box can write to.
     """
-    places = [os.path.realpath(str(p)) for p in
-              (*writable, expand(cfg["paths"]["home"]), expand(cfg["paths"]["work"]), os.getcwd())]
-
     def unsafe(path: str) -> Optional[str]:
-        for form in (os.path.abspath(path), os.path.realpath(path)):
-            for place in places:
-                if _is_within(form, place):
-                    return place
-        return None
+        return walled.writable_place(path, cfg, also=[*writable, os.getcwd()])
 
     binary = cfg["apptainer"]["binary"]
     if binary != "auto":
@@ -158,10 +156,7 @@ def box_names(cwd: Path) -> tuple[str, str]:
     The scratch dir name carries a short hash of the full path so that two
     folders with the same basename never share scratch space.
     """
-    display = cwd.name or "root"
-    safe = re.sub(r"[^A-Za-z0-9._-]", "_", display)
-    digest = hashlib.sha1(str(cwd).encode()).hexdigest()[:8]
-    return display, f"{safe}-{digest}"
+    return cwd.name or "root", walled.scratch_name(cwd)
 
 
 def protected_dirs(cfg: Config) -> List[Path]:
@@ -265,7 +260,12 @@ def build_command(
     slurm_run: Optional[str] = None,
     pass_env: bool = True,
 ) -> Launch:
-    """Build (without side effects) the command that starts a box in *cwd*.
+    """Build the command that starts a box in *cwd*.
+
+    Nothing is started and nothing of the box is written.  The one side
+    effect is that the record of what boxes can write is filled from
+    earlier versions' files the first time (see `walls.walled.seed`): the
+    checks made here ask that record.
 
     Parameters
     ----------
@@ -310,6 +310,11 @@ def build_command(
     """
     environ = dict(os.environ if environ is None else environ)
     user = user or getpass.getuser()
+    seed_record()
+    try:
+        check_extra_args(list(cfg["apptainer"]["extra_args"]))
+    except ConfigError as exc:
+        raise LaunchError(str(exc)) from exc
     home = Path(os.path.realpath(environ.get("HOME") or os.path.expanduser("~")))
     cwd = Path(os.path.realpath(str(cwd)))
     warnings: List[str] = []
@@ -488,7 +493,21 @@ def build_command(
         scaffold=scaffold_leaf,
         mounts=dict(modes),
         box_argv=box_argv,
+        record=[(str(cwd), "folder"), *((str(p), "rw") for p in rw),
+                (str(claude_home), "home"), (str(work_root), "work")],
     )
+
+
+def seed_record() -> None:
+    """Fill the record of what boxes can write from earlier versions' files, once.
+
+    Failure is not reported here: a record that cannot be written stops the
+    launch in `prepare`, with the reason.
+    """
+    try:
+        walled.seed(load_raw())
+    except (OSError, ConfigError):
+        pass
 
 
 #: Why a box with its own process namespace cannot be started on this host.
@@ -588,6 +607,13 @@ def prepare(launch: Launch) -> None:
         )
     if launch.private_pid and private_pid_supported() is False:
         raise LaunchError(NO_PRIVATE_PID)
+    try:
+        for path, kind in launch.record:
+            walled.add(path, kind, again=True)
+    except OSError as exc:
+        raise LaunchError(
+            f"cannot write the record of what boxes can write ({walled.record_dir()}): {exc}. "
+            "walls does not start a box it cannot record: later checks rely on it.") from exc
     launch.workdir.mkdir(parents=True, exist_ok=True)
     if launch.scaffold:
         # Empty read-only mount points for the mirrored project's parents,

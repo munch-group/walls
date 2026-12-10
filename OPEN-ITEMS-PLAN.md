@@ -156,7 +156,11 @@ Each has a recommendation; the step named waits for the answer.
 
 ## C, first part: the escapes (before A and B)
 
-- **C1. The record of what boxes can write.** walls keeps no list of the
+- **C1. The record of what boxes can write.** *Built 2026-12-10
+  (`walls/walled.py`, `walls config walled`, the allow-list for
+  `extra_args`); used by the lookup of `apptainer`, the other uses come
+  with C3 to C6; its cross-folder check on the cluster comes with C3.*
+  walls keeps no list of the
   folders it has walled; every existing check knows only the launch at
   hand. So a box of folder B can prepare a link or a planted program in B,
   and a later launch in folder A that mounts something of B, or has B's
