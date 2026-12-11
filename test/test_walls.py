@@ -1202,3 +1202,19 @@ def test_the_note_on_path_folders_without_their_parent(env, monkeypatch):
     assert cli_module._first_time_told(L) is True
     out = CliRunner().invoke(walls, ["doctor"]).output
     assert f"walls config add path.parents {tool.parent} --global" in out
+
+
+def test_a_proxy_login_reaches_a_box_by_no_way(env):
+    """Not through Apptainer's own pass-through, and not through shell.env_pass (plan C18a)."""
+    secret = "http://user:hunter2@proxy:3128"
+    environ = {"HOME": str(env["home"]), "PATH": "/usr/bin", "https_proxy": secret,
+               "HTTP_PROXY": "http://proxy:3128"}
+    L = _build(_at_work({"shell": {"env_pass": ["https_proxy", "HTTP_PROXY"]}}), env["proj"], env["home"],
+               environ=environ, pass_env=True)
+    assert not any("hunter2" in a for a in L.argv) and "hunter2" not in " ".join(L.env().values())
+    assert "HTTP_PROXY=http://proxy:3128" in L.argv
+    said = [w for w in L.warnings if "https_proxy" in w]
+    assert len(said) == 1 and "login" in said[0] and "hunter2" not in said[0]
+    plain = _build(_at_work(), env["proj"], env["home"], environ={"HOME": str(env["home"]), "PATH": "/usr/bin",
+                                                                   "https_proxy": "http://proxy:3128"})
+    assert plain.env()["https_proxy"] == "http://proxy:3128" and plain.warnings == []

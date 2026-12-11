@@ -5,6 +5,15 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: a proxy login is not passed into a box (plan C18a)
+
+Front end, by hand, a `WALLS_HOME` of its own: `walls --no-private-pid --
+bash -c ...` started with made-up values `https_proxy=http://user:...@127.0.0.1:9`,
+`ALL_PROXY=tok@127.0.0.1:9` and `HTTP_PROXY=http://127.0.0.1:9`. In the box
+neither login was in the environment, `HTTP_PROXY` was. walls warned once
+and named the two variables, not their values. Not run: on a compute node,
+and through `shell.env_pass` (unit tests).
+
 ## 2026-12-11: no Slurm access in a box that shares the host's processes (plan C25)
 
 `python test/cluster/sharedpid.py DIR frontend` on the front end and

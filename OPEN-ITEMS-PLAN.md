@@ -692,7 +692,7 @@ The questions as they were asked:
   changelog line go. A `test/cluster` script that needs Slurm access from
   the front end sets the setting in its own `WALLS_HOME` and says so in its
   record, except where 0.3.4 reads the same configuration (B1, B10).
-- **C18a. Proxy variables without a password** (D7), for every box. In the
+- **C18a. Proxy variables without a password** (D7), for every box. *Built 2026-12-11; seen with a real box on the front end (`TESTED.md`).* In the
   environment built for Apptainer (`hostenv`, kind `box`, which probes,
   `run_in_box` and a job's start also use) and in `shell.env_pass`: a proxy
   variable (http, https, ftp, all; both cases; not `no_proxy`) whose value

@@ -218,3 +218,26 @@ def test_config_edit_starts_the_editor_itself_outside_the_walled_folder(env, mon
     cwd, arg, bind = seen.read_text().strip().split("|")
     assert cwd == str(env["home"] / ".walls") and arg.endswith("config.toml") and bind == "unset"
     assert not marker.exists()
+
+
+# --- proxy variables with a login (plan C18a) -------------------------------------
+
+@pytest.mark.parametrize("value", ["http://user:pw@proxy:3128", "http://token@proxy:3128", "user:pw@proxy:3128",
+                                   "http://user:p%40w@proxy", "http://user:p/w@proxy:3128", "http:/user:pw@proxy"])
+def test_a_proxy_value_with_a_login_is_not_handed_to_a_box(env, value):
+    notes: list = []
+    environ = {"PATH": "/usr/bin", "https_proxy": value, "HTTP_PROXY": "http://proxy:3128",
+               "no_proxy": "a@b,localhost", "ALL_PROXY": value}
+    built = H.build("box", environ=environ, left_out=notes)
+    assert "https_proxy" not in built and "ALL_PROXY" not in built
+    assert built["HTTP_PROXY"] == "http://proxy:3128" and built["no_proxy"] == "a@b,localhost"
+    assert sum("holds a login" in n for n in notes) == 2 and not any(value in n for n in notes)
+    # a pull, a build and git run on the host and may need the login
+    assert H.build("image", environ=environ)["https_proxy"] == value
+    assert H.build("git", environ=environ)["https_proxy"] == value
+
+
+def test_holds_login():
+    assert H.holds_login("https_proxy", "http://u:p@h") and H.holds_login("ALL_PROXY", "t@h")
+    assert not H.holds_login("https_proxy", "http://h:3128") and not H.holds_login("NO_PROXY", "a@b")
+    assert not H.holds_login("EMAIL", "me@example.org")

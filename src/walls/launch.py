@@ -581,6 +581,8 @@ def build_command(
         if var not in environ:
             continue
         value = environ[var]
+        if hostenv.holds_login(var, value):
+            continue   # said once below, for every way such a variable could reach the box
         if not value.isprintable() or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", var):
             warnings.append(f"shell.env_pass: {walled.printable(var)} is not passed into the box: its "
                             "name or value has a character that cannot be handed over safely")
@@ -663,6 +665,11 @@ def build_command(
     # reaches it.  Singularity reads the hand-over under its own prefix.
     prefix = "SINGULARITYENV_" if os.path.basename(argv[0]).startswith("singularity") else "APPTAINERENV_"
     left_out: List[str] = []
+    logins = sorted(name for name, value in environ.items() if hostenv.holds_login(name, value))
+    if logins:
+        warnings.append(f"{', '.join(logins)} not passed into the box: the value holds a login for the "
+                        "proxy (text before an '@'), which the box could read. A box that needs the "
+                        "proxy has no way through it until the proxy is given without a login")
     box_env = hostenv.build("box", [cwd, *rw], environ,
                             extra={prefix + k: v for k, v in handed.items()}, left_out=left_out)
     box_argv = list(argv)

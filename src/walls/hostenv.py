@@ -44,9 +44,9 @@ APPTAINER_PULL_PREFIXES = ("APPTAINER_DOCKER_", "SINGULARITY_DOCKER_")
 KINDS: Dict[str, Tuple[str, ...]] = {
     # bash -ic, unshare, apptainer --version
     "plain": (),
-    # The Apptainer that starts a box.  The proxy variables are still on the
-    # list: Apptainer lets them through into the box, and compute nodes here
-    # reach the internet only through the proxy (OPEN-ITEMS-PLAN.md, D7).
+    # The Apptainer that starts a box.  Apptainer lets the proxy variables
+    # through into the box, and compute nodes may reach the internet only
+    # through the proxy; one that holds a login is left out (`holds_login`).
     "box": APPTAINER + PROXY,
     # walls image pull and build
     "image": APPTAINER + PROXY,
@@ -55,6 +55,18 @@ KINDS: Dict[str, Tuple[str, ...]] = {
             "GPG_TTY", "DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS") + PROXY,
     "editor": ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"),
 }
+
+def holds_login(name: str, value: str) -> bool:
+    """Whether the proxy variable *name* has a value with a user name or password in it.
+
+    ``http://user:password@proxy:3128`` gives whoever reads the variable the
+    login for the proxy, and a box reads its environment.  Any ``@`` counts:
+    a password may itself hold a ``/`` or be percent-encoded, a value may
+    lack ``scheme://``, and a token can stand alone before the ``@``.
+    ``no_proxy`` is a list of hosts and is never a login.
+    """
+    return name in PROXY and name.lower() != "no_proxy" and "@" in value
+
 
 #: Used when no entry of ``PATH`` is left.
 DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin"
@@ -160,6 +172,10 @@ def build(kind: str = "plain", also: Sequence[os.PathLike | str] = (),
     env: Dict[str, str] = {}
     for name, value in environ.items():
         if name not in allowed and not name.startswith(prefixes):
+            continue
+        if kind == "box" and holds_login(name, value):
+            notes.append(f"{name} is not handed to the box: its value holds a login for the proxy "
+                         "(text before an '@'), which the box could read")
             continue
         where = place(value) if value.startswith("/") else None
         if where:
