@@ -2327,11 +2327,64 @@ def test_client_reads_the_answer_of_a_broker_that_did_not_read_the_request(env):
     server.close()
 
 
-def test_a_warning_when_a_box_with_slurm_access_shares_the_hosts_processes(env):
-    """Such a box can signal the programs walls runs for it."""
+def test_no_slurm_access_when_a_box_shares_the_hosts_processes(env):
+    """Such a box can signal the programs walls runs for it (plan C25)."""
+    assert C.DEFAULTS["slurm"]["allow_shared_pid"] is False and "slurm.allow_shared_pid" in C.GLOBAL_ONLY_KEYS
     cfg = C.effective({"slurm": {"enabled": True, "account": "a"}, "mounts": {"workdir": "/work"},
                        "apptainer": {"private_pid": False}}, str(env["proj"]))
     build = lambda **kw: build_command(cfg, env["proj"], apptainer="apptainer", aliases=[], host_prompt="", **kw)
+    for dry_run in (True, False):       # refused from the configuration, before anything is started
+        with pytest.raises(LaunchError, match="slurm.allow_shared_pid true --global"):
+            B.open_session(build, cfg, dry_run=dry_run, raw={})
+    cfg["slurm"]["allow_shared_pid"] = True
     assert any("shares the host's processes" in w for w in B.open_session(build, cfg, dry_run=True, raw={}).warnings)
+    cfg["slurm"]["allow_shared_pid"] = False
     cfg["apptainer"]["private_pid"] = True
-    assert not any("shares the host" in w for w in B.open_session(build, cfg, dry_run=True, raw={}).warnings)
+    said = B.open_session(build, cfg, dry_run=True, raw={}).warnings
+    assert not any("shares the host" in w for w in said) and any("first measures" in w for w in said)
+
+
+class _Probe:
+    def __init__(self, returncode=0, stdout="", stderr=""):
+        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+
+@pytest.mark.parametrize("result, private, why", [
+    (_Probe(0, "pid:[4026539999]\n"), True, ""),
+    (_Probe(0, "SAME\n"), False, "host's process namespace"),              # a site that ignores --pid
+    (_Probe(0, ""), False, "no namespace name"),
+    (_Probe(0, "pid:[1]\npid:[2]\n"), False, "no namespace name"),
+    (_Probe(0, "anything else"), False, "no namespace name"),
+    (_Probe(255, "pid:[4026539999]\n", "FATAL: could not mount proc"), False, "could not mount proc"),
+    (_Probe(255, "", "/usr/bin/readlink: executable file not found"), False, "no /usr/bin/readlink"),
+    (subprocess.TimeoutExpired("apptainer", 1), False, "did not finish"),
+    (OSError("no such program"), False, "could not be started"),
+])
+def test_the_probe_counts_only_a_clear_answer_as_private(monkeypatch, tmp_path, result, private, why):
+    ours = os.readlink("/proc/self/ns/pid")
+    seen = []
+
+    def run(cmd, **kw):
+        seen.append((cmd, kw))
+        if isinstance(result, BaseException):
+            raise result
+        if result.stdout == "SAME\n":
+            return _Probe(0, ours + "\n")
+        return result
+    monkeypatch.setattr(B.subprocess, "run", run)
+    got = B.pid_namespace_is_private("/usr/bin/apptainer", tmp_path / "i.sif", ["--nv"], env={"PATH": "/usr/bin"})
+    assert got[0] is private and why in got[1]
+    cmd, kw = seen[0]
+    # the namespace flags of a box and its extra arguments, nothing a box wrote: no home, no mounts
+    assert cmd[:7] == ["/usr/bin/apptainer", "exec", "--userns", "--contain", "--cleanenv", "--no-mount",
+                       "bind-paths,hostfs"]
+    assert cmd[7:10] == ["--pid", "--ipc", "--nv"] and cmd[-2:] == ["/usr/bin/readlink", "/proc/self/ns/pid"]
+    assert not any(a in cmd for a in ("--home", "--bind", "--env")) and kw["start_new_session"] is True
+
+
+def test_a_start_with_slurm_access_measures_first(env, monkeypatch):
+    """The probe is asked before the perl probe; a box that is not private gets no session."""
+    import inspect
+    source = inspect.getsource(B.open_session)
+    assert source.index("pid_namespace_is_private(") < source.index("image_has_perl(apptainer, probe.image")
+    assert source.index("check_safe(probe") < source.index("pid_namespace_is_private(")

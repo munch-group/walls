@@ -452,6 +452,71 @@ def make_run_dir(mounts: Sequence[str] = (), cfg: Optional[Config] = None) -> Pa
     return run
 
 
+#: Said when Slurm access is not given to a box that shares the host's processes.
+SHARED_PID_REFUSAL = (
+    "A box that shares the host's processes gets no Slurm access: it could signal the programs "
+    "walls runs for it, such as the squeue that checks a job against the limits. Start the box "
+    "where it gets a process namespace of its own (on a compute node: 'srun --pty walls'; with "
+    "'--private-pid' if that was switched off), start it without Slurm access ('walls --no-slurm'), "
+    "or allow it: 'walls config set slurm.allow_shared_pid true --global'.")
+
+#: Where the probe reads the name of its process namespace.
+_READLINK = "/usr/bin/readlink"
+
+
+def pid_namespace_is_private(apptainer: str, image: os.PathLike, extra_args: Sequence[str] = (),
+                             timeout: float = 120.0,
+                             env: Optional[Dict[str, str]] = None) -> Tuple[bool, str]:
+    """Measure whether a box from *image* gets a process namespace of its own.
+
+    The configuration says that a box is started with ``--pid``, but a site
+    can make Apptainer ignore that.  So a program of the image prints the
+    name of its process namespace, and that is compared with walls' own.
+    The probe has the namespace flags of a box and nothing else of it: no
+    home, no mounts and no ``PATH`` of the box, so that nothing a box wrote
+    takes part, and it is run before the box is.  It is not remembered: the
+    answer depends on the host walls is started on.
+
+    Parameters
+    ----------
+    extra_args
+        ``apptainer.extra_args``, which a box is started with too.
+
+    Returns
+    -------
+    :
+        ``(True, "")`` only when the probe ran, printed one name of the form
+        ``pid:[N]`` and that differs from the name of walls' own namespace.
+        Otherwise ``(False, why)``: the same name, a failure, a timeout or
+        any other output all count as "not private".
+    """
+    try:
+        ours = os.readlink("/proc/self/ns/pid")
+    except OSError as exc:
+        return False, f"cannot read walls' own process namespace: {exc}"
+    cmd = [apptainer, "exec", "--userns", "--contain", "--cleanenv", "--no-mount", "bind-paths,hostfs",
+           "--pid", "--ipc", *extra_args, os.path.realpath(str(image)), _READLINK, "/proc/self/ns/pid"]
+    try:
+        res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
+                             start_new_session=True, text=True, errors="replace",
+                             env=env if env is not None else hostenv.build("box"))
+    except subprocess.TimeoutExpired:
+        return False, "the probe did not finish"
+    except OSError as exc:
+        return False, f"the probe could not be started: {exc}"
+    theirs = res.stdout.strip()
+    if res.returncode != 0:
+        said = printable(" ".join(res.stderr.split()))[-300:]
+        if _READLINK in said and "not found" in said or "no such file" in said.lower():
+            return False, f"the image has no {_READLINK}, which the probe needs"
+        return False, f"the probe failed: {said or 'exit code ' + str(res.returncode)}"
+    if not re.fullmatch(r"pid:\[\d+\]", theirs):
+        return False, "the probe gave no namespace name"
+    if theirs == ours:
+        return False, "a program in a box is in the host's process namespace, although --pid was given"
+    return True, ""
+
+
 def image_has_perl(apptainer: str, image: os.PathLike, timeout: float = 120.0,
                    env: Optional[Dict[str, str]] = None) -> bool:
     """Whether *image* has perl with the modules the Slurm commands need.
@@ -2288,10 +2353,16 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
     if not limits.account:
         warnings.append("Slurm access is on with no account set (slurm.account): jobs go to your "
                         "default account")
+    allow_shared = bool(cfg["slurm"].get("allow_shared_pid", False))
     if not cfg["apptainer"]["private_pid"]:
-        warnings.append("Slurm access in a box that shares the host's processes (no private process "
-                        "namespace): the box can signal the programs walls runs for it, such as the "
-                        "squeue that checks a job against the limits. Prefer a box on a compute node")
+        if not allow_shared:
+            raise LaunchError(SHARED_PID_REFUSAL)
+        warnings.append("Slurm access in a box that shares the host's processes "
+                        "(slurm.allow_shared_pid is on): the box can signal the programs walls runs "
+                        "for it, such as the squeue that checks a job against the limits")
+    elif dry_run and not allow_shared:
+        warnings.append("dry run: at a real start walls first measures that the box gets a process "
+                        "namespace of its own, and gives no Slurm access without one")
     if dry_run:
         launch = build(slurm_bin="<run folder>/bin", slurm_run="<run folder>/run")
         warnings.append("dry run: a Slurm broker would run beside this box")
@@ -2304,6 +2375,13 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
     check_safe(probe, tools, apptainer, cfg)
     if not os.path.isfile(probe.image):
         raise LaunchError(f"image not found: {probe.image}. Run 'walls image pull', or 'walls doctor'.")
+    if cfg["apptainer"]["private_pid"] and not allow_shared:
+        private, said = pid_namespace_is_private(apptainer, probe.image, cfg["apptainer"].get("extra_args", []),
+                                                 env=probe.env())
+        if not private:
+            raise LaunchError(
+                "Slurm access is on (slurm.enabled), but walls could not see that a box on this host "
+                f"gets a process namespace of its own ({said}). " + SHARED_PID_REFUSAL)
     if not image_has_perl(apptainer, probe.image, env=probe.env()):
         raise LaunchError(
             f"Slurm access is on (slurm.enabled), but the image {probe.image} has no perl with the "

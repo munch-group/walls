@@ -663,6 +663,8 @@ The questions as they were asked:
   it; a spec without the key (a job submitted before) is treated as not
   allowing. A unit test per call site.
 - **C25. No Slurm access in a box that shares the host's processes** (D3).
+  *Built 2026-12-11; run on the front end and a compute node
+  (`test/cluster/sharedpid.py`, `TESTED.md`).*
   A global-only setting `slurm.allow_shared_pid`, default off. With Slurm
   access on and a box without a private process namespace, walls refuses
   before it starts the box and names the setting and `--private-pid`;

@@ -289,7 +289,12 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
     except LaunchError as exc:
         if broker is not None:
             broker.close()
-        _fail(str(exc))
+        msg = str(exc)
+        if msg == NO_PRIVATE_PID and broker is not None:
+            msg += (" With Slurm access on, a box that shares the host's processes also needs "
+                    "'walls config set slurm.allow_shared_pid true --global', or start it with "
+                    "'walls --no-slurm'.")
+        _fail(msg)
 
 
 def _alone_note(alone: list) -> str:
@@ -883,7 +888,7 @@ def config() -> None:
       slurm.max_time, slurm.max_cpus, slurm.max_mem, slurm.max_array,
       slurm.partitions, slurm.account,
       slurm.user_max_jobs, slurm.user_max_submissions_per_day,
-      slurm.bin_dir, slurm.keep_days   (global only)
+      slurm.bin_dir, slurm.keep_days, slurm.allow_shared_pid   (global only)
 
     Changes apply to the current folder only (--folder DIR for another one);
     add --global to make them apply to all folders. Folder settings are stored

@@ -116,7 +116,7 @@ Keys:
   slurm.max_time, slurm.max_cpus, slurm.max_mem, slurm.max_array,
   slurm.partitions, slurm.account,
   slurm.user_max_jobs, slurm.user_max_submissions_per_day,
-  slurm.bin_dir, slurm.keep_days   (global only)
+  slurm.bin_dir, slurm.keep_days, slurm.allow_shared_pid   (global only)
 ```
 
 Changes apply to the current folder only (--folder DIR for another one);

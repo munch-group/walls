@@ -5,6 +5,30 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: no Slurm access in a box that shares the host's processes (plan C25)
+
+`python test/cluster/sharedpid.py DIR frontend` on the front end and
+`... DIR node` on a compute node through `srun` (job 12539678), each with a
+`WALLS_HOME` of its own and Slurm access on. No job was submitted; the box
+only ran `squeue`.
+
+Front end (no private process namespace there):
+- `walls --no-private-pid -- ...`: refused before any box, naming
+  `slurm.allow_shared_pid`. The dry run refuses the same way.
+- With `--no-slurm` the box starts and has no `squeue`.
+- The setting is refused for one folder and taken with `--global`. With it
+  the box starts, `squeue` works in it, the box is in the host's process
+  namespace (`pid:[4026531836]`, the same as walls' own), and walls warns.
+
+Compute node:
+- The probe found a namespace of its own, the box started with Slurm
+  access, `squeue` worked, and the box's namespace (`pid:[4026537683]`)
+  differed from the host's.
+- The dry run says that the measurement happens at a real start.
+
+Not run: a site that makes Apptainer ignore `--pid` (unit test with a
+stand-in).
+
 ## 2026-12-11: parents of `PATH` folders only when named (plan C23)
 
 `python test/cluster/pathparents.py DIR`, a `WALLS_HOME` of its own, on the

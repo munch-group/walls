@@ -4,6 +4,7 @@
 
 ### Hardening (see OPEN-ITEMS-PLAN.md, part C)
 
+- **Changed behaviour:** a box that shares the host's processes (`--no-private-pid`, as on a cluster front end) gets no Slurm access: `walls --slurm` refuses to start there. Such a box can signal the `squeue` and `sbatch` walls runs to keep the limits. The new global setting `slurm.allow_shared_pid` allows it, with a warning at each start. At each start with Slurm access walls also measures that a box really gets a process namespace of its own (a site can make Apptainer ignore `--pid`) and refuses when it does not.
 - **Changed behaviour:** on a host where walls cannot give a box a session keyring of its own, no box is started (before: a warning, and the box shared the keyring of the shell). This holds for a launch, `walls setup`, `walls claude install`, `walls image pull` and `build`, and for the job of a box. `walls doctor` reports such a host and goes on without running a program of the image; before, doctor ran the image's programs with the shell's keyring. The new global setting `launch.allow_shared_keyring` starts boxes there anyway.
 - **Changed behaviour:** for a host `PATH` entry `.../bin`, the folder it lies in is mounted only when it is named in the new global setting `path.parents` (default `~/.pixi`). Before, it was mounted for every such entry, which showed a box whatever else the folder held (`~/.cargo/credentials.toml` beside `~/.cargo/bin`). Programs of a conda installation outside the walled folder, of `~/.cargo`, `~/.local` and the like stop working in a box until their folder is named: `walls config add path.parents FOLDER --global`. walls says which entries are affected, once per walled folder, and `walls doctor` lists them. An environment inside the walled folder is not affected.
 - Warnings at launch, `--dry-run`, `walls doctor` and error messages print names of folders and programs with control characters replaced by `?`. A box chooses the names in its folder.
@@ -24,7 +25,6 @@
 - The Slurm enable check also counts every folder walled before, and links on the way to a program.
 - A box no longer holds the terminal walls was started from: it gets a session and a pseudo-terminal of its own, and walls copies bytes between the two. Before, a box could put characters into the terminal's input, which the shell ran after the box had ended (seen on the cluster, front end and compute node; also with output redirected, through `/dev/tty`). This holds for every box, for `walls setup`, `walls claude install` and `update`, and for `walls image pull` and `build`. Ctrl-Z now suspends the program in the box, not walls.
 - The session keyring is replaced before walls first runs a program from an image (it was after the probes for glibc and perl); the probes get a session of their own and no site bind paths.
-- A warning at start when a box has Slurm access and shares the host's processes.
 - `apptainer.extra_args` accepts only arguments that do not add or change a mount. **A configuration with `--bind` or the like there is refused**: use `mounts.ro` and `mounts.rw`.
 
 ### Slurm access: limits a box can read

@@ -94,6 +94,10 @@ DEFAULTS: Config = {
         "account": "",
         "bin_dir": "/usr/bin",
         "keep_days": 14,
+        # Slurm access in a box that shares the host's processes (no private
+        # process namespace) is refused: such a box can signal the squeue
+        # and sbatch walls runs to keep the limits.  True allows it.
+        "allow_shared_pid": False,
     },
 }
 
@@ -104,7 +108,7 @@ PATH_KEYS = {"paths.home", "paths.work", "paths.images"}
 #: Keys that may not be overridden per folder.
 GLOBAL_ONLY_KEYS = {"paths.home", "paths.work", "paths.images", "slurm.bin_dir", "slurm.keep_days",
                     "install.allow_writable", "path.parents",
-                    "launch.allow_shared_keyring",
+                    "launch.allow_shared_keyring", "slurm.allow_shared_pid",
                     "slurm.user_max_jobs", "slurm.user_max_submissions_per_day"}
 #: Keys that hold a whole number or ``"auto"``, with the folder setting that
 #: ``auto`` is worked out from (see `user_caps`).
