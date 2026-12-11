@@ -79,6 +79,7 @@ Install Claude Code with the official installer, inside a box.
 | Option | |
 |---|---|
 | `--private-pid / --no-private-pid` | Override apptainer.private_pid for the box this command runs in. |
+| `--with-network` | With apptainer.network = none: run this one box with network. It runs programs from the box home. |
 
 #### `walls claude update` {#walls-claude-update}
 
@@ -91,6 +92,7 @@ Run `claude update` inside a box.
 | Option | |
 |---|---|
 | `--private-pid / --no-private-pid` | Override apptainer.private_pid for the box this command runs in. |
+| `--with-network` | With apptainer.network = none: run this one box with network. It runs programs from the box home. |
 
 ### `walls config` {#walls-config}
 
@@ -105,6 +107,7 @@ Keys:
   paths.home, paths.work, paths.images   (global only)
   image.default, image.source, image.source_name
   apptainer.binary, apptainer.private_pid, apptainer.extra_args
+  apptainer.network        (global only: host or none)
   mounts.ro, mounts.rw, mounts.workdir
   shell.import_aliases, shell.import_color_aliases, shell.prompt,
   shell.prompt_prefix, shell.env_pass

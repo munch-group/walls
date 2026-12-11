@@ -5,6 +5,21 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: `apptainer.network = none` in a box and in its job (plan C13a)
+
+`python test/cluster/nonetjob.py DIR` on a compute node through `srun` (job
+12540204), a `WALLS_HOME` of its own, ledger numbers from 990000, account
+`xy-drive`, two test jobs (12540205, 12540223). The address
+`https://api.anthropic.com` was asked through the site's proxy, named on
+the command line, by a box and by a job the box submitted.
+
+- With the host's network: the box reached it (404), and so did its job.
+- With `apptainer.network = none`: the box got no connection, `sbatch` and
+  `squeue` in the box worked, and the job got no connection either.
+
+Before the run no job with a `walls:` comment was live. Not run: `walls
+claude install --with-network` (unit test), and the front end.
+
 ## 2026-12-11: a box without network, and a relay (plan B7, feasibility)
 
 `python test/cluster/nonetwork.py DIR`, on the front end (with

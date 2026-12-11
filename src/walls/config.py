@@ -44,6 +44,9 @@ DEFAULTS: Config = {
         "binary": "auto",
         "private_pid": True,
         "extra_args": [],
+        # "host": a box has the network of the host.  "none": a box, and the
+        # box of every job it submits, has no network at all.
+        "network": "host",
     },
     "mounts": {
         "ro": [],
@@ -111,6 +114,7 @@ PATH_KEYS = {"paths.home", "paths.work", "paths.images"}
 GLOBAL_ONLY_KEYS = {"paths.home", "paths.work", "paths.images", "slurm.bin_dir", "slurm.keep_days",
                     "install.allow_writable", "path.parents",
                     "launch.allow_shared_keyring", "slurm.allow_shared_pid",
+                    "apptainer.network",
                     "slurm.user_max_jobs", "slurm.user_max_submissions_per_day"}
 #: Keys that hold a whole number or ``"auto"``, with the folder setting that
 #: ``auto`` is worked out from (see `user_caps`).
@@ -341,6 +345,8 @@ def validate_table(table: Dict[str, Any], where: str, folder: bool = False) -> N
                     check_extra_args(value)
                 except ConfigError as exc:
                     raise ConfigError(f"{where}: {exc}") from exc
+            if key == "apptainer.network" and value not in ("host", "none"):
+                raise ConfigError(f"{where}: {key} must be 'host' or 'none'")
             if key == "mounts.workdir" and value != "host" and not value.startswith("/"):
                 raise ConfigError(
                     f"{where}: {key} must be 'host' or an absolute path"

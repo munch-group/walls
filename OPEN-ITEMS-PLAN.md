@@ -928,7 +928,8 @@ installs or replaces your installed walls.
   check that Claude Code and `pixi` still run; if it shows no write, one
   line in the documentation.
 - **C13. A box without network.**
-  (a) Now (D6a): `apptainer.network = none`, global only and off by
+  (a) *Built 2026-12-11; run on a compute node with a job
+  (`test/cluster/nonetjob.py`, `TESTED.md`).* Now (D6a): `apptainer.network = none`, global only and off by
   default. Global only because all boxes share one box home: with the
   setting on for one folder alone, its agent would write the shared
   `.bashrc` and the next box of another folder would run that with

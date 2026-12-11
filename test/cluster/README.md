@@ -10,6 +10,7 @@ written. They run walls from this checkout's `src` with `python -P`.
     python test/cluster/mounts.py DIR         # a box does not get mounted what another box linked to (fresh DIR)
     python test/cluster/hostprograms.py DIR   # nothing a box planted is run on the host; APPTAINER_BIND has no effect (fresh DIR)
     python test/cluster/selfinstall.py DIR    # no box from an installation of walls that a box can write (fresh DIR)
+    python test/cluster/nonetjob.py DIR       # apptainer.network = none holds in a box and its job (compute node, two test jobs, fresh DIR)
     python test/cluster/nonetwork.py DIR      # feasibility: a box without network and a relay through a socket file (fresh DIR)
     python test/cluster/pathparents.py DIR    # the folder a PATH entry lies in is mounted only when named (fresh DIR)
     python test/cluster/proxy.py DIR          # proxy variables and what reaches the internet, host and box

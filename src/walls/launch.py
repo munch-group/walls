@@ -614,6 +614,8 @@ def build_command(
         value = environ[var]
         if hostenv.holds_login(var, value):
             continue   # said once below, for every way such a variable could reach the box
+        if var in hostenv.PROXY and cfg["apptainer"].get("network", "host") == "none":
+            continue
         if not value.isprintable() or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", var):
             warnings.append(f"shell.env_pass: {walled.printable(var)} is not passed into the box: its "
                             "name or value has a character that cannot be handed over safely")
@@ -689,6 +691,15 @@ def build_command(
         # nor signalable.  Where the host does not allow a new /proc mount
         # the box is not started (see prepare); there is no fallback.
         argv += ["--pid", "--ipc"]
+    no_network = cfg["apptainer"].get("network", "host") == "none"
+    if no_network:
+        # Before the extra arguments, none of which may speak of the network then.
+        named = [a for a in cfg["apptainer"]["extra_args"]
+                 if a.split("=", 1)[0] in ("--net", "--network", "--network-args", "--dns")]
+        if named:
+            raise LaunchError(f"apptainer.network is 'none', and apptainer.extra_args has {named[0]}: "
+                              "the two cannot be combined. Remove it from apptainer.extra_args.")
+        argv += ["--net", "--network", "none"]
     argv += list(cfg["apptainer"]["extra_args"])
     argv.append(str(img))
     # Apptainer's own environment: built from a list, so that nothing set in
@@ -701,6 +712,9 @@ def build_command(
         warnings.append(f"{', '.join(logins)} not passed into the box: the value holds a login for the "
                         "proxy (text before an '@'), which the box could read. A box that needs the "
                         "proxy has no way through it until the proxy is given without a login")
+    if no_network:
+        # a proxy is of no use to a box without network
+        environ = {k: v for k, v in environ.items() if k not in hostenv.PROXY}
     box_env = hostenv.build("box", [cwd, *rw], environ,
                             extra={prefix + k: v for k, v in handed.items()}, left_out=left_out)
     box_argv = list(argv)

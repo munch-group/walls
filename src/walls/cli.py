@@ -637,6 +637,10 @@ def setup(yes: bool, no_image: bool, no_claude: bool, private_pid: Optional[bool
             click.echo("Claude Code was not installed, since that needs an image. "
                        "Run 'walls setup' or 'walls claude install' once there is one.")
             return
+        if cfg["apptainer"].get("network", "host") == "none":
+            click.echo("Claude Code was not installed: boxes have no network (apptainer.network is 'none'). "
+                       "Run 'walls claude install --with-network' for it.")
+            return
         if yes or click.confirm(f"Install Claude Code into the box home folder ({C.expand(cfg['paths']['home'])}) now?", default=True):
             if private_pid is not None:
                 cfg["apptainer"]["private_pid"] = private_pid
@@ -687,22 +691,54 @@ def claude() -> None:
     """Install or update Claude Code in the shared box home."""
 
 
+_WITH_NETWORK_OPTION = click.option(
+    "--with-network", is_flag=True,
+    help="With apptainer.network = none: run this one box with network. It runs programs from the box home.")
+
+
+def _network_for_download(cfg: C.Config, with_network: bool, command: str) -> None:
+    """Refuse a command that downloads when boxes have no network, unless asked for.
+
+    The box of such a command sources the box home's ``.bashrc`` and runs
+    programs from there, which any earlier box may have written.  With
+    ``apptainer.network = none`` that code would get the network no box has,
+    so it takes a flag and a "yes".
+    """
+    if cfg["apptainer"].get("network", "host") != "none":
+        return
+    if not with_network:
+        _fail(f"boxes have no network (apptainer.network is 'none'), and '{command}' needs it. "
+              f"'{command} --with-network' runs this one box with network; it runs programs from the "
+              "box home, which earlier boxes may have written.")
+    click.echo("This box sources the box home's .bashrc and runs programs from the box home, which any "
+               "earlier box may have written. With --with-network they run with network, once.")
+    if not click.confirm("Go on?", default=False):
+        _fail("not started")
+    cfg["apptainer"]["network"] = "host"
+
+
 @claude.command("install")
 @_PRIVATE_PID_OPTION
-def claude_install(private_pid: Optional[bool]) -> None:
+@_WITH_NETWORK_OPTION
+def claude_install(private_pid: Optional[bool], with_network: bool) -> None:
     """Install Claude Code with the official installer, inside a box."""
     try:
-        sys.exit(_install_claude(_admin_cfg(private_pid)))
+        cfg = _admin_cfg(private_pid)
+        _network_for_download(cfg, with_network, "walls claude install")
+        sys.exit(_install_claude(cfg))
     except LaunchError as exc:
         _fail_box(exc, "walls claude install")
 
 
 @claude.command("update")
 @_PRIVATE_PID_OPTION
-def claude_update(private_pid: Optional[bool]) -> None:
+@_WITH_NETWORK_OPTION
+def claude_update(private_pid: Optional[bool], with_network: bool) -> None:
     """Run `claude update` inside a box."""
     try:
-        sys.exit(P.update_claude(_admin_cfg(private_pid)))
+        cfg = _admin_cfg(private_pid)
+        _network_for_download(cfg, with_network, "walls claude update")
+        sys.exit(P.update_claude(cfg))
     except LaunchError as exc:
         _fail_box(exc, "walls claude update")
 
@@ -877,6 +913,7 @@ def config() -> None:
       paths.home, paths.work, paths.images   (global only)
       image.default, image.source, image.source_name
       apptainer.binary, apptainer.private_pid, apptainer.extra_args
+      apptainer.network        (global only: host or none)
       mounts.ro, mounts.rw, mounts.workdir
       shell.import_aliases, shell.import_color_aliases, shell.prompt,
       shell.prompt_prefix, shell.env_pass
@@ -971,6 +1008,10 @@ def config_set(key: str, values: Sequence[str], global_: bool, folder: Optional[
     _check_setting(key, values)
     _edit(C.set_value, folder, key, value)
     click.echo(f"{key}{_where(folder)} = {value!r}")
+    if key == "apptainer.network" and value == "none":
+        click.echo("From the next start on, a box and the jobs it submits have no network. A box that is "
+                   "running now keeps its network, and so does a job that is already submitted: end those "
+                   "boxes, and see 'walls slurm jobs' for the jobs.")
 
 
 @config.command("unset")
