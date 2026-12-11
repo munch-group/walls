@@ -8,6 +8,7 @@ import pathlib
 import shutil
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -2656,3 +2657,64 @@ def test_json_answers_are_written_again_from_allowed_keys(broker):
     broker._run = lambda argv: (0, b"not json", b"")
     with pytest.raises(S.PolicyError):
         broker.handle("squeue", "/", ["--json"], [], None)
+
+
+# --- the variables of jobs that are over (plan C15) --------------------------------
+
+def test_the_variables_of_a_finished_job_are_emptied_and_their_names_kept(broker):
+    env = (("TOKEN", "s3cret value"), ("MULTI", "a\nexport FAKE=1\nb"), ("PLAIN", "x"))
+    _sbatch(broker, ["--parsable", "job.sh"], env=env)                    # 501 in jobs/1
+    _sbatch(broker, ["--parsable", "job.sh"], env=env)                    # 502 in jobs/2, still live
+    _sbatch(broker, ["--parsable", "job.sh"], env=env)                    # 503 in jobs/3, just submitted
+    jobs = broker.root / "jobs"
+    old = time.time() - B.UNSETTLED_FOR - 5
+    for n in ("1", "2"):
+        os.utime(jobs / n / "jobid", (old, old))
+    (jobs / "1" / ".env.99.tmp").write_text("export TOKEN=left-by-a-crash\n")
+    assert "s3cret value" in (jobs / "1" / "env").read_text()
+    assert B.forget_env(broker.root, {"502"}, None) == 0                  # the live numbers are not known
+    assert B.forget_env(broker.root, {"502"}, {1}) == 0                   # a live job carries the number
+    assert B.forget_env(broker.root, {"502"}, {2}) == 1
+    assert (jobs / "1" / "env").read_text() == ""
+    assert (jobs / "1" / "env.names").read_text().split() == ["MULTI", "PLAIN", "TOKEN"]   # FAKE is no name: it was in a value
+    assert not list((jobs / "1").glob(".*.tmp"))
+    for n in ("2", "3"):                                                  # live; too new
+        assert "s3cret value" in (jobs / n / "env").read_text() and not (jobs / n / "env.names").exists()
+    assert B.forget_env(broker.root, {"502"}, {2}) == 0                   # once
+
+
+def test_prune_forgets_the_variables(broker):
+    _sbatch(broker, ["--parsable", "job.sh"], env=(("TOKEN", "s3cret"),))
+    d = broker.root / "jobs" / "1"
+    old = time.time() - 3600
+    os.utime(d / "jobid", (old, old))
+    assert B.prune(broker.root, set(), 14, numbers=set()) == 0            # the folder stays
+    assert (d / "env").read_text() == "" and (d / "env.names").read_text() == "TOKEN\n"
+
+
+def test_a_job_whose_variables_are_gone_does_not_start_again(broker, monkeypatch, capsys):
+    _sbatch(broker, ["--parsable", "job.sh"])
+    d = broker.root / "jobs" / "1"
+    (d / "env.names").write_text("A\n")
+    monkeypatch.setattr(os, "execve", lambda *a: pytest.fail("the job started"))
+    for name, value in _job_environ(501).items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(SystemExit) as exc:
+        B.job_run(str(d))
+    assert exc.value.code == 1 and "does not run again" in capsys.readouterr().err
+    assert B.claim_state(d)[0] != "started"                               # and it claimed nothing
+
+
+def test_the_log_keeps_no_values_of_export_and_no_wrapped_command():
+    args = ["--parsable", "--export=ALL,TOKEN=abc,B=1", "--export", "NONE,K=v", "--wrap=curl -H secret", "--wrap",
+            "echo secret", "--job-name=n", "job.sh"]
+    assert B._masked(args) == ["--parsable", "--export=ALL,TOKEN=...,B=...", "--export", "NONE,K=...",
+                               "--wrap=(14 characters)", "--wrap", "(11 characters)", "--job-name=n", "job.sh"]
+
+
+def test_the_broker_log_of_a_submission_is_masked(broker):
+    broker._log("sbatch", ["--parsable", "--export=TOKEN=abc", "--wrap", "echo s3cret"], 0, b"")
+    broker._log("squeue", ["--name", "--export=TOKEN=abc"], 0, b"")       # other commands as they are
+    text = (broker.root / "broker.log").read_text()
+    assert text.count("abc") == 1
+    assert "TOKEN=..." in text and "s3cret" not in text

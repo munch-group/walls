@@ -10,6 +10,7 @@
 
 ### Hardening (see OPEN-ITEMS-PLAN.md, part C)
 
+- A job's record held the variables of its box, with their values, for `slurm.keep_days`. Once a job is over the values are now removed and only the names are kept (`env.names`); this happens when a box with Slurm access starts and with `walls slurm prune`. A job started again by hand after that refuses to run. `broker.log` no longer keeps the values of `--export` or the text of `--wrap`.
 - **Changed behaviour:** in a box, `scancel`, `scontrol show job` and `walls-job-log` work only on jobs of the box's own walled folder. Before, a box could cancel, show and read the log of every job any box had submitted. Jobs that 0.3.x submitted can be handled from any box for `slurm.keep_days` days after the first box of this version.
 - **Changed behaviour:** in a box, `squeue` and `sacct` show only fields on a list: not a job's command, submit line, working folder, script, output paths or comments (a box sees all your jobs there, also the ones you submitted yourself). `--format`, `--Format`, `--sort` and `sacct --format` are checked against the list, `--json` answers are written again from allowed keys, `--yaml` is refused. The calls gwf makes are on the list.
 - A job counts as this ledger's only when its working folder is the ledger's folder for it. Before, the comment `walls:N` decided alone, and with two `WALLS_HOME`s (both number from 1) a box of one could cancel a job of the other. Jobs of another ledger still count against the user's totals. This needs `squeue --json` (Slurm 21.08 or newer).

@@ -700,6 +700,36 @@ def ledger_lock(root: Path, wait: Optional[float] = None) -> Iterator[None]:
             fcntl.flock(fh, fcntl.LOCK_UN)
 
 
+def _masked(args: Sequence[str]) -> List[str]:
+    """The arguments of an ``sbatch`` request as the log keeps them.
+
+    The log is kept for long.  Of ``--export`` the names stay and the values
+    go; of ``--wrap`` only the length stays.
+    """
+    def export(value: str) -> str:
+        return ",".join(part.split("=", 1)[0] + "=..." if "=" in part else part for part in value.split(","))
+
+    def wrap(value: str) -> str:
+        return f"({len(value)} characters)"
+
+    out: List[str] = []
+    pending: Optional[Callable[[str], str]] = None
+    for arg in args:
+        if pending is not None:
+            out.append(pending(arg))
+            pending = None
+        elif arg in ("--export", "--wrap"):
+            out.append(arg)
+            pending = export if arg == "--export" else wrap
+        elif arg.startswith("--export="):
+            out.append("--export=" + export(arg[9:]))
+        elif arg.startswith("--wrap="):
+            out.append("--wrap=" + wrap(arg[7:]))
+        else:
+            out.append(arg)
+    return out
+
+
 class Peer:
     """The other end of a request, for requests that take long (``sbatch --wait``).
 
@@ -775,6 +805,10 @@ class Usage:
     ghosts: List[str] = field(default_factory=list)
 
 
+#: Beside a job's emptied ``env``: the names of the variables it held (`forget_env`).
+ENV_NAMES = "env.names"
+ENV_FORGOTTEN = ("walls: this job was over, and the variables it was submitted with have been removed from "
+                 "walls' records. It does not run again; submit it anew.")
 #: Holds the time this version (one that keeps jobs apart by walled folder for
 #: scancel, scontrol and walls-job-log) first ran on a ledger.
 PER_FOLDER_SINCE = "per-folder-since"
@@ -992,6 +1026,7 @@ class Broker:
         return res.returncode, res.stdout, res.stderr
 
     def _log(self, cmd: str, args: List[str], code: int, err: bytes) -> None:
+        args = _masked(args) if cmd == "sbatch" else args
         shown = [printable(a[:LOG_ARG]) + ("..." if len(a) > LOG_ARG else "") for a in args[:LOG_ARGS]]
         if len(args) > LOG_ARGS:
             shown.append(f"... ({len(args) - LOG_ARGS} more)")
@@ -1963,6 +1998,7 @@ def prune(root: Path, live: set, days: int, now: Optional[float] = None,
             continue
         shutil.rmtree(job_dir, ignore_errors=True)
         removed += not job_dir.exists()
+    forget_env(root, live, numbers, now)
     log = root / "broker.log"
     try:
         if log.stat().st_size > MAX_BROKER_LOG:
@@ -1970,6 +2006,58 @@ def prune(root: Path, live: set, days: int, now: Optional[float] = None,
     except OSError:
         pass
     return removed
+
+
+def forget_env(root: Path, live: set, numbers: Optional[set], now: Optional[float] = None) -> int:
+    """Empty the variables files of jobs that are over, keeping the names.
+
+    A job's ``env`` holds the variables its box had at submission, with
+    their values, and the ledger keeps a job's folder for ``slurm.keep_days``.
+    Once the job is over the values are of no use.  The names go to
+    ``env.names``, and a job that finds that file does not start
+    (`job_run`): it would run without its variables.
+
+    The caller holds the ledger lock.  Only for a job whose id is on record
+    for longer than `UNSETTLED_FOR` (a job just submitted may not be listed
+    yet), that is not among *live*, and whose number no live job carries;
+    not at all while *numbers* is not known.  Temporary files a crash left
+    beside a job's files go as well.
+
+    Returns
+    -------
+    :
+        The number of files emptied.
+    """
+    if numbers is None:
+        return 0
+    now = time.time() if now is None else now
+    done = 0
+    jobs = root / "jobs"
+    for job_dir in (list(jobs.iterdir()) if jobs.is_dir() else []):
+        if not job_dir.name.isdigit() or (job_dir / ENV_NAMES).exists():
+            continue
+        try:
+            job_id = (job_dir / "jobid").read_text().strip()
+            if now - (job_dir / "jobid").stat().st_mtime < UNSETTLED_FOR:
+                continue
+            if not job_id or job_id in live or int(job_dir.name) in numbers:
+                continue
+            text = (job_dir / "env").read_text(encoding="utf-8", errors="surrogateescape")
+            try:
+                words = shlex.split(text)
+                # "export NAME=value" each: the words come in pairs
+                names = [w.split("=", 1)[0] for w in words[1::2]]
+                names = [n for n in dict.fromkeys(names) if slurm._ENV_NAME_RE.fullmatch(n)]
+            except ValueError:
+                names = []
+            _write_atomic(job_dir / ENV_NAMES, "".join(n + "\n" for n in names), 0o400)
+            _write_atomic(job_dir / "env", "", 0o400)
+            for left in job_dir.glob(".*.tmp"):
+                left.unlink()
+            done += 1
+        except OSError:
+            continue
+    return done
 
 
 def host_slurm(cfg: Config) -> Tuple[Dict[str, str], Callable[[List[str]], Tuple[int, bytes, bytes]]]:
@@ -2452,6 +2540,10 @@ def job_run(spec_dir: str) -> None:
     for a job that waits for it (``--dependency=afterok``).
     """
     environ = dict(os.environ)
+    if os.path.exists(os.path.join(spec_dir, ENV_NAMES)):
+        # the job was over, its variables are gone: started again by hand
+        print(ENV_FORGOTTEN, file=sys.stderr)
+        sys.exit(1)
     if not may_start(spec_dir, environ):
         print(GIVEN_UP, file=sys.stderr)
         sys.exit(1)

@@ -975,7 +975,7 @@ installs or replaces your installed walls.
   the list; a `test/cluster` script runs gwf's `status` and
   `cancel` in a box against it. This changes what a tool in the box sees:
   changelog.
-- **C15. `env` of finished jobs** (D5: names only). The names go to a new
+- **C15. `env` of finished jobs** (D5: names only). *Built 2026-12-11, unit tests only; no real run (nothing in it depends on Slurm beyond the list of live jobs, which C9's run covers). Added to the plan's rules: a job's id must be on record for ten minutes before its variables go, because a job just submitted may not be listed yet.* The names go to a new
   file `env.names` and `env` is emptied; a job that starts and finds
   `env.names` (requeued by hand after it was over) refuses to run and says
   why. Only inside the ledger lock, and only when the job id is known, is

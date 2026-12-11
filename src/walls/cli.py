@@ -456,8 +456,9 @@ def slurm_prune(days: Optional[int]) -> None:
 
     A record holds the job's script, environment and Slurm's own messages
     about it (what 'walls-job-log' shows). Records of pending and running
-    jobs are never removed. walls also does this each time a box with Slurm
-    access starts.
+    jobs are never removed. Of a job that is over, the values of its
+    environment are removed at once and only the names are kept. walls also
+    does both each time a box with Slurm access starts.
     """
     from . import broker as B
 
