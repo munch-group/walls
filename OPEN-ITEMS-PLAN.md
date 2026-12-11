@@ -804,7 +804,7 @@ compute node; from a box, connect to each that S7 allows, without sending.
 One that accepts and whose secret is absent, or readable by the box (a
 command line, a `PATH` mount), goes to the top of the second part of C.
 
-**B7. A box without network, feasibility.** `--net --network none` with
+**B7. A box without network, feasibility.** *Run 2026-12-11 on both hosts (`test/cluster/nonetwork.py`, `TESTED.md`): it works without root, `lo` is up, a relay through a socket file works, and the proxy passes `CONNECT` to `github.com` on ports 443 and 22. D6b is now to be put to the owner.* `--net --network none` with
 `--userns`, with and without `--pid`: is `lo` up; does a relay over a unix
 socket in a node-local run folder work (`curl https://api.anthropic.com`
 through it, the relay's far end using the network the host has, under

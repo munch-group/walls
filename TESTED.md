@@ -5,6 +5,42 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: a box without network, and a relay (plan B7, feasibility)
+
+`python test/cluster/nonetwork.py DIR`, on the front end (with
+`--no-private-pid`) and on a compute node through `srun` (job 12539943,
+private process namespace; by hand before that also on a node with
+`--no-private-pid`, jobs 12539918 and 12539919). Nothing of this is built
+into walls; the box got `--net --network none` through
+`apptainer.extra_args`.
+
+- The box starts without root on both hosts, with and without a private
+  process namespace. `lo` is up (a connection to `127.0.0.1` is refused,
+  not unreachable). `https://api.anthropic.com` is not reached, directly or
+  through the proxy variables: curl gives no connection. On the front end
+  the same address is reached from a box with network.
+- `/sys/class/net` in such a box still lists the host's interfaces (`/sys`
+  is the host's); that says nothing about what the box can reach.
+- A relay: a process on the host listens on a socket file in a folder of
+  its own under `TMPDIR` and copies bytes to the site's proxy. In the box a
+  few lines of Python listen on `127.0.0.1` and copy to the socket file,
+  and curl uses that as its proxy. The address was reached (code 404), and
+  directly it still was not. This worked with the folder mounted read-only
+  and read-write, on both hosts.
+- The proxy, asked from the compute node with one `CONNECT` each (decision
+  D14(b)): `github.com:443` and `github.com:22` both "200 Connection
+  established". So the proxy passes ssh to GitHub, and by that sign does
+  not narrow where a box can go; a relay has to fix the target itself.
+
+The first full run of the script printed FAIL for the first case on both
+hosts because the check counted lines wrongly (two lines said "refused");
+the values were the right ones. The check was corrected and the script
+run again on the front end, where all three cases hold; it was not run
+again on the node.
+
+Not tried: the Slurm client of a box with `--network none` (it uses a
+socket file too), a job's box, and `walls claude install` without network.
+
 ## 2026-12-11: the proxy on the front end and a compute node (plan B5)
 
 `python test/cluster/proxy.py DIR`, on the front end (with
