@@ -38,6 +38,12 @@ walls doctor               # checks that everything is in place
 
 If the default image is missing, `walls setup` asks whether to pull `docker://mcr.microsoft.com/devcontainers/base:ubuntu26.04` as the image `ubuntu`. If your home quota is small, point `APPTAINER_CACHEDIR` and `APPTAINER_TMPDIR` at a scratch disk first.
 
+### Upgrading from 0.3.x
+
+Jobs that a box of 0.3.x submitted and that start after the upgrade run: tried with a job held by a dependency, in both directions (a job of 0.3.4 started by this version, and a job of this version started by 0.3.4). Such a job starts with the mounts and the image stored at its submission. This version checks them again at the job's start, so a job whose image lies in a walled folder, or whose mounted folder has become a link or is gone, does not start and says so in `walls-job-log`. The simple way: let the pending jobs of your walled folders finish or cancel them, end running boxes, then upgrade.
+
+Going back is limited: 0.3.4 refuses to start on a `~/.walls/config.toml` that holds a setting it does not know (`apptainer.network`, `push.allow_old_git`, `path.parents` and the other new ones), so remove those first.
+
 ### Where walls keeps its files
 
 Everything is in one folder, `~/.walls`:

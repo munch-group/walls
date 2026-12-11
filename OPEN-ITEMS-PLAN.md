@@ -847,7 +847,7 @@ or moved by name to "stays open".
 - Yours (D13): the same in a real terminal emulator, over ssh, in tmux, and
   with an ssh agent or a signing key of your own.
 
-**B10. Upgrading with jobs pending.** The case you will meet: jobs that a
+**B10. Upgrading with jobs pending.** *Run 2026-12-11 in both directions (`test/cluster/upgrade.py`, `TESTED.md`); the section is in the changelog and README. Not tried: an old job with a missing `PATH` folder or an image in a walled folder, and a copy of a real old ledger.* The case you will meet: jobs that a
 box of 0.3.4 submitted, started after the installed walls was replaced.
 Tried in a test ledger: a job submitted by `v0.3.4` held by a dependency,
 this version checked out at that path, the job released. What the new

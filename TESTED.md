@@ -5,6 +5,30 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: a job submitted by one version and started by another (plans B10, B1)
+
+`python test/cluster/upgrade.py DIR OLD_SRC NEW_SRC` on a compute node, in
+both directions, with the sources of `v0.3.4` and of this version copied to
+one path in turn (a job's start script holds the resolved path of the code
+that submitted it). Two test jobs per run.
+
+- Submitted by 0.3.4, started by this version (12613523): COMPLETED, its
+  output written, and its record got the `claim` and `started.job` files
+  of this version. The old record has no `path_mounts`, `box_folder` or
+  `allow_shared_keyring` key. `walls slurm jobs` of this version listed
+  both jobs.
+- Submitted by this version, started by 0.3.4 (12613552): COMPLETED, its
+  output written; `walls slurm jobs` of 0.3.4 listed both jobs.
+- 0.3.4 on a configuration with `apptainer.network`: "unknown key", it does
+  not start.
+
+The boxes ran with `--no-host-path` and the image outside every wall. Not
+tried: an old job with host `PATH` mounts of which one is gone, an old job
+whose image is in a walled folder, and the first launch of this version on
+a copy of a much used old ledger. A first run with a link in place of the
+copies started the job with the code that had submitted it and showed
+nothing.
+
 ## 2026-12-11: setup from nothing, pulls, an interactive shell, an older image, the keyring (plan B4)
 
 `python test/cluster/images.py DIR` on a compute node through `srun`, in a
