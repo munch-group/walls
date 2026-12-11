@@ -5,6 +5,28 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: a job from a box is not requeued (plan A10)
+
+`python test/cluster/requeue.py DIR`, a `WALLS_HOME` of its own, ledger
+numbers from 970000, account `xy-drive`. A box on a compute node (through
+`srun`) submitted one job that notes each of its runs in a file and sleeps.
+From the front end:
+
+- `scontrol show job`: `Requeue=0` (jobs 12538872 and 12538922; the
+  cluster's default is `JobRequeue=1`).
+- `scontrol requeue` of the running job: refused, "Requested operation is
+  presently disabled for job".
+- The job's file held one run. The job folder held the marker
+  `started.job`. Both jobs were cancelled by id afterwards.
+
+So a second start could not be made to happen here, and the refusal of a
+second start (`started_before`) stays unit-tested. Before the runs no job
+with a `walls:` comment was live. The first run of the script stopped early
+because a file written on the node was not visible on the front end yet;
+the script waits for it now. In its second run the script set the ledger
+number back to 970000, so that job reused the folder `jobs/970001`; it no
+longer does.
+
 ## 2026-12-11: Python 3.9 and 3.10 (plan A4)
 
 Cluster front end, pixi environments `py39` (Python 3.9.23) and `py310`
