@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -546,13 +548,15 @@ def test_job_argv(broker, env):
                "LD_PRELOAD": "/evil.so"}
     argv, vars_path, vars_text = B.job_argv(job_dir, environ)
     assert argv[:2] == ["/usr/bin/apptainer", "exec"]
-    assert argv[argv.index("--workdir") + 1] == "/tmp/501/walls-work"
+    work = argv[argv.index("--workdir") + 1]
+    assert re.fullmatch(r"/tmp/501/walls-work-[0-9a-f]{16}", work)
     assert f"{job_dir}/rcfile:/walls/bashrc:ro" in argv and "/x/walls.bashrc:/walls/bashrc:ro" not in argv
     assert "--pid" in argv and "--ipc" in argv
     assert f"{job_dir}/script:/walls/job/script:ro" in argv
     k = argv.index(str(env["tmp"] / "img.sif"))
     assert argv[k + 1:k + 3] == ["bash", "-c"] and argv[k + 4:] == ["walls", "/walls/job/script", "x"]
-    assert vars_path == "/tmp/501/walls-job-vars"
+    assert vars_path == work.replace("walls-work-", "walls-job-vars-")
+    assert B.job_argv(job_dir, environ)[1] != vars_path       # a fresh name each time
     assert "export SLURM_JOB_ID=501\n" in vars_text and "export SLURM_SUBMIT_DIR=/proj\n" in vars_text
     assert "export WALLS_CWD=/proj/sub\n" in vars_text and "export WALLS_OUT=out-501.txt\n" in vars_text
     for leaked in ("SLURM_CONF", "SLURM_JWT", "LD_PRELOAD", "/ledger"):
@@ -2477,8 +2481,8 @@ def test_the_read_back_asks_again_when_squeue_fails_once(broker, monkeypatch):
 
 def test_the_real_runner_takes_the_time_limit_of_the_read_back(broker, monkeypatch):
     seen = {}
-    monkeypatch.setattr(B.subprocess, "run", lambda argv, **kw: seen.update(kw) or
-                        B.subprocess.CompletedProcess(argv, 0, b"15:00|1|1|1G\n", b""))
+    monkeypatch.setattr(B, "run_bounded", lambda argv, env, cwd, timeout, limit:
+                        seen.update(timeout=timeout) or (0, b"15:00|1|1|1G\n", b""))
     broker._run = broker._run_command
     assert broker._read_back("501") is None and seen["timeout"] == B.READ_BACK_TIMEOUT
 
@@ -2718,3 +2722,93 @@ def test_the_broker_log_of_a_submission_is_masked(broker):
     text = (broker.root / "broker.log").read_text()
     assert text.count("abc") == 1
     assert "TOKEN=..." in text and "s3cret" not in text
+
+
+# --- broker robustness (plan C17) -----------------------------------------------
+
+def test_a_command_that_writes_too_much_is_cut_off_as_a_failure(tmp_path):
+    code, out, err = B.run_bounded([sys.executable, "-c", "import sys; sys.stdout.write('x' * 300000)"],
+                                   dict(os.environ), str(tmp_path), 30, 100000)
+    assert code == B.TOO_MUCH and out == b"" and b"wrote more than" in err
+    code, out, err = B.run_bounded([sys.executable, "-c", "import sys; sys.stderr.write('x' * 300000)"],
+                                   dict(os.environ), str(tmp_path), 30, 100000)
+    assert code == B.TOO_MUCH
+    code, out, err = B.run_bounded([sys.executable, "-c", "print('ok'); import sys; sys.exit(3)"],
+                                   dict(os.environ), str(tmp_path), 30, 100000)
+    assert (code, out, err) == (3, b"ok\n", b"")
+    code, out, err = B.run_bounded([sys.executable, "-c", "import time; time.sleep(30)"],
+                                   dict(os.environ), str(tmp_path), 0.5, 100000)
+    assert code == B.TIMED_OUT and b"did not answer in time" in err
+    with pytest.raises(OSError):
+        B.run_bounded([str(tmp_path / "missing")], {}, str(tmp_path), 5, 10)
+
+
+def test_a_cut_off_list_of_jobs_refuses_the_submission(broker, monkeypatch):
+    """Never a shorter list: the counts rest on it."""
+    fake = broker.fake
+    broker._run = lambda argv: ((B.TOO_MUCH, b"", b"walls: squeue wrote more than 64 MiB\n")
+                                if argv[0].endswith("squeue") else fake(argv))
+    code, _out, err = _answer_sbatch(broker, ["--wrap", "true"])
+    assert (code, _kind(err)) == (75, "later") and not fake.of("sbatch")
+
+
+def test_a_request_has_one_deadline_however_slowly_it_comes():
+    import socket as so
+    a, b = so.socketpair()
+    stop = threading.Event()
+
+    def dribble():                                   # a byte now and then, never a whole line
+        while not stop.wait(0.05):
+            try:
+                b.sendall(b"x")
+            except OSError:
+                return
+
+    try:
+        reader = B._RequestReader(a, 0.6)
+        b.sendall(b"walls-slurm 1\ncmd c3F1")
+        assert reader.readline(100) == b"walls-slurm 1\n"
+        threading.Thread(target=dribble, daemon=True).start()
+        began = time.monotonic()
+        with pytest.raises(so.timeout):
+            reader.readline(10 ** 6)
+        assert 0.4 < time.monotonic() - began < 5
+    finally:
+        stop.set()
+        a.close()
+        b.close()
+
+
+def test_the_request_reader_returns_lines_and_respects_the_limit():
+    import socket as so
+    a, b = so.socketpair()
+    try:
+        reader = B._RequestReader(a, 5)
+        b.sendall(b"one\ntwo\n" + b"y" * 50)
+        assert reader.readline(100) == b"one\n" and reader.readline(100) == b"two\n"
+        assert reader.readline(20) == b"y" * 20              # no newline within the limit
+        b.close()
+        assert reader.readline(100) == b"y" * 30 and reader.readline(100) == b""
+    finally:
+        a.close()
+
+
+def test_a_job_makes_its_work_folder_and_variables_file_new(broker, monkeypatch, tmp_path):
+    _sbatch(broker, ["--parsable", "job.sh"])
+    d = broker.root / "jobs" / "1"
+    shared = tmp_path / "shared-tmp"
+    shared.mkdir()
+    made = {}
+    monkeypatch.setattr(os, "execve", lambda path, argv, env: made.update(argv=argv))
+    monkeypatch.setattr(B, "fresh_session_keyring", lambda: True)
+    for name, value in {**_job_environ(501), "TMPDIR": str(shared)}.items():
+        monkeypatch.setenv(name, value)
+    B.job_run(str(d))
+    names = sorted(p.name for p in shared.iterdir())
+    assert len(names) == 2 and names[0].startswith("walls-job-vars-") and names[1].startswith("walls-work-")
+    assert (shared / names[1]).stat().st_mode & 0o777 == 0o700 and (shared / names[0]).stat().st_mode & 0o777 == 0o600
+    monkeypatch.setattr(B.secrets, "token_hex", lambda n: names[1].rsplit("-", 1)[1])   # the name is taken
+    (d / "started.job").unlink()
+    (d / "claim").unlink()
+    with pytest.raises(FileExistsError):
+        B.job_run(str(d))

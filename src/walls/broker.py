@@ -71,6 +71,13 @@ READ_TIMEOUT = 60.0
 COMMAND_TIMEOUT = 120.0
 #: Exit code the broker gives a Slurm command it stopped waiting for.
 TIMED_OUT = 124
+#: Exit code for a command that wrote more than `MAX_OUTPUT`.
+TOO_MUCH = 125
+#: The most one Slurm command may write (each of stdout and stderr).  A
+#: squeue --json record of one job is about 8 KiB here.
+MAX_OUTPUT = 64 * 1024 * 1024
+#: Seconds a client may spend sending one request and its script, in all.
+REQUEST_DEADLINE = 120.0
 #: Longest text of one argument, and most arguments, kept per request in ``broker.log``.
 LOG_ARG, LOG_ARGS = 200, 40
 #: Largest part of a job's wrapper log that ``walls-job-log`` returns.
@@ -730,6 +737,66 @@ def _masked(args: Sequence[str]) -> List[str]:
     return out
 
 
+def run_bounded(argv: Sequence[str], env: Dict[str, str], cwd: str, timeout: float,
+                limit: int) -> Tuple[int, bytes, bytes]:
+    """Run a command and return ``(exit code, stdout, stderr)``, with bounds on time and output.
+
+    A command that writes more than *limit* bytes to either stream is
+    killed, and the answer is `TOO_MUCH` with nothing of its output: a list
+    of jobs that was cut off must never pass for the whole list, since the
+    job counts rest on it.  One that takes longer than *timeout* seconds is
+    killed and answered with `TIMED_OUT`.
+
+    Raises
+    ------
+    OSError
+        If the command cannot be started.
+    """
+    name = os.path.basename(argv[0])
+    proc = subprocess.Popen(list(argv), env=env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    got: Dict[str, bytes] = {}
+    over = threading.Event()
+
+    def read(key: str, stream) -> None:
+        data = bytearray()
+        while True:
+            chunk = stream.read1(65536)
+            if not chunk:
+                break
+            data += chunk
+            if len(data) > limit:
+                over.set()
+                proc.kill()
+                break
+        got[key] = bytes(data)
+
+    readers = [threading.Thread(target=read, args=(k, s), daemon=True)
+               for k, s in (("out", proc.stdout), ("err", proc.stderr))]
+    for t in readers:
+        t.start()
+    timed_out = False
+    try:
+        proc.wait(timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        proc.kill()
+        proc.wait()
+    for t in readers:
+        t.join(5)       # a grandchild may keep a pipe open: its output is not waited for
+    for stream in (proc.stdout, proc.stderr):
+        try:
+            stream.close()
+        except (OSError, ValueError):
+            pass
+    if over.is_set():
+        return TOO_MUCH, b"", (f"walls: {name} wrote more than {limit >> 20} MiB, which a box cannot be "
+                               "given; ask for less (job ids, a shorter time range)\n").encode()
+    if timed_out:
+        return TIMED_OUT, b"", f"walls: {name} did not answer in time\n".encode()
+    return proc.returncode, got.get("out", b""), got.get("err", b"")
+
+
 class Peer:
     """The other end of a request, for requests that take long (``sbatch --wait``).
 
@@ -974,7 +1041,7 @@ class Broker:
     def _serve(self, conn: socket.socket) -> None:
         try:
             conn.settimeout(READ_TIMEOUT)
-            fh = conn.makefile("rb")
+            fh = _RequestReader(conn, REQUEST_DEADLINE)
             try:
                 cmd, cwd, args, env = _read_request(fh)
             except Refused as exc:
@@ -1017,13 +1084,9 @@ class Broker:
 
     def _run_command(self, argv: List[str], timeout: float = COMMAND_TIMEOUT) -> Tuple[int, bytes, bytes]:
         try:
-            res = subprocess.run(argv, env=clean_env(), cwd=str(self.root), stdin=subprocess.DEVNULL,
-                                 capture_output=True, timeout=timeout)
-        except subprocess.TimeoutExpired:
-            return TIMED_OUT, b"", f"walls: {os.path.basename(argv[0])} did not answer in time\n".encode()
+            return run_bounded(argv, clean_env(), str(self.root), timeout, MAX_OUTPUT)
         except OSError as exc:  # such as a command line too long to start the command with
             return 1, b"", _not_run(argv, exc)
-        return res.returncode, res.stdout, res.stderr
 
     def _log(self, cmd: str, args: List[str], code: int, err: bytes) -> None:
         args = _masked(args) if cmd == "sbatch" else args
@@ -2221,6 +2284,44 @@ def _b64(line: bytes) -> str:
         raise Refused("malformed request", kind="never") from exc
 
 
+class _RequestReader:
+    """Reads the lines of one request from a connection, under one deadline.
+
+    A time limit per read is not enough: a client that sends a byte now and
+    then would hold one of the few connections for as long as it likes.
+    Only the time spent waiting for the client counts, not the time the
+    broker takes itself (the rate limit, the lock, ``--wait``).
+    """
+
+    def __init__(self, conn: socket.socket, seconds: float) -> None:
+        self.conn = conn
+        self.left = seconds
+        self.buf = bytearray()
+
+    def readline(self, limit: int) -> bytes:
+        """Return one line with its newline, or at most *limit* bytes, or what came before the end."""
+        while True:
+            at = self.buf.find(b"\n")
+            if at >= 0 or len(self.buf) >= limit:
+                break
+            if self.left <= 0:
+                raise socket.timeout("the request took too long")
+            self.conn.settimeout(min(READ_TIMEOUT, self.left))
+            began = time.monotonic()
+            try:
+                data = self.conn.recv(65536)
+            finally:
+                self.left -= time.monotonic() - began
+                self.conn.settimeout(READ_TIMEOUT)   # for what is sent, and for whoever reads next
+            if not data:
+                break
+            self.buf += data
+        cut = min(at + 1 if at >= 0 else len(self.buf), limit)
+        line = bytes(self.buf[:cut])
+        del self.buf[:cut]
+        return line
+
+
 def _read_request(fh) -> Tuple[str, str, List[str], List[Tuple[str, str]]]:
     """Read a request: command name, working directory, arguments, environment."""
     total = 0
@@ -2495,7 +2596,11 @@ def job_argv(spec_dir: str, environ: Dict[str, str]) -> Tuple[List[str], str, st
                           lambda line: print(line, file=sys.stderr))
     image = argv.pop()
     tmp = os.path.realpath(environ.get("TMPDIR") or "/tmp")
-    work = os.path.join(tmp, "walls-work")
+    # Names nobody can make first: with a TMPDIR shared between jobs and users
+    # (plain /tmp) a fixed name could be another user's folder or link.
+    # `job_run` creates both, and fails if either is there already.
+    fresh = secrets.token_hex(8)
+    work = os.path.join(tmp, f"walls-work-{fresh}")
     argv[argv.index("--workdir") + 1] = work
     argv = [os.path.join(spec_path, "rcfile") + f":{RCFILE_IN_BOX}:ro" if a.endswith(f":{RCFILE_IN_BOX}:ro") else a
             for a in argv]
@@ -2522,7 +2627,7 @@ def job_argv(spec_dir: str, environ: Dict[str, str]) -> Tuple[List[str], str, st
         "WALLS_IN": slurm.expand_pattern(spec["input"], **names),
         "WALLS_APPEND": "1" if spec["append"] else "0",
     })
-    vars_path = os.path.join(tmp, "walls-job-vars")
+    vars_path = os.path.join(tmp, f"walls-job-vars-{fresh}")
     argv += [
         "--bind", os.path.join(spec_path, "script") + f":{JOB_SCRIPT_IN_BOX}:ro",
         "--bind", os.path.join(spec_path, "env") + f":{JOB_ENV_IN_BOX}:ro",
@@ -2559,8 +2664,9 @@ def job_run(spec_dir: str) -> None:
     scaffold = spec.get("scaffold")
     if scaffold:
         os.makedirs(scaffold, exist_ok=True)
-    os.makedirs(argv[argv.index("--workdir") + 1], exist_ok=True)
-    with open(vars_path, "w", encoding="utf-8", errors="surrogateescape") as fh:
+    os.mkdir(argv[argv.index("--workdir") + 1], 0o700)   # new: see `job_argv`
+    fd = os.open(vars_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as fh:
         fh.write(vars_text)
     if not fresh_session_keyring():
         # A spec without the key was written by a version that did not ask: not allowed.

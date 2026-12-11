@@ -991,7 +991,7 @@ installs or replaces your installed walls.
   leave: your own shell runs them). From the host `PATH` itself. A line at
   launch and in `walls doctor` that does not make `doctor` fail; one list
   in `walls doctor` together with the `PATH` lines of C23.
-- **C17. Broker robustness.** One deadline for a whole request and its
+- **C17. Broker robustness.** *Built 2026-12-11, unit tests; one real job to its end on a compute node after it (`proxyjob.py`, job 12607707).* One deadline for a whole request and its
   script, not applied to `--wait` or the lock wait; an upper bound on
   `sacct` and `squeue --json` output, where a list of live jobs that was
   cut off is a refusal, never a shorter list (the counts rest on it); a job

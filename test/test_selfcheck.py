@@ -112,7 +112,9 @@ def run_walls(env, args, cwd, python_args=(), pythonpath=SRC):
 
 def test_python_m_walls_is_refused_because_the_current_folder_is_on_the_module_path(env):
     r = run_walls(env, ["--version"], env["proj"])
-    assert r.returncode == 2 and "on Python's module path" in r.stderr and "python -P -m walls" in r.stderr
+    assert r.returncode == 2 and "on Python's module path" in r.stderr
+    # python -P exists from 3.11 on; the advice names it only there
+    assert ("python -P -m walls" in r.stderr) == (sys.version_info >= (3, 11))
 
 
 def test_a_planted_click_in_the_current_folder_is_not_imported(env):
