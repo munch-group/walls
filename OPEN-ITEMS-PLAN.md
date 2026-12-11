@@ -1,6 +1,6 @@
 # Plan for the open items
 
-Status (2026-12-11): version 9. C1 to C6 are built, E1, A1 and A3 are done, the decisions of D are taken (table in D, which overrides the question texts below it and every "until Dn" in the built steps). Nothing else is started. Version 8, after seven review
+Status (2026-12-11): version 10. C1 to C6 are built, E1, A1 and A3 are done, the decisions of D are taken (table in D, which overrides the question texts below it and every "until Dn" in the built steps). Nothing else is started. Version 8, after seven review
 rounds; the seventh found no major issue (see "Review history" at the end). It covers every entry of
 `OPEN-ITEMS.md` as it is in the working tree, including the holes the
 reviews found that were in no list (C1 to C7, C9, C11; listed in
@@ -63,8 +63,8 @@ below means whatever that list shows.
 - **S3. Code under test.** The harness runs walls from the worktree's own
   `src` at the commit under test (a pending job starts whatever code is at
   the path it was submitted with), given as an absolute path and with
-  `python -P`, so that the walled folder is not on Python's module path
-  (C5 refuses that). The harness and its scripts are in a second worktree,
+  `python -P` (`-I` on Python 3.9 and 3.10, which have no `-P`), so that the
+  walled folder is not on Python's module path (C5 refuses that). The harness and its scripts are in a second worktree,
   so that checking out `v0.3.4` in the first (B1) does not remove them.
 - **S4. No name-based killing, nothing of yours configured.** Clean up by
   recorded process number, job id and path; never `pkill`, `killall` or
@@ -72,8 +72,13 @@ below means whatever that list shows.
   with a private `SCREENDIR`. `walls push` tests run under a throwaway
   `HOME` and `XDG_CONFIG_HOME` (walls drops `GIT_CONFIG_GLOBAL` for its own
   git, so that variable protects only the harness's git). Every test that
-  changes `HOME` starts with a guard that checks `HOME`, `WALLS_HOME` and
-  `XDG_*`.
+  changes `HOME` starts with a guard that checks `HOME`, `WALLS_HOME`,
+  `XDG_*`, `PIXI_HOME`, `CONDA_*`, `PYTHONUSERBASE` and `GNUPGHOME`, runs
+  with `SSH_AUTH_SOCK` and `DBUS_SESSION_BUS_ADDRESS` unset and an
+  `XDG_RUNTIME_DIR` of its own, and compares a checksum of
+  `~/.pixi/bin/walls` and `~/.pixi/manifests` before and after. No test
+  starts or talks to a real agent of yours (ssh, gpg, the desktop keyring);
+  helpers and signing programs in tests are stand-in scripts.
 - **S5. Acceptance check of every script:** by `sacct`, no job of yours that
   the test ledger does not know ended CANCELLED in the run's time window.
   Checks of the user totals subtract the jobs of your real box.
@@ -88,7 +93,9 @@ below means whatever that list shows.
   Allowed (D13): B6 and B7 list and connect without sending anything. B6
   connects only to a listener whose owning process is shown to be yours and
   is not on the skip list (the harness, any tmux or screen server, the VS
-  Code server, ssh and its forwards, a debugger, any real box); a socket
+  Code server, ssh and its forwards, a debugger, `srun`, `salloc`,
+  `sbatch --wait` and `slurmstepd`, Jupyter and dask, the MCP servers of
+  this session, any real box); a socket
   without a visible owner is listed, not connected (a bare connect can use
   up a listener that takes one connection). Sending a request to the site's
   proxy is not allowed yet: D14.
@@ -115,7 +122,6 @@ below means whatever that list shows.
 | D12 | A parent of a `PATH` `bin` folder is mounted only for folders named in a setting (default `~/.pixi`). Not the recommendation; it changes what C3 built, as step C23. No environment is recognised by itself: that would mount parents nobody named. |
 | D13 | B6 and B7 may list and connect, both (S7). Up to 8 live test jobs for the runs S6 names. Author: Kasper Munch, with email. Version 0.4.0. Still yours: an interactive Claude session in a box, Claude Code through a relay, a real ssh session dropping, `walls push` to GitHub, the conda channel, the release itself. |
 
-Each has a recommendation; the step named waits for the answer.
 
 Open after the eighth review, for you:
 
@@ -545,7 +551,7 @@ The questions as they were asked:
   feature (python, pytest, click, tomli, tomli-w, git), a task `test-all`.
   The start check of C5 is switched off in the unit tests, so each
   environment also runs `python -m walls --version` once with and once
-  without `-P` in a walled folder.
+  without `-I` in a walled folder (`-P` exists from 3.11).
 - **A5. `tomli` in the conda recipe:** delete the entry as harmless.
 - **A6. `fetch.fsckObjects` in `walls push`,** and git's own reason shown
   when a fetch is refused (today it would read "is there such a branch?").
@@ -585,38 +591,46 @@ The questions as they were asked:
   and a requeued job runs its time limit again without being counted. The
   hole is in the job's own start: a job that finds its own `started` claim
   runs again. Fix: `--no-requeue`, and a job that finds itself restarted
-  (`SLURM_RESTART_COUNT` above 0) refuses to run when its claim was already
-  `started` (per task for arrays); a job requeued before it ever ran (a
-  failed prolog) has no such claim and runs. Check: `scontrol show job`
+  (`SLURM_RESTART_COUNT` above 0) refuses to run when it had started
+  before; a job requeued before it ever ran (a failed prolog) runs. The
+  claim is one file for all tasks of an array today, so "had started" gets
+  a marker of its own per task (`started.<task>`, made exclusively at the
+  start, pruned with the job's folder). Check: `scontrol show job`
   gives `Requeue=0`; a running test job requeued by hand from the host
-  prints the refusal and exits 1.
+  prints the refusal and exits 1 (if Slurm refuses to requeue a job with
+  `Requeue=0`, that is the result, and the refusal is unit-tested with the
+  variable set).
 
 ## C, the decided changes that come before B
 
 - **C23. Parents of `PATH` folders only when named** (D12). A new setting
-  `shell.path_parents`, global only, lists folders (default `~/.pixi`). A
-  `PATH` entry `.../bin` gets its parent mounted only when the entry is, or
-  lies inside, a named folder (`~/.pixi/envs/tmux/bin` is inside
-  `~/.pixi`); the guards of today stay (never the home itself, never a
-  parent that holds the walled folder). Every other `PATH` entry is mounted
-  by itself. Nothing is recognised by its contents. The project's own
+  `path.parents`, global only, lists folders (default `~/.pixi`). A `PATH`
+  entry `.../bin` gets its parent mounted only when that parent is, or lies
+  inside, a named folder, compared by real path (`~/.pixi/envs/tmux/bin`:
+  its parent is inside `~/.pixi`). Naming a `bin` folder itself names
+  nothing. The guards of today stay (never the home itself, never a parent
+  that holds the walled folder). Every other `PATH` entry is mounted by
+  itself. Nothing is recognised by its contents. The project's own
   environment lies in the walled folder and is not touched by this. What
   breaks until named: a conda installation or environment outside the
-  walled folder, `~/.cargo`, and similar; its `bin` holds links into a
-  parent that is not there. The launch names each `PATH` entry whose parent
-  was left out, once per folder, and `walls doctor` lists them with the
-  line that adds each. Job boxes follow the same rule through the argv the
-  broker stores; a job that was pending at the change keeps the mounts it
-  was submitted with. Stated as remaining: the default still shows a box
-  all of `~/.pixi`. Check with a real box, front end and compute node:
+  walled folder, `~/.cargo`, `~/.local` (mounted whole today because of
+  `~/.local/bin`), and similar; such a `bin` holds links into a parent that
+  is not there. The launch names each `PATH` entry whose parent was left
+  out, once per folder, and `walls doctor` lists them with the line that
+  adds each. Job boxes follow the same rule through the argv the broker
+  stores; a job that was pending at the change keeps the mounts it was
+  submitted with. Stated as remaining: the default still shows a box all of
+  `~/.pixi`. Check with a real box, front end and compute node:
   `~/.cargo/bin` on the `PATH` and `~/.cargo/credentials.toml` not
   readable; pixi global tools and `pixi run` in the project still work.
 - **C24. No box without a keyring of its own** (D11). One function, "own
   keyring or refuse", with a global-only setting `launch.allow_shared_keyring`
   to accept the shared one. Called wherever a box or a program from an
-  image is started: the launch, `walls doctor` (it runs the image's
-  programs for glibc and perl, today with no keyring call), `images.run`
-  (pull, build), `run_in_box`. A job's box cannot read the configuration,
+  image is started: the launch, `images.run` (pull, build), `run_in_box`.
+  `walls doctor` (it runs the image's programs for glibc and perl, today
+  with no keyring call) makes the call too, and when it fails prints a
+  failed line that names the setting, leaves out the probes of the image,
+  and goes on: it is the tool that has to explain the problem. A job's box cannot read the configuration,
   so the broker writes the setting's value into `spec.json`, and the job
   exits 1 with the reason when the call fails and the spec does not allow
   it; a spec without the key (a job submitted before) is treated as not
@@ -624,24 +638,28 @@ The questions as they were asked:
 - **C25. No Slurm access in a box that shares the host's processes** (D3).
   A global-only setting `slurm.allow_shared_pid`, default off. With Slurm
   access on and a box without a private process namespace, walls refuses
-  before it starts anything and names the setting and `--pid`;
-  `--dry-run` prints the same refusal. Shared is measured, not taken from
-  the configuration alone: after the box has started, the broker compares
-  the process namespace of the first client that connects with its own
-  and, when they are the same and the setting is off, answers every request
-  with the refusal (a site can make Apptainer ignore `--pid`; that cannot
-  be tried here, so a unit test with a stand-in). Job boxes are always
-  private and are measured the same way by the job's own start. The warning
-  of C2 and its changelog line go. Every `test/cluster` script that uses
-  Slurm access from the front end sets the setting in its own `WALLS_HOME`
-  and says so in its record.
+  before it starts the box and names the setting and `--private-pid`;
+  `--dry-run` prints the same refusal; the text that recommends
+  `--no-private-pid` today names the setting when Slurm access is on.
+  Shared is measured, not taken from the configuration alone, and measured
+  before any code of the box runs (a box could fake a later measurement by
+  connecting from a namespace it made itself): a probe with the box's own
+  flags, as the perl probe is run today, prints the link
+  `/proc/self/ns/pid` from the image's `readlink`; the same value as walls'
+  own means shared. A site can make Apptainer ignore `--pid`, which cannot
+  be tried here: a unit test with a stand-in. A job's box has no Slurm
+  access, so the rule does not apply to it. The warning of C2 and its
+  changelog line go. A `test/cluster` script that needs Slurm access from
+  the front end sets the setting in its own `WALLS_HOME` and says so in its
+  record, except where 0.3.4 reads the same configuration (B1, B10).
 - **C18a. Proxy variables without a password** (D7), for every box. In the
   environment built for Apptainer (`hostenv`, kind `box`, which probes,
   `run_in_box` and a job's start also use) and in `shell.env_pass`: a proxy
-  variable (http, https, ftp, all; both cases) whose value has an `@`
-  before the first `/` that follows an optional `scheme://` is left out.
-  That covers `user:pw@`, `token@`, percent-encoded forms and values
-  without a scheme. One line at launch names the variable, never the
+  variable (http, https, ftp, all; both cases; not `no_proxy`) whose value
+  has an `@` anywhere is left out. That covers `user:pw@`, `token@`,
+  percent-encoded forms, a `/` in the password and values without a
+  scheme. To pass such a value on purpose there is no way but a proxy
+  without a password; the documentation says so. One line at launch names the variable, never the
   value; `walls doctor` lists it. B5 does not gate this.
 - **C21. Small things decided in D8 and D9.** `TZ` into boxes and into the
   job's spec: the value of `TZ` when set, else the zone `/etc/localtime`
@@ -659,7 +677,10 @@ Under the rules of S. B5 first.
 - The full lock wait of 7 minutes, with walls stopped (STOP) while holding
   the lock, held open by the late-answering `sbatch` stand-in.
 - A box across midnight UTC (01:00 local), unattended.
-- walls 0.3.4 and this version on one ledger at once.
+- walls 0.3.4 and this version on one ledger at once. 0.3.4 refuses a
+  configuration with a key it does not know, so this ledger's
+  configuration holds none of the new keys, and the box of this version
+  runs on a compute node through `srun`, where it needs no setting.
 - A job submitted by this version and started by 0.3.4: submitted held by a
   dependency, then `v0.3.4` checked out at that same path (S3). The other
   direction is B10.
@@ -721,7 +742,8 @@ unreadable `submissions.json`; `walls-job-log 12_1` against task 10.
 - The keyring refusal of C24: a wrapper that refuses only the "join session
   keyring" operation with an error. (A filter on the whole call would also
   stop the box's own reads and prove nothing.) Refused without the setting,
-  started with it; the same for a job's box. And from a box with a keyring
+  started with it. A job's box cannot be given the wrapper (its
+  environment is empty): unit-tested only. And from a box with a keyring
   of its own: can it read your user keyring (`@u`)?
 - The images without `MIME::Base64` (24.04, 26.04, 27.04): a job to its end,
   a box on a compute node.
@@ -729,7 +751,8 @@ unreadable `submissions.json`; `walls-job-log 12_1` against task 10.
 **B5. Proxy.** Compute node and front end: which proxy variables the host
 and a box have, `curl` direct and through the proxy. The record holds the
 variable names and the proxy's host and port only; anything before an `@`
-is replaced before it is printed or written.
+is replaced before it is printed or written. With it: `walls image pull`
+(S1) on a compute node, through the proxy.
 
 **B6. Your own listeners** (allowed, within S7). List your abstract sockets
 and `localhost` listeners with their processes, on the front end and a
@@ -760,15 +783,20 @@ or moved by name to "stays open".
   `HOME`); the mount rules on a compute node; `shell.env_pass` with a
   comma.
 - C4: `walls push` to a local bare repository with a planted `git` and
-  `ssh` and with `GIT_SSH_COMMAND` set; a credential helper and commit
-  signing configured under the throwaway `HOME`; a job's box with
+  `ssh` and with `GIT_SSH_COMMAND` set; a credential helper and a signing
+  program configured under the throwaway `HOME`, both stand-in scripts that
+  only record that they were called (S4); a job's box with
   `APPTAINER_BIND` set at submission; `walls image pull` with
   `APPTAINER_CACHEDIR` (S1); `walls config edit` with `EDITOR` unset,
   through a pseudo-terminal with an editor stand-in first on the safe
   `PATH`.
-- C5: this version installed with `pip --user` under a throwaway `HOME`,
-  and with pixi global and conda into prefixes of the test's own; each
-  starts a box, and each refuses once its prefix is walled.
+- C5: this version installed with `pip --user` under a throwaway `HOME`
+  and `PYTHONUSERBASE`, and with `pip` into a virtual environment inside a
+  walled folder; each starts a box where it should, and refuses once its
+  place is walled. Not run: pixi global (it installs into `~/.pixi`, where
+  your installed walls is, unless `PIXI_HOME` is set, and needs a built
+  package of this version) and conda (not on this host); both go to "stays
+  open" as yours, with the release.
 - C6: a build that finishes (a small definition, Apptainer's temporary
   folder outside the home, no time limit of mine shorter than 30 minutes);
   `--allow-box-file` to its end through a pseudo-terminal.
@@ -787,8 +815,10 @@ first launch of 0.4.0 writes into the record from an old ledger, seen on a
 copy of a ledger, never on `~/.walls`. The result is a section "Upgrading
 from 0.3.x" in `CHANGELOG.md` and the README: let pending jobs of walled
 folders finish or cancel them, end running boxes, then upgrade; and what
-happens to a job when this is not done. Nothing here installs or replaces
-your installed walls.
+happens to a job when this is not done. The 0.3.4 part runs first, on a
+configuration without the new keys; the documentation says that 0.3.4 no
+longer starts on a `WALLS_HOME` once a new key is set. Nothing here
+installs or replaces your installed walls.
 
 ## C, second part
 
@@ -806,9 +836,9 @@ your installed walls.
   jobs keeps its lines `%i|%T|%k`, with the comment `walls:N` as before (a
   0.3.4 broker runs its own `squeue` and needs only the comment). The
   working folder is never taken from those lines: a folder name is free
-  text and could carry a line of its own. For each job with a `walls:N`
-  comment the broker asks `squeue --json` (or `-h -j ID -o %Z`, the whole
-  output compared with the one expected path), once per job and kept. Used
+  text and could carry a line of its own. One `squeue --me --json` per listing gives every job's working folder
+  exactly, in one call inside the lock (bounded as in C17; a listing that
+  cannot be read is a refusal). Used
   for: ghosts and their cancelling, the folder of a job without `jobid`,
   pruning, and which jobs `scancel` may touch (C14 narrows that further).
   Jobs of other ledgers still count for the user cap. Check: two
@@ -848,15 +878,21 @@ your installed walls.
   check that Claude Code and `pixi` still run; if it shows no write, one
   line in the documentation.
 - **C13. A box without network.**
-  (a) Now (D6a): `apptainer.network = none`, off by default, built in the
-  one place that builds the box's command, so a job's box has it too (the
-  job's template is made from that command): a box without network cannot
-  get it back through `sbatch --wrap`. Left out with it: the proxy
-  variables. `walls claude install` and `update` need the network and say
-  so when the setting is on, and run with network only when asked with a
-  flag. Check on the cluster: `curl` fails in the box and in a job of the
-  box. Waits only for B7's first half (that the flags work here without
-  root).
+  (a) Now (D6a): `apptainer.network = none`, global only and off by
+  default. Global only because all boxes share one box home: with the
+  setting on for one folder alone, its agent would write the shared
+  `.bashrc` and the next box of another folder would run that with
+  network. Built in the one place that builds the box's command, so a
+  job's box has it too (the job's template is made from that command): a
+  box without network cannot get it back through `sbatch --wrap`. The
+  box's Slurm client talks to the broker over a socket file and keeps
+  working. With the setting on, `--net`, `--network`, `--network-args` and
+  `--dns` in `apptainer.extra_args` are refused, and the proxy variables
+  are left out. `walls claude install` and `update` need the network: with
+  the setting on they refuse, unless asked with a flag whose question says
+  that code from the box home then runs with network. Check on the
+  cluster: `curl` fails in the box and in a job of the box. Waits only for
+  B7's first half (that the flags work here without root).
   (b) After D6b: job boxes without network by default, or not.
   (c) `walls doctor` names your own listeners on this host (after B6).
 - **C14. Per folder: `scancel`, `scontrol show job`, `walls-job-log`, and
@@ -874,15 +910,16 @@ your installed walls.
   ways to name a field, and many fields carry a command line or a path).
   Allowed are the `squeue -o` letters, `-O` names and `sacct` fields on a
   list in the code (ids, names, state, times, resources, partition,
-  account, QOS, reason, node list, exit code; the comment only for jobs of
-  this folder); a sacct name is expanded from its prefix before it is
-  looked up; anything else is refused naming the field. Never shown for
+  account, QOS, reason, node list, exit code; not the comment, which a
+  box reads for its own job with `scontrol show job`); a sacct name is expanded from its prefix before it is
+  looked up; anything else is refused naming the field (`sacct -o ALL` among the tests). Never shown for
   any job: command, submit line, working folder, standard input, output and
   error paths, the script, admin and system comments, `extra`, the
   container. `--yaml` is refused. `--json` is read by the broker and
   written again from allowed keys only. A box reads those fields for its
   own job with `scontrol show job`. The default formats, and the calls gwf
-  makes, are on the list; a `test/cluster` script runs gwf's `status` and
+  makes (`squeue --format=%i;%t`, `sacct --format=jobid,state`), are on
+  the list; a `test/cluster` script runs gwf's `status` and
   `cancel` in a box against it. This changes what a tool in the box sees:
   changelog.
 - **C15. `env` of finished jobs** (D5: names only). The names go to a new
@@ -951,7 +988,11 @@ clipboard sequences a box prints. The network until the relay is built: a
 box has all of it or none. Shared libraries are reported, not checked at
 launch. A box reads everything under a named `PATH` parent (`~/.pixi` by
 default). The limits of D8. `walls --image ./env.sif` in a walled folder no
-longer works. Whatever of B9 could not be run, by name. Yours (D13): real
+longer works. An installation whose container program is `singularity`. How Apptainer
+itself reads odd spellings of a definition file; a definition file in a
+folder never walled; the image a registry `From:` names is run as it
+comes. Installs with pixi global and conda (yours, with the release).
+Whatever else of B9 could not be run, by name. Yours (D13): real
 terminals, GitHub, the conda channel, the release.
 
 ## Review history
@@ -1020,3 +1061,12 @@ terminals, GitHub, the conda channel, the release.
   undone by a job unless the job's box has it; the keyring refusal missing
   on three paths; B7 asked the proxy for more than S7 allowed (D14); D4's
   period had no start. Checked by me: job 12439592 ended on 2026-12-10.
+- **Round 9, one reviewer, 5 major findings, all taken.** C25's measurement
+  could be faked by a box (it is a probe before the box starts now);
+  `network = none` for one folder is undone through the shared box home
+  (global only now); B9 would have installed with pixi global into
+  `~/.pixi`, where the installed walls is, and would have started or
+  reached your gpg agent and desktop keyring (not run, and stand-ins); the
+  two-version run of B1 cannot share a configuration with a key 0.3.4 does
+  not know. Checked by the reviewer: gwf calls only two plain forms of
+  `squeue` and `sacct`, which C14's list allows.
