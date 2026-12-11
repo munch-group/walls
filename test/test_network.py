@@ -113,3 +113,16 @@ def test_doctor_names_the_users_own_listeners(env: dict, monkeypatch: pytest.Mon
     cfg["apptainer"]["network"] = "none"
     assert "have none" in P._listener_check(cfg)[1]
     del P._listeners_for_test
+
+
+def test_a_warning_for_path_folders_a_box_can_write(env: dict) -> None:
+    """Plan C16: walls runs nothing from them, the user's own shell does."""
+    tools = env["proj"] / "tools" / "bin"
+    tools.mkdir(parents=True)
+    made = launch(env, {}, {"PATH": f"{tools}:/usr/bin:{env['proj']}/x y/bin"})
+    note = cli_module.writable_path_note(made.left_out)
+    assert note and "2 folder(s)" in note and str(tools) in note and "your own shell does" in note
+    assert cli_module.writable_path_note(launch(env, {}, {"PATH": "/usr/bin:/bin"}).left_out) is None
+    many = [f"PATH entry /p/{n} is not used for host programs: a box can write there" for n in range(5)]
+    assert "and 2 more" in cli_module.writable_path_note(many)
+    assert cli_module.writable_path_note(["HTTPS_PROXY is not handed to the box: ..."]) is None

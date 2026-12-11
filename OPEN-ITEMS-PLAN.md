@@ -987,7 +987,7 @@ installs or replaces your installed walls.
   removed with the job's. Stated as remaining: `spec.json` keeps the
   arguments the box gave, and snapshots or backups of the file system keep
   what was there.
-- **C16. A warning for host `PATH` folders a box can write** (what C3 and C4
+- **C16. A warning for host `PATH` folders a box can write** *(built 2026-12-11, unit test; `walls doctor` listed these folders already, as `host programs:` lines)* (what C3 and C4
   leave: your own shell runs them). From the host `PATH` itself. A line at
   launch and in `walls doctor` that does not make `doctor` fail; one list
   in `walls doctor` together with the `PATH` lines of C23.

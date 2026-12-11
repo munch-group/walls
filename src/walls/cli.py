@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
 from typing import List, Optional, Sequence
@@ -274,6 +275,9 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
         glibc_warning = G.launch_warning(G.host_glibc(), have)
         if glibc_warning:
             warnings.append(glibc_warning)
+    writable = writable_path_note(launch.left_out)
+    if writable:
+        warnings.append(writable)
     for w in warnings:
         click.echo(_shown(f"walls: warning: {w}"), err=True)
     if launch.path_alone and (dry_run or _first_time_told(launch)):
@@ -295,6 +299,27 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
                     "'walls config set slurm.allow_shared_pid true --global', or start it with "
                     "'walls --no-slurm'.")
         _fail(msg)
+
+
+#: How `walls.hostenv.build` words a PATH entry it leaves out.
+_PATH_NOTE = re.compile(r"PATH entry (.*) is not used for host programs: a box can write there")
+
+
+def writable_path_note(left_out: Sequence[str]) -> Optional[str]:
+    """One warning for the folders on the host ``PATH`` that a box can write, or None.
+
+    walls itself does not run programs from them (`walls.hostenv`).  The
+    user's own shell does: a box can put a program called ``ls`` or ``git``
+    there, and the next command the user types on the host runs it.
+    """
+    entries = [m.group(1) for m in map(_PATH_NOTE.fullmatch, left_out) if m]
+    if not entries:
+        return None
+    shown = ", ".join(entries[:3]) + (f" and {len(entries) - 3} more" if len(entries) > 3 else "")
+    return (f"your PATH has {len(entries)} folder(s) that a box can write ({shown}). walls runs nothing from "
+            "there, but your own shell does: a box can put a program there under the name of a command you "
+            "use. Take them off your PATH on the host, or do not wall the folder they are in. "
+            "'walls doctor' lists them.")
 
 
 def _alone_note(alone: list) -> str:
