@@ -4,6 +4,7 @@
 
 ### Other changes
 
+- `walls doctor` has a `network:` line that names your own programs listening on the host (program and port), since a box with the host's network can connect to them.
 - New global setting `apptainer.network`: `none` starts every box without network, and the box of every job a box submits. The Slurm commands in a box keep working. `walls claude install` and `update` then need `--with-network`. Off by default.
 - A box and the jobs it submits run in the host's time zone (`TZ` is set from the host's `TZ` or `/etc/localtime`). Before, a box was on UTC. The daily Slurm limits still count by UTC days.
 - The default image source is a fixed release, `docker://mcr.microsoft.com/devcontainers/base:ubuntu26.04`. Before it was the tag `ubuntu`, which follows the newest Ubuntu LTS, so a pull could give another system from one day to the next. An image already pulled is not changed.

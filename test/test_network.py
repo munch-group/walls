@@ -87,3 +87,29 @@ def test_the_installer_needs_a_flag_and_a_yes(env: dict, monkeypatch: pytest.Mon
         ran.clear()
     assert run(walls, ["config", "set", "apptainer.network", "host", "--global"]).exit_code == 0
     assert run(walls, ["claude", "update"]).exit_code == 0 and ran == ["host"]
+
+
+SS = '''tcp   LISTEN 0 512 127.0.0.1:35001 0.0.0.0:* users:(("jupyter-lab",pid=11,fd=6))
+tcp   LISTEN 0 128 0.0.0.0:22 0.0.0.0:*
+tcp   LISTEN 0 128 [::1]:8787 [::]:* users:(("dask sched\\x1b[31m",pid=12,fd=6))
+u_str LISTEN 0 128 @/tmp/.X11-unix/secret-name 123 * 0 users:(("Xvfb",pid=13,fd=3))
+u_str LISTEN 0 128 /run/user/1/bus 124 * 0 users:(("dbus-daemon",pid=14,fd=3))
+'''
+
+
+def test_doctor_names_the_users_own_listeners(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Plan C13(c): what a box with the host's network can connect to."""
+    assert P.own_listeners(lambda: SS) == [("jupyter-lab", "port 35001"), ("dask sched\\x1b[31m", "port 8787"),
+                                           ("Xvfb", "an abstract socket")]
+    cfg = C.effective({}, str(env["proj"]))
+    monkeypatch.setattr(P, "own_listeners", lambda: P.__dict__["_listeners_for_test"])
+    P._listeners_for_test = [("jupyter-lab", "port 35001"), ("dask sched\x1b[31m", "port 8787")]
+    ok, line = P._listener_check(cfg)
+    assert ok is None and "jupyter-lab (port 35001)" in line and "\x1b" not in line and "secret-name" not in line
+    P._listeners_for_test = []
+    assert P._listener_check(cfg)[0] is True
+    P._listeners_for_test = None
+    assert P._listener_check(cfg)[0] is None                     # never a failure
+    cfg["apptainer"]["network"] = "none"
+    assert "have none" in P._listener_check(cfg)[1]
+    del P._listeners_for_test

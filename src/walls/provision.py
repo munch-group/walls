@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import getpass
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 from . import config as C
 from . import glibc as G
@@ -251,6 +252,67 @@ def _process_check(private_pid: bool) -> Tuple[Optional[bool], str]:
     return True, "host processes: a box has its own process namespace and cannot see or signal them"
 
 
+def own_listeners(run: Optional[Callable[[], str]] = None) -> Optional[List[Tuple[str, str]]]:
+    """The user's own programs that listen on this host where a box could connect.
+
+    From ``ss -H -lntxp``, which names the owning program only for the
+    user's own sockets: TCP listeners and abstract unix sockets.  A unix
+    socket that is a file is left out (a box reaches it only inside a
+    mount).
+
+    Returns
+    -------
+    :
+        ``(program, where)`` pairs, where is ``port N`` or ``an abstract
+        socket`` (its name is not given: it can hold anything), or None if
+        ``ss`` could not be run.
+    """
+    try:
+        # found on the safe PATH only: a folder a box can write is never searched
+        text = run() if run else subprocess.run(
+            [hostenv.find("ss"), "-H", "-lntxp"], capture_output=True, text=True, timeout=20,
+            stdin=subprocess.DEVNULL, env=hostenv.build("plain")).stdout
+    except (OSError, subprocess.SubprocessError, hostenv.HostProgramError):
+        return None
+    found: List[Tuple[str, str]] = []
+    for line in text.splitlines():
+        owner = re.search(r'users:\(\("([^"]*)",pid=\d+', line)
+        fields = line.split()
+        if not owner or len(fields) < 5:
+            continue
+        if fields[0].startswith("tcp"):
+            where = "port " + fields[4].rpartition(":")[2]
+        elif fields[4].startswith("@"):
+            where = "an abstract socket"
+        else:
+            continue
+        found.append((owner.group(1), where))
+    return found
+
+
+def _listener_check(cfg: C.Config) -> Tuple[Optional[bool], str]:
+    """Say which of the user's own programs a box could connect to on this host; never a failure."""
+    if cfg["apptainer"].get("network", "host") == "none":
+        return True, "network: boxes have none (apptainer.network is 'none')"
+    found = own_listeners()
+    if found is None:
+        return None, ("network: a box has the network of this host; could not list your own listening "
+                      "programs ('ss' did not run)")
+    if not found:
+        return True, ("network: a box has the network of this host; none of your own programs listens "
+                      "here right now")
+    shown = ", ".join(f"{_plain(name)} ({where})" for name, where in found[:8])
+    more = f" and {len(found) - 8} more" if len(found) > 8 else ""
+    return None, (f"network: a box has the network of this host and can connect to your own programs that "
+                  f"listen here: {shown}{more}. One that asks for no password or token does what the box "
+                  "tells it. 'walls config set apptainer.network none --global' takes the network away.")
+
+
+def _plain(text: str) -> str:
+    """A program's name with only letters, digits and a few signs kept (it is the program's to choose)."""
+    return re.sub(r"[^A-Za-z0-9._+-]", "?", text)[:32]
+
+
 def _glibc_check(cfg: C.Config, image: Path, path_entries: List[str],
                  probe: bool = True) -> Tuple[Optional[bool], str]:
     """Check the host ``PATH`` programs available in a box against the image's glibc.
@@ -345,6 +407,7 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
                                   "on the host (bash for aliases and prompt, git for 'walls push'): a box "
                                   "can change what runs there"))
         out.append(_process_check(launch.private_pid))
+        out.append(_listener_check(cfg))
         if cfg["path"]["mount_host_path"]:
             out.append((True, f"host PATH: {len(launch.path_mounts)} read-only mount(s)"))
             for entry, parent in launch.path_alone:

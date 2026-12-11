@@ -5,6 +5,22 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: the user's own listeners (plan B6)
+
+`python test/cluster/listeners.py DIR` on the front end and, through `srun`,
+on a compute node. Process numbers, program names and ports only.
+
+| Host | Own TCP or abstract listeners | Own unix sockets that are files | Of other users, not touched |
+|---|---|---|---|
+| front end | 1: pid 3373290, `claude`, port 35001 | 8 | 2054 |
+| compute node | 1: pid 3986606, `python`, port 40969 | 6 | 135 |
+
+Both listeners belong to this session's own process tree and were not
+connected to, so no connection was made at all. Neither holds an argument
+that looks like a secret. The result says what was listening at that
+moment, not what a box can reach on another day; `walls doctor` now prints
+the same list (`network:` line, seen on the front end).
+
 ## 2026-12-11: a box handles its own folder's jobs and sees no command or folder (plan C14)
 
 `python test/cluster/perfolder.py DIR` on a compute node through `srun`, one

@@ -798,7 +798,7 @@ variable names and the proxy's host and port only; anything before an `@`
 is replaced before it is printed or written. With it, after D14(a): `walls image pull`
 (S1) on a compute node, through the proxy.
 
-**B6. Your own listeners** (allowed, within S7). List your abstract sockets
+**B6. Your own listeners** (allowed, within S7). *Run 2026-12-11 on both hosts (`test/cluster/listeners.py`, `TESTED.md`): one listener of yours on each, both of this session, so nothing was connected to.* List your abstract sockets
 and `localhost` listeners with their processes, on the front end and a
 compute node; from a box, connect to each that S7 allows, without sending.
 One that accepts and whose secret is absent, or readable by the box (a
@@ -947,7 +947,7 @@ installs or replaces your installed walls.
   cluster: `curl` fails in the box and in a job of the box. Waits only for
   B7's first half (that the flags work here without root).
   (b) *Answered 2026-12-11 (D6b): jobs follow the box. Nothing to build.*
-  (c) `walls doctor` names your own listeners on this host (after B6).
+  (c) *Built 2026-12-11: a `network:` line in `walls doctor`, a warning that never fails it; seen on the front end.* `walls doctor` names your own listeners on this host (after B6).
 - **C14. Per folder: `scancel`, `scontrol show job`, `walls-job-log`, and
   what `squeue` and `sacct` show** (D4). *Built 2026-12-11; run on a compute node (`test/cluster/perfolder.py`, `TESTED.md`). gwf itself was not run: its two calls were.*
   The three commands work only on jobs of this ledger (C9) whose recorded
