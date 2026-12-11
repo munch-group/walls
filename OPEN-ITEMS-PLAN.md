@@ -132,7 +132,7 @@ below means whatever that list shows.
 | D3 | Refuse Slurm access in a box that shares the host's processes, unless a setting allows it. This replaces the warning built with C2 (step C25). B3 still runs, to document. |
 | D4 | Build C14. Jobs without a recorded folder are allowed until `slurm.keep_days` has passed once. `squeue` and `sacct` hide the submit line and working folder of jobs from other folders. |
 | D5 | Names only. |
-| D6 | (a) build `apptainer.network = none`; (b) decide after B7; (c) write the relay's plan, with review. |
+| D6 | (a) build `apptainer.network = none`; (b) answered 2026-12-11 after B7: no default of its own, a job's box has the network of the box that submitted it (as built in C13a); (c) write the relay's plan, with review. |
 | D7 | Proxy variables go to boxes and job boxes, except a value that holds `user:password@`, which is left out with a line saying so (C18a, C18b). |
 | D8 | Build `TZ`. Limits, stated in the documentation with the README's "yet" removed: relayed `srun`, GPUs, `scontrol` beyond `show job`, a read-only push clone in the box, a warning for git run on the host. |
 | D9 | Pin a release for the `ubuntu` image. |
@@ -155,7 +155,7 @@ Open after the eighth review, for you:
   for `github.com:443` and `github.com:22`, and nothing else?
   Until you answer, those runs are left out and listed as not run, and the
   relay's plan states what the proxy accepts as unknown.
-- **D6b and D10** stay open until B7 and B3.
+- **D10** stays open until B3. D6b is answered (see the table).
 
 The questions as they were asked:
 
@@ -946,7 +946,7 @@ installs or replaces your installed walls.
   set` says so and points to `walls slurm jobs`. Check on the
   cluster: `curl` fails in the box and in a job of the box. Waits only for
   B7's first half (that the flags work here without root).
-  (b) After D6b: job boxes without network by default, or not.
+  (b) *Answered 2026-12-11 (D6b): jobs follow the box. Nothing to build.*
   (c) `walls doctor` names your own listeners on this host (after B6).
 - **C14. Per folder: `scancel`, `scontrol show job`, `walls-job-log`, and
   what `squeue` and `sacct` show** (D4).
