@@ -738,7 +738,7 @@ Under the rules of S. B5 first.
   takes late stays pending until the next submission; `walls-limits` shows
   the user's totals over all folders.
 
-**B2. The fixes of the third Slurm review**, from a box against a real
+**B2. The fixes of the third Slurm review** *(run 2026-12-11, `test/cluster/review3.py`, `TESTED.md`)*, from a box against a real
 broker: `broker.log` bounded under a flood; a `--wait` client that sends
 bytes; a job whose `.bashrc` keeps the wrapper log open; control characters
 in `walls slurm log` and `jobs`; a job name with a line break; a read-write

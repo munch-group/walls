@@ -5,6 +5,27 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: the fixes of the third Slurm review, from a box (plan B2)
+
+`python test/cluster/review3.py DIR` on a compute node, twice. The first
+run stopped in its first case at my time limit of 25 minutes: a refused
+request takes about a second in a box here. By then `broker.log` had been
+rotated once at 1 MiB (`broker.log.1`, 1048608 bytes) and held 182 lines
+more; no third file. The second run left the flood out (`noflood`):
+
+- `squeue` with an escape sequence in an option: refused, exit 1. A job
+  name with a line break: "refused (never)", 77. `walls slurm log` and
+  `walls slurm jobs` printed no escape or bell character.
+- An array of tasks 1 and 10: `walls-job-log ID` shows two task logs,
+  `walls-job-log ID_1` one, without the header of the other.
+- `submissions.json` unreadable: "refused (later)", 75, nothing submitted.
+- `--rw` on the folder walls runs from, with Slurm access: refused.
+- `TMPDIR` and `XDG_RUNTIME_DIR` inside the walled folder: the box started,
+  its Slurm commands answered, and nothing was put into that folder.
+- `sbatch --wait` with 200 kB piped into it: waited, exit 0.
+- A job whose `.bashrc` in the box home leaves a `sleep 120` behind:
+  the job ended and `sbatch --wait` returned 0 within 100 seconds.
+
 ## 2026-12-11: the Slurm limits in real boxes (plan B1)
 
 `python test/cluster/limits.py DIR [CASE ...]` on compute nodes through
