@@ -627,8 +627,12 @@ Not fixed, recorded in OPEN-ITEMS.md:
   for a symlink in between is not rechecked.
 - The read-back check passes a job it cannot read. On a front end, where
   the box can signal host processes, the box can make that happen.
-- The per-user lock has no timeout; on a front end a box can stop the walls
-  process that holds it and so block other boxes' submissions.
+- The per-user lock had no timeout. It has one now (`LOCK_WAIT` in
+  `src/walls/broker.py`): a submission waits for the lock for at most 420
+  seconds (7 minutes: three command timeouts of 120 seconds and 60 more)
+  and is then refused (`later`) with the host and process number of the
+  holder. What is left: on a front end a box can stop the walls process
+  that holds the lock, and so delay other boxes' submissions by that wait.
 - The environment a box submits with is kept in plain text in the job's
   record for `keep_days`, secrets in it included.
 - Large `sacct` queries and `--json` output are allowed and held in memory.

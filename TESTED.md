@@ -2,8 +2,8 @@
 
 Records of checks that started real boxes or submitted real jobs, newest
 first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
-`test/cluster/`. (The records of earlier runs are still in `OPEN-ITEMS.md`
-and move here with step E2 of `OPEN-ITEMS-PLAN.md`.)
+`test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
+2026-12-11 are in the last section, "Earlier records".
 
 ## 2026-12-10: a box with Slurm access after plan steps C2 to C6
 
@@ -169,3 +169,523 @@ Unit tests only, and a read of the real `~/.walls` without writing: seeding
 would record `/home/kmt/phasic`; the scratch folders identify
 `/home/kmt/walls` and `/faststorage/project/baboons_v3_calling` for paths
 inside them.
+
+## Earlier records (moved from OPEN-ITEMS.md on 2026-12-11)
+
+These records were kept in `OPEN-ITEMS.md` until step E2 of
+`OPEN-ITEMS-PLAN.md`. They are in the order they had there, one entry per
+item, in the words they had there. What is still open for each item stayed
+in `OPEN-ITEMS.md`. An entry marked "removed" has nothing open any more and
+is no longer in that file.
+
+### Interactive box and `walls setup`
+
+On the cluster (Apptainer 1.5.5, `universal-linux` image) these work: `walls
+doctor`, `walls --dry-run`, `walls claude install`, and a non-interactive
+launch (`walls --host-path -- true`), which also shows that the
+`/walls/bashrc` mount point works there. For the prompt mirrored from the
+host (`shell.prompt = host`), reading the host's `PS1` was run for real, but
+the result was not looked at in an interactive box.
+
+### The `ubuntu` default image
+
+`docker://mcr.microsoft.com/devcontainers/base:ubuntu` (298 MB as a `.sif`;
+Ubuntu 26.04.1, glibc 2.43 when pulled on 2026-12-04) was pulled by hand on
+the cluster front end, and a non-interactive box on it (`walls
+--no-private-pid --image ... -- claude --version`) ran an already installed
+Claude Code. The `walls setup` prompt and the plain `walls image pull` are
+covered only by unit tests with a stand-in for Apptainer. The tag follows
+the newest Ubuntu LTS, so the image changes when a new one is released.
+
+### Move into `~/.walls`
+
+`walls setup` moves the files of an earlier version (`~/claude-home`,
+`~/claude-work`, `~/.config/walls`, `~/.local/share/walls/images`) into
+`~/.walls`. Covered by unit tests only: it has not been run on a real
+install.
+
+### glibc check against an older image
+
+The launch warning and the `walls doctor` list were only run for real
+against an image whose glibc (2.39) is newer than the host's (2.34), where
+there is nothing to report. The case with an older image is covered by unit
+tests and by faking the remembered image version, not by a real older image.
+
+### glibc launch warning on hosts with backported symbols
+
+The launch warning compares the host's glibc version with the image's. RHEL
+9 reports 2.34 but some of its programs (`/usr/bin/cc`) ask for `GLIBC_2.35`
+symbols. `walls doctor` reads each program and is not affected.
+
+### Host PATH on by default (since 2026-12-04)
+
+`path.mount_host_path` now defaults to `true`. Checked only by the unit
+tests and by `walls --dry-run` on the cluster front end.
+
+### `mounts.workdir = host` (the default since 2026-12-04)
+
+Mounting the walled folder at its own host path (so `$PWD` matches inside
+and outside) was checked by hand on the cluster front end with
+`--no-private-pid`, both for a project directly under the home and for a
+deep path (`~/a/b/proj`): `$PWD` and `getcwd()` report the real path, the
+folder is read-write, the scaffolded parent folders are read-only (a write
+there fails with "Read-only file system" instead of vanishing on exit),
+writes into the folder persist, and nothing leaks to the host or is left in
+the box home folder (then `~/claude-home`, now `~/.walls/home`). A deep path
+outside the home (e.g. `/scratch/...`) is covered only by unit tests, since
+such a top-level directory cannot be created here without root.
+
+### Empty session keyring for a box (since 2026-12-07)
+
+Checked for real on a cluster compute node: a key put in the host shell's
+session keyring, or in the persistent keyring linked from it, was readable
+from a box of walls 0.3.1 and not from a box started from the patched
+source. A real Kerberos ticket was not tried (the cluster has no realm
+configured). The `keyctl` call number is looked up per machine type; only
+`x86_64` was run.
+
+### Tests that need a folder outside `/tmp`
+
+`test_host_path_entries_inside_the_walled_folder`,
+`test_workdir_default_is_the_host_path` and
+`test_workdir_host_scaffolds_deep_path` fail where pytest's temporary folder
+is under `/tmp` (seen on the cluster on 2026-12-07, before any change of
+that day): the walled folder then "lives under the system directory /tmp"
+and is refused.
+
+### Slurm access from a box (`slurm.enabled`): what has been run for real (removed)
+
+2026-12-07, Slurm 25.11, boxes on a front end with `--no-private-pid` unless
+said otherwise, jobs on compute nodes.
+
+*Submitting:* a script file, `--wrap`, a script with arguments with spaces,
+the box's exported environment, `--output`/`--error` patterns,
+`SLURM_SUBMIT_DIR`, exit codes, an array (`--wait` returns the highest exit
+code of its tasks), bytes that are not UTF-8 in a script and in a variable,
+a job with extra read-only and read-write mounts (reads the first, cannot
+write it, writes the second). A job's box has a private process namespace,
+no host paths, no Slurm access, and holds no descriptor of Slurm's log
+outside the box.
+
+*Limits:* the live-job limit, also with two boxes submitting at the same
+time (exactly 4 of 8 accepted); the daily limit; the read-back check, run by
+hand against a real held job with limits below and above it (time, CPUs,
+memory).
+
+*Other commands:* `squeue` (plain and gwf's form), `sinfo`, `sacct`, `sbatch
+--test-only`, `sbatch --wait` (exit code; interrupted: the job runs on),
+`scancel` (the script's TERM trap runs), `scontrol show job` for a job and
+for an array, `walls-job-log`, and the refusals (unknown option, over a
+limit, a job not from a box, another user's jobs, arguments with line
+breaks).
+
+*Your other jobs:* a held array of 100 tasks submitted outside any box did
+not disturb counting or submitting.
+
+*Box on a compute node* (through `srun`, private process namespace): Slurm
+commands, `sbatch --wait`, and nothing of the enclosing job's `SLURM_*` in
+the box or the submitted job.
+
+*Interactive box with walls as its parent* (through a pseudo-terminal): a
+Slurm command, Ctrl-C ends the command and not the box, the exit code comes
+through, the run folder is removed.
+
+*Installations:* `WALLS_HOME` set elsewhere; walls in a virtual environment;
+`slurm.bin_dir` pointing at another folder and at a missing one; an image
+without perl (refused with the reason).
+
+*On the host:* `walls slurm jobs`, `walls slurm log`, `walls slurm prune`,
+pruning when a box starts, the `walls doctor` line.
+
+### gwf through the broker (run for real, 2026-12-07)
+
+gwf 3.0.0 from a pixi environment inside the walled folder and from one
+outside it (mounted read-only), and gwf 2.1.1: `gwf run`, `gwf status` from
+submitted to completed, a target that depends on another, `gwf cancel`, `gwf
+logs` with content (stdout and stderr), and a workflow of 6 targets under a
+limit of 4 live jobs (gwf stops at the fifth with walls' message; a second
+`gwf run` submits the rest). gwf 1.7.2 was run on 2026-12-10, see the record
+of the Slurm limits below.
+
+### Slurm access from a front end
+
+A front end needs `--no-private-pid` (no new `/proc` there), so the box can
+see all host processes and signal the user's own, the walls process that
+runs the broker among them. Tried from such a box against the walls process:
+its environment, memory, memory map, working folder, root folder and open
+files could not be read (only the numbers of its file descriptors can be
+listed). Signalling it was not tried: killing it ends Slurm access for that
+box, and stopping it while it holds the ledger lock delays other boxes'
+submissions until the lock wait runs out (7 minutes), after which they are
+refused with the holder named.
+
+### Slurm access: what cannot be run for real here
+
+An `sbatch` that the controller itself answers too late was run only with a
+stand-in `sbatch` that answers late (see the record of the Slurm limits
+below). For a controller-side submit filter that changes a job, the
+read-back was only run by hand against a job submitted with larger values.
+All cases of this item are covered by unit tests with a stand-in for Slurm.
+
+### Ending a box when walls is told to stop (since 2026-12-07)
+
+walls no longer replaces itself with Apptainer: it stays the parent of every
+box, and on TERM or a hang-up it signals every process in the box and kills
+what is left after five seconds. Before, a box with an interactive shell ran
+on after `kill <walls>` (bash ignores TERM, and Apptainer does not pass a
+hang-up on). Run for real, without and with Slurm access: TERM and HUP to
+walls with the shell idle and with a command running, and the terminal
+closing, both with a login shell as session leader and with walls as session
+leader (each time the box was gone within half a second and nothing was
+left); on a compute node with a private process namespace, an ordinary
+command (TERM), a command deaf to TERM and HUP (killed after the five
+seconds), and a box with Slurm access (HUP, run folder removed); Ctrl-C,
+exit codes and piped input of an ordinary box. `srun --pty walls` with the
+terminal closed: Slurm ended the job within 2 seconds. Expected and not
+tried: a daemonised process in a `--no-private-pid` box survives (it no
+longer leads back to the box); with walls itself killed with KILL the box is
+orphaned, as before. The earlier note that a box survives a closed terminal
+came from a test that made walls the session leader with nothing above it;
+in a normal terminal the box ended also before this change.
+
+### Slurm access: what is left out
+
+Relayed `srun`, GPUs, `scontrol` beyond `show job`, and one-line `scontrol`
+output. A box, and so a job's box, runs on UTC (no time zone is set in any
+box). A job waiting in `sbatch --wait` is looked at every 5 to 30 seconds,
+one `squeue` call each time. On 2026-12-11 these were decided as limits
+(plan D8) and are stated in `_README.md`, except the time zone, which will
+be passed into boxes (plan C21).
+
+### Slurm access: findings of the third review that are not fixed (2026-12-07)
+
+Details are in `SLURM-PLAN.md` section 8. The fixes made after that review
+are covered by unit tests only, except the reordered start of a job's shell
+and the refusal of arguments with line breaks, which were also run for real.
+
+### Files a box has written, used on the host
+
+A `PATH` folder inside the walled folder is one case of a general point,
+described in the README under "Files a box has written": git hooks, a
+`Makefile`, `.envrc`, pixi tasks and editor settings are others. A box can
+put programs into a folder it can write to. When that folder is on the host
+`PATH` (a pixi or conda environment in the project, activated in the shell),
+the host shell runs them outside any box the next time their name is typed:
+`walls` itself, `git`, anything. walls cannot prevent this; it happens
+before walls runs. What walls does (2026-12-07): it never runs an
+`apptainer` or `singularity` that lies in the walled folder, a read-write
+mount, the box home or the scratch folders, and passes over such a one on
+`PATH` (run for real: walls 0.3.1 ran a planted `apptainer` on the host, the
+fixed walls did not). The item also listed as not done "the same care for
+the Python that runs walls outside Slurm access"; that was built on
+2026-12-10 as plan C5 (see "walls installed where a box can write" above and
+below).
+
+### Slurm client without `MIME::Base64` (2026-12-08)
+
+The plain `docker://ubuntu` images (27.04; 24.04 and 26.04 were refused the
+same way) have only `perl-base`, without `MIME::Base64`, and the perl of
+27.04 refuses `pack("m")`. The client now does base64 with `pack("u")`. Run
+for real on the front end in a box on the 27.04 image (`--no-private-pid`):
+`squeue`, `sinfo`, `sacct`, `sbatch --test-only`, and `sbatch` with `--wrap`
+and with a script on stdin were accepted. The files of the 24.04 and 26.04
+images are gone.
+
+### Slurm limits a box can read (`LIMITS-PLAN.md`): what has been run for real (removed)
+
+2026-12-10, Slurm 25.11.6, home folder on NFS 4.2 with `local_lock=none`,
+walls from the source tree with a `WALLS_HOME` of its own, account
+`xy-drive`.
+
+*In a box on a front end (`--no-private-pid`):* `walls-limits` (all 22 keys,
+`--help`, another argument refused with 77, read by a `sh` loop, counts
+moving with submissions, cancelled jobs and the daily count); every kind of
+`sbatch` refusal with its stderr line and exit code: `never` (77) for an
+option that is not allowed, a time limit and an array over the limit, a
+dependency that is not allowed, a script that cannot be opened, `--help`, a
+`--dependency` value over 4 KiB and a 200 KB `--array` in a `#SBATCH` line
+(no job folder left behind); `later` (75) at the live-job limit, naming the
+folder's and the user's cap; `tomorrow` (76) at the daily limit; Slurm's own
+refusal (`--constraint=nosuchfeature`) passed through with exit 1 and no
+walls line; `--test-only` accepted, and refused with 75, 76 and 77 as the
+submission would be; `sbatch --wait` returning a job's own exit code 76.
+
+*In a box on a compute node* (`srun`, private process namespace):
+`walls-limits`, a job with `--wait`, a refusal; the box's clock is UTC and
+`day_ends` agreed with it.
+
+*The claim file:* a 16-task array on four nodes (all tasks ran, one claim
+`started <array job id>`, no temporary file left); `link()` raced between
+the front end and two compute nodes on 1500 folders in five runs
+(`e2e/race.py` in the test worktree: each folder had exactly one winner and
+its text, with all three winning some); a pending job whose folder was given
+`abandoned` by hand started when its dependency ended, printed the one line,
+exited 1 (`FAILED 1:0`) and wrote nothing, and a job waiting for it with
+`afterok` was cancelled by Slurm; another such job was left out of
+`walls-limits` and cancelled by the next submission.
+
+*The lock across hosts:* held on a compute node, the front end was refused
+after its wait with the holder's host and process number, and got the lock
+when it was released.
+
+*`sbatch` timeouts*, produced with a stand-in `sbatch` in `slurm.bin_dir`
+that submits with the real one and answers 150 s later: with the job started
+meanwhile, `sbatch` returned 0 and the job id from the claim after the
+two-minute wait, while a second box's `walls-limits` and `--test-only`
+answered at once and its `sbatch` waited for the lock and went through; with
+the job still pending, the answer was `later`, the job was cancelled,
+nothing was counted and its folder was pruned at the next box start.
+
+*The duplicate guard:* an `sbatch` client killed before the (late) answer,
+then the same request again: `unknown` (74) naming the job that had been
+accepted.
+
+*gwf through the broker:* gwf 3.0.0 makes one `sbatch` attempt for a target
+that is refused and shows walls' line as its error (its source has no
+retry); gwf 1.7.2 (Python 3.7, first run of a 1.x) runs, tracks and cancels
+targets, and repeats a refused `sbatch` three times, 0, 1 and 2 s apart.
+
+*On the host:* `walls config show --global` and `walls doctor` with the user
+caps and where `auto` comes from, `walls slurm jobs`, `walls slurm prune`.
+
+### Slurm limits: covered by unit tests with a stand-in for Slurm only, or not at all
+
+The lock wait running out was run for real only with a short wait. The real
+runs used one walled folder. No submit filter here changes a job. Older
+brokers (walls 0.3.4) write the local date into `submissions.json` and drop
+the per-folder counts. When the job id cannot be written at all, a second
+plain write is tried; after that the job is found again only through its
+`started` claim. An older installed walls ignores the claim. A job that was
+given up is cancelled by job id when a submission sees it, so one that Slurm
+takes after the broker looked stays pending until then, or until it starts
+and exits with 1. `walls-limits` shows the box the user's live and daily
+totals over all folders, which `squeue` did only in part. In the test suite,
+one full run hung once (stopped after 280 s, not reproduced in eight further
+runs, test not identified).
+
+### Python 3.9/3.10
+
+Tests ran on Python 3.13 only. The source parses as Python 3.9 syntax.
+
+### Interactive session in a box with its own process namespace
+
+This is now the default (`apptainer.private_pid`, `--pid --ipc`). On a
+cluster compute node a box started this way saw 4 processes instead of
+about 5300. On the front end no box is started, because files are mounted over
+`/proc/cpuinfo` and `/proc/stat` there and the kernel then refuses a new
+`/proc` mount.
+
+### No equally safe box on the cluster front end (removed)
+
+The alternatives were tried there and rejected: `--pid --ipc --no-mount
+proc` hides the host's processes, but Claude Code does not start without
+`/proc` ("Can't access working directory /work"), and `/dev/stdout`, bash
+`<(...)`, `ps` and `free` break. Binding the host's `/proc` into a private
+process namespace stops signalling but still shows all host processes, and
+process numbers no longer match (`ps -p $$` and `pkill` fail). The overmount
+is in every session of the user, including `systemd --user`, so there is no
+clean mount namespace to start from. This is stated as a limit in
+`_README.md` under "Processes" (plan E4).
+
+### Abstract unix sockets on a compute node
+
+64 abstract sockets with short random names were listening on a compute node
+(2026-12-07) and are reachable from a box through the shared network
+namespace. Their owners could not be seen without root. Slurm and munge use
+path sockets, which a box does not have.
+
+### The network namespace is shared
+
+A box has the user's full network reach on the host, including services on
+the host's `localhost` (788 listeners on the cluster front end, mostly other
+users') and abstract unix sockets. Documented in the README, not fixed. What
+was found on the cluster:
+
+- `--net --network none` starts unprivileged and leaves the box with only
+  its own loopback, so Claude Code cannot reach its API.
+- Any other `--network` type needs root, and `slirp4netns`/`pasta` are not
+  installed on the host.
+- A possible fix: start the box with `--network none`, keep walls running as
+  the parent of Apptainer, and let it relay a unix socket in the box's
+  scratch folder to the cluster proxy (`HTTPS_PROXY`, a separate machine).
+  In the box a forwarder (`socat` is in both the `universal-linux` and the
+  `ubuntu` image) connects a local port to the socket. Only programs that
+  honour `HTTPS_PROXY` would get network; `ssh` and `git` over ssh would
+  not. Not built: walls would have to pass signals, the terminal and the
+  exit code through instead of replacing itself with Apptainer. (Since
+  2026-12-07 walls does stay the parent of every box.)
+
+### Proxy variables on compute nodes
+
+The cluster profile says internet connections must go through the proxy.
+Corrected 2026-12-10: a box does get the proxy variables of the shell walls
+was started in, because Apptainer passes them through `--cleanenv` (checked
+with `apptainer exec --userns --contain --cleanenv ... env`: `http_proxy`,
+`https_proxy`, `HTTPS_PROXY` arrive), a password in them included; a job's
+box gets none (plan D7, C18). The front end reaches the internet directly,
+so Claude Code works in a box there. Whether compute nodes do is unchecked;
+the check is `srun --pty curl -sS --noproxy '*' -m 6 -o /dev/null -w
+'%{http_code}\n' https://api.anthropic.com`. The item said: if not, the
+variables must be added to `shell.env_pass`, perhaps by default.
+
+### A box can plant code in the walled folder that later runs on the host
+
+For example `.git/hooks`, `.git/config` (`core.fsmonitor`, `core.pager`,
+aliases), a `Makefile` or scripts. Documented in the README, not prevented.
+For git, `walls push` (2026-12-08) is the answer: the host never runs git in
+the walled repository. Mounting `.git/config` and `.git/hooks` read-only in
+the box was tried and dropped: it refuses every direct write from the box,
+but the kernel drops the box's mount as soon as the host replaces the file
+or folder by rename (`git config` on the host, an editor saving), and the
+box can write from then on. walls could put the mount back from outside
+(joining the box's user and mount namespaces worked, on the front end and on
+a compute node), but that needs a watcher and still leaves a gap, and with
+the file read-only `git checkout -b x --track y` in a box exits 0 without
+recording the upstream.
+
+### `walls push`, not yet tried
+
+The tests push to a local bare repository with real git (2.52). In a
+repository with Git LFS the LFS objects are not copied into the push clone,
+so the push will probably fail. Git older than 2.29 lacks
+`--no-write-fetch-head`. In a walled folder that is a linked worktree,
+`.git` is a file that names another repository. Not built, and decided as
+limits on 2026-12-11 (plan D8, stated in `_README.md`): mounting the push
+clone read-only in the box so that the box can fetch other people's commits
+without credentials; a warning when git is run on the host in a walled
+repository (walls is not running then). A `walls push` is refused when the
+remote branch has moved, so two people pushing to the same branch need a
+merge in the box in between.
+
+### `--userns` on a setuid Apptainer install
+
+walls passes `--userns` at every start. The escape it guards against
+(reading `/proc/<pid>/root` of a host process from a box started in setuid
+mode) was reasoned from the kernel's access check, not reproduced: the
+cluster has no setuid Apptainer. The item is now under "Cannot be checked
+here" in `OPEN-ITEMS.md`.
+
+### The box's own terminal (plan C2, built 2026-12-10)
+
+A box used to hold the terminal walls was started from and could put
+characters into its input; it now gets a pseudo-terminal of its own (the
+runs are above under "the box's own terminal (plan C2)": the code before the
+fix failed every case on the front end and on a compute node, the fix holds
+in all). The runs used a pseudo-terminal held by a script. In a box with
+Slurm access the broker's threads are running when the box is started; the
+child is made by a helper program for that reason.
+
+### Mount rules (plan C3, built 2026-12-10)
+
+A `PATH` entry, a mount asked for, the walled folder and the image used to
+be resolved through links a box could have made, and names with `,` reached
+Apptainer's `--bind`; the rules are now in `_README.md` under "What is
+mounted" and the runs above under "mount rules (plan C3)" (the code before
+the fix let a box read and write a folder outside it). The job's second look
+at its mounts when it starts is covered by unit tests only (a mount changed
+between `sbatch` and the job's start). The image as a link to a folder is
+refused before Apptainer sees it, so what Apptainer would have done was not
+run. The runs were on the front end.
+
+### Host programs and their environment (plan C4, built 2026-12-10)
+
+walls used to start `bash -ic`, `git`, `unshare`, an editor and Apptainer by
+name through the whole `PATH` and with the whole environment; it now looks
+programs up outside every place a box can write and builds each environment
+from a list (`src/walls/hostenv.py`, README "Programs walls runs on the
+host"; the runs are above under "host programs and their environment (plan
+C4)": before the fix a planted `bash`, `unshare` and editor ran and
+`APPTAINER_BIND` mounted a folder into the box). `walls push` with a planted
+`git` or `ssh` and with `GIT_SSH_COMMAND` set is covered by unit tests only.
+A job's box with `APPTAINER_BIND` set on the compute node is covered by a
+unit test of the environment only.
+
+### `walls image build` and definition files (plan C6, built 2026-12-10)
+
+A definition file in a place a box can write is refused; with
+`--allow-box-file` walls shows it and asks, and still refuses `%setup`,
+`%pre`, `%files`, `%appfiles`, a bootstrap other than `docker`, `oras` or
+`library`, a local `From:` and template variables in the header. For your
+own definition file, host sources in a place a box can write need
+`--allow-box-sources`. The build is made from a copy of the file in
+`~/.walls/build`. How Apptainer itself reads a definition was taken from its
+documentation. Run for real once: an own definition (`Bootstrap:
+localimage`, `%post`) passed the checks, `%post` ran, and the build was
+stopped by my nine-minute limit while Apptainer wrote the 3 GB image, so no
+finished image was seen; a first try failed with "Disk quota exceeded"
+because Apptainer's temporary folder was in the home. Refusals of a file in
+a walled folder were run for real (no build started).
+
+### Smaller points of the same review
+
+The reviewer recalls `git upload-pack` being safe on a repository a box
+controls only from git 2.45.1 and its backports (to be checked; the host has
+2.49 and newer). The checks for places a box can write knew only the launch
+at hand, not other walled folders: since 2026-12-10 walls keeps a record of
+them (`walls config walled`, plan C1), which the checks of plan C2 to C6
+use. The record is covered by unit tests; against the real `~/.walls` only
+read: seeding would find `/home/kmt/phasic`, and the scratch folders
+identify `/home/kmt/walls` and `/faststorage/project/baboons_v3_calling` for
+paths inside them. The record has one file per entry, made exclusively.
+
+### `walls push` can show fewer files than it pushes (found in review, 2026-12-10; plan A8)
+
+For a branch that is new on the remote and shares no commit with it, the
+file summary and the warning for files that act by themselves come from a
+difference against the parent of one commit, picked by commit date, which a
+box sets. The reviewer built such a history against a local bare repository:
+a `.github/workflows` file in the pushed tree, a summary of 2 files, no
+warning. The number of commits shown was right, and the push still waits for
+"y".
+
+### Jobs can be requeued uncounted (same review; plan A10)
+
+Submissions do not carry `--no-requeue`; the cluster requeues after a node
+failure, and the job then runs its time limit again. A box cannot cause it.
+
+### walls installed where a box can write (plan C5, built 2026-12-10)
+
+walls now refuses to start a box when its Python, its package, its command
+or any module path entry lies in a place a box can write, or a read-write
+mount lies inside its installation; `install.allow_writable` switches that
+off (`src/walls/selfcheck.py`; the runs are above under "walls installed
+where a box can write (plan C5)"). Only a planted third-party module such as
+`click` is stopped; the README says what cannot be closed. The runs used the
+source tree with `python -P`; the walls on my `PATH` is the released one.
+`-P` does not exist on Python 3.9 and 3.10.
+
+### Two ledgers of one user (same review; plan C9)
+
+A broker takes a live job with the comment `walls:N` for its own when its
+folder `jobs/N` has an `abandoned` claim, and cancels it. Numbers start at 1
+in every `WALLS_HOME`. Seen in the code, not happened: in the real runs of
+2026-12-10 the test brokers cancelled only jobs of the test ledger (checked
+against `sacct`).
+
+### `scancel` is not limited to the box's own folder
+
+A box can cancel any job that a box of the same user submitted, from
+whatever walled folder. `box_folder` is recorded for each job since the
+limits work. Folder limits are no security boundary either way: all boxes of
+a user share one box home.
+
+### Placeholder author (removed)
+
+`pyproject.toml` had `Your Name <your@email.com>` as the author. It names
+the author since 2026-12-11 (plan D13, E6).
+
+### conda dependency on `tomli`
+
+`conda-build/meta.yaml` drops the `python_version<'3.11'` marker from
+pyproject dependencies, so the conda package always requires `tomli`. That
+is harmless but unnecessary on Python 3.11 and later.
+
+### Module name (removed)
+
+The setup and doctor logic is in `src/walls/provision.py` (the plan said
+`setup.py`); renamed to avoid confusion with packaging files. Nothing is
+open (plan E5).
+
+### Conda channel
+
+`walls` is on PyPI (0.3.4, seen 2026-12-10).
