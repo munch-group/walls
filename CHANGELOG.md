@@ -4,6 +4,7 @@
 
 ### Hardening (see OPEN-ITEMS-PLAN.md, part C)
 
+- **Changed behaviour:** for a host `PATH` entry `.../bin`, the folder it lies in is mounted only when it is named in the new global setting `path.parents` (default `~/.pixi`). Before, it was mounted for every such entry, which showed a box whatever else the folder held (`~/.cargo/credentials.toml` beside `~/.cargo/bin`). Programs of a conda installation outside the walled folder, of `~/.cargo`, `~/.local` and the like stop working in a box until their folder is named: `walls config add path.parents FOLDER --global`. walls says which entries are affected, once per walled folder, and `walls doctor` lists them. An environment inside the walled folder is not affected.
 - Warnings at launch, `--dry-run`, `walls doctor` and error messages print names of folders and programs with control characters replaced by `?`. A box chooses the names in its folder.
 - Jobs from a box are submitted with `--no-requeue`, and a job that Slurm starts a second time refuses to run. Before, a job requeued after a node failure ran its whole time limit again without being counted against the limits.
 - With Slurm access on, a missing image file is reported as missing, not as an image without perl.

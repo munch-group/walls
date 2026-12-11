@@ -65,6 +65,10 @@ class Launch:
     #: An entry inside the walled folder is in the box ``PATH`` at the path
     #: the folder is mounted at.
     path_entries: List[str] = field(default_factory=list)
+    #: ``(entry, parent)`` for each host ``PATH`` entry ``.../bin`` that is
+    #: mounted without the folder it lies in, because that folder is not
+    #: named in ``path.parents``.
+    path_alone: List[tuple] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
     #: Empty scaffold directory tree to create before launch (host mode).
     scaffold: Optional[str] = None
@@ -481,6 +485,7 @@ def build_command(
     # --- host PATH --------------------------------------------------------
     path_mounts: List[str] = []
     path_append: List[str] = []
+    alone: List[tuple] = []
     if cfg["path"]["mount_host_path"]:
         followed: List[str] = []
         for raw in environ.get("PATH", "").split(os.pathsep):
@@ -505,6 +510,8 @@ def build_command(
             cfg["path"]["exclude"],
             str(cwd),
             never_prefix=[str(home), _account_home(), box_home, str(claude_home), str(work_root)],
+            parents=[os.path.realpath(str(expand(p))) for p in cfg["path"]["parents"]],
+            left_out=alone,
         )
         for m in candidates:
             why = _shadows_home(Path(m), box_home, claude_home)
@@ -518,6 +525,9 @@ def build_command(
                 continue
             path_mounts.append(m)
         covered = [str(cwd)] + [str(p) for p in rw + ro] + path_mounts
+        # a parent that is mounted anyway (asked for, or with another entry) is not missing
+        alone = [(e, parent) for e, parent in alone
+                 if e in path_mounts and not any(_is_within(parent, m) for m in covered)]
         path_append = [e for e in entries if any(_is_within(e, m) for m in covered)]
     # An entry inside the walled folder is at another path in the box when the
     # folder is not mounted at its own path.
@@ -670,6 +680,7 @@ def build_command(
         private_pid=bool(cfg["apptainer"]["private_pid"]),
         path_mounts=path_mounts,
         path_entries=path_append,
+        path_alone=alone,
         warnings=warnings,
         scaffold=scaffold_leaf,
         mounts=dict(modes),

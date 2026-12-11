@@ -628,7 +628,7 @@ The questions as they were asked:
 
 ## C, the decided changes that come before B
 
-- **C23. Parents of `PATH` folders only when named** (D12). A new setting
+- **C23. Parents of `PATH` folders only when named** (D12). *Built 2026-12-11; run with real boxes on the front end and a compute node (`test/cluster/pathparents.py`, `TESTED.md`). The default cannot be removed from the list (lists add to their default); `path.exclude` keeps `~/.pixi` out.* A new setting
   `path.parents`, global only, lists folders (default `~/.pixi`). A `PATH`
   entry `.../bin` gets its parent mounted only when that parent is, or lies
   inside, a named folder, compared by real path (`~/.pixi/envs/tmux/bin`:

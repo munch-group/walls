@@ -329,6 +329,11 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
         out.append(_process_check(launch.private_pid))
         if cfg["path"]["mount_host_path"]:
             out.append((True, f"host PATH: {len(launch.path_mounts)} read-only mount(s)"))
+            for entry, parent in launch.path_alone:
+                out.append((None, f"host PATH: {entry} is in the box without the folder it lies in; programs "
+                                  "there that need files beside bin will not work. To put the folder into "
+                                  f"every box, read-only with all it holds: walls config add path.parents "
+                                  f"{parent} --global"))
             out.append(_glibc_check(cfg, launch.image, launch.path_entries))
         from . import broker  # imported here: only this check needs it
         out.append(broker.doctor_check(cfg, launch, app))

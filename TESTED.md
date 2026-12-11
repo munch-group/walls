@@ -5,6 +5,27 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: parents of `PATH` folders only when named (plan C23)
+
+`python test/cluster/pathparents.py DIR`, a `WALLS_HOME` of its own, on the
+front end (with `--no-private-pid`) and on a compute node through `srun`
+(job 12539375). A stand-in for a tool under the home: `DIR/tool/bin` with a
+program on the `PATH`, and `DIR/tool/secret` beside it. Nothing was made in
+the real home. All ten cases held on both hosts:
+
+- Not named: the program runs in the box, `tool/secret` does not exist
+  there. The launch names the entry that came without its folder, once; a
+  second start does not repeat it. `walls doctor` lists it with the command
+  that names the folder.
+- `walls config add path.parents` for one folder is refused; with
+  `--global` it is taken.
+- Named: `tool/secret` is readable in the box, and the folder is read-only.
+- The usual setup: `pixi --version` from `~/.pixi/bin` runs in the box, and
+  `pixi init` with `pixi run echo` works in the walled folder.
+
+Not run: a conda installation outside the walled folder (none on this
+host), and a job's box (it uses the same stored command).
+
 ## 2026-12-11: a job from a box is not requeued (plan A10)
 
 `python test/cluster/requeue.py DIR`, a `WALLS_HOME` of its own, ledger

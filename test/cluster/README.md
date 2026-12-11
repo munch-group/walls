@@ -10,6 +10,7 @@ written. They run walls from this checkout's `src` with `python -P`.
     python test/cluster/mounts.py DIR         # a box does not get mounted what another box linked to (fresh DIR)
     python test/cluster/hostprograms.py DIR   # nothing a box planted is run on the host; APPTAINER_BIND has no effect (fresh DIR)
     python test/cluster/selfinstall.py DIR    # no box from an installation of walls that a box can write (fresh DIR)
+    python test/cluster/pathparents.py DIR    # the folder a PATH entry lies in is mounted only when named (fresh DIR)
     python test/cluster/requeue.py DIR        # a job from a box is not requeued into a second run (one test job)
     python test/cluster/usual.py DIR          # prompt, window size, Ctrl-C, Ctrl-Z, TERM and HUP still work
 

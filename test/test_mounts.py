@@ -67,7 +67,7 @@ def test_a_link_inside_a_walled_folder_that_stays_inside_is_followed(env):
     (other / "env").symlink_to(other / "real")
     W.add(other, "folder")
     launch = build(env, path=str(other / "env" / "bin"))
-    assert str(other / "real") in sources(launch) and not launch.warnings
+    assert str(other / "real" / "bin") in sources(launch) and not launch.warnings
 
 
 def test_the_users_own_link_into_a_walled_folder_is_followed(env):
@@ -91,7 +91,7 @@ def test_a_path_entry_outside_every_walled_folder_is_followed_as_before(env):
     tools.mkdir(parents=True)
     (env["home"] / "t").symlink_to(tools)
     launch = build(env, path=str(env["home"] / "t"))
-    assert str(tools.parent) in sources(launch) and not launch.warnings
+    assert str(tools) in sources(launch) and not launch.warnings
 
 
 @pytest.mark.parametrize("name", ["a,b", "a\\b", 'a"b', "a\nb"])

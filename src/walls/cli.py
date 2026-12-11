@@ -266,6 +266,8 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
             warnings.append(glibc_warning)
     for w in warnings:
         click.echo(_shown(f"walls: warning: {w}"), err=True)
+    if launch.path_alone and (dry_run or _first_time_told(launch)):
+        click.echo(_shown(_alone_note(launch.path_alone)), err=True)
     if dry_run:
         click.echo(_shown(f"# rcfile {launch.rcfile} (bound read-only at /walls/bashrc):"))
         click.echo(_shown(launch.rcfile_text))
@@ -278,6 +280,44 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
         if broker is not None:
             broker.close()
         _fail(str(exc))
+
+
+def _alone_note(alone: list) -> str:
+    """What to say about host PATH folders that are mounted without their parent."""
+    lines = ["walls: note: these folders on your PATH are in the box without the folder they lie in. "
+             "A program there that needs files beside its bin folder will not work in the box:"]
+    lines += [f"  {entry}" for entry, _parent in alone]
+    lines.append("To put a parent folder into every box, read-only and with all it holds: "
+                 "'walls config add path.parents FOLDER --global'. 'walls doctor' lists them again.")
+    return "\n".join(lines)
+
+
+def _first_time_told(launch) -> bool:
+    """Whether the note on PATH folders without their parent is new for this folder.
+
+    It is printed once per walled folder and list of folders, not at every
+    start.  What was told is kept in the walls home; when that cannot be
+    written the note is printed again.
+    """
+    import hashlib
+    import json
+
+    told = C.walls_home() / "cache" / "path-alone-told.json"
+    key = str(launch.cwd)
+    now = hashlib.sha1("\n".join(sorted(e for e, _p in launch.path_alone)).encode()).hexdigest()
+    try:
+        seen = json.loads(told.read_text())
+    except (OSError, ValueError):
+        seen = {}
+    if not isinstance(seen, dict) or seen.get(key) == now:
+        return not isinstance(seen, dict)
+    seen[key] = now
+    try:
+        told.parent.mkdir(parents=True, exist_ok=True)
+        told.write_text(json.dumps(seen))
+    except OSError:
+        pass
+    return True
 
 
 @walls.command("job-run", hidden=True)
@@ -826,6 +866,7 @@ def config() -> None:
       shell.import_aliases, shell.import_color_aliases, shell.prompt,
       shell.prompt_prefix, shell.env_pass
       path.mount_host_path, path.exclude
+      path.parents             (global only)
       install.allow_writable   (global only)
       slurm.enabled, slurm.max_jobs, slurm.max_submissions_per_day,
       slurm.max_time, slurm.max_cpus, slurm.max_mem, slurm.max_array,

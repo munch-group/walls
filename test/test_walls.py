@@ -283,11 +283,22 @@ def test_host_path_in_command(env):
     conda_bin.mkdir(parents=True)
     assert C.DEFAULTS["path"]["mount_host_path"] is True
     environ = {"HOME": str(env["home"]), "PATH": f"{conda_bin}:/usr/bin:/bin"}
+    # the folder the entry lies in is mounted only when it is named (path.parents)
     L = _build(_at_work(), env["proj"], env["home"], environ=environ)
-    assert f"{t / 'conda'}:{t / 'conda'}:ro" in _binds(L.argv)
-    assert L.path_mounts == [str(t / "conda")]
+    assert f"{conda_bin}:{conda_bin}:ro" in _binds(L.argv)
+    assert L.path_mounts == [str(conda_bin)] and L.path_alone == [(str(conda_bin), str(t / "conda"))]
     assert str(conda_bin) in L.rcfile_text
     assert L.warnings == []
+    for named in (t / "conda", t):                      # itself, or a folder it lies in
+        L = _build(_at_work({"path": {"parents": [str(named)]}}), env["proj"], env["home"], environ=environ)
+        assert f"{t / 'conda'}:{t / 'conda'}:ro" in _binds(L.argv)
+        assert L.path_mounts == [str(t / "conda")] and L.path_alone == []
+    # naming the bin folder itself names nothing
+    L = _build(_at_work({"path": {"parents": [str(conda_bin)]}}), env["proj"], env["home"], environ=environ)
+    assert L.path_mounts == [str(conda_bin)]
+    # a parent that is mounted anyway is not reported as missing
+    L = _build(_at_work({"mounts": {"ro": [str(t / "conda")]}}), env["proj"], env["home"], environ=environ)
+    assert L.path_alone == []
 
     off = _build(_at_work({"path": {"mount_host_path": False}}), env["proj"], env["home"], environ=environ)
     assert off.path_mounts == [] and str(conda_bin) not in off.rcfile_text
@@ -319,6 +330,7 @@ def test_host_path_reports_every_skipped_entry(env, monkeypatch):
     box_home = env["home"] / ".walls/home"
     for name in (".local", ".tools"):
         (box_home / name / "bin").mkdir(parents=True)
+        (box_home / name / "bin" / "tool").write_text("")
     environ = {"HOME": str(env["home"]),
                "PATH": "/home/u/.local/bin:/home/u/.tools/bin:/usr/bin"}
     real_isdir = os.path.isdir
@@ -1146,11 +1158,47 @@ def test_names_a_box_chose_are_printed_without_control_characters(env, monkeypat
     odd = env["proj"] / "bin\x1b[31m"
     odd.mkdir()
     monkeypatch.setenv("PATH", f"{odd}{os.pathsep}{os.environ['PATH']}")
-    r = runner.invoke(walls, ["--host-path", "--dry-run"])
-    assert "\x1b" not in r.output
+    r = runner.invoke(walls, ["--host-path", "--workdir", "/work", "--dry-run"])
+    assert r.exit_code == 0 and "bin?[31m" in r.output and "\x1b" not in r.output
     monkeypatch.setattr(P, "doctor", lambda cfg, cwd: [(None, "PATH has /x/evil\x1b]0;title\x07/bin")])
     r = runner.invoke(walls, ["doctor"])
     assert "/x/evil?]0;title?/bin" in r.output and "\x1b" not in r.output and "\x07" not in r.output
     with pytest.raises(click.ClickException) as failed:
         cli_module._fail("no such folder: a\x1bb")
     assert failed.value.message == "no such folder: a?b"
+
+
+def test_the_default_named_parent_is_the_pixi_folder(env):
+    """`~/.pixi/bin` and an environment inside `~/.pixi` get their folder; `~/.cargo/bin` does not (plan C23)."""
+    assert C.DEFAULTS["path"]["parents"] == ["~/.pixi"] and "path.parents" in C.GLOBAL_ONLY_KEYS
+    home = env["home"]
+    for sub in (".pixi/bin", ".pixi/envs/tool/bin", ".cargo/bin"):
+        (home / sub).mkdir(parents=True)
+    (home / ".cargo" / "credentials.toml").write_text("token")
+    environ = {"HOME": str(home), "PATH": os.pathsep.join(str(home / s) for s in
+                                                          (".pixi/bin", ".pixi/envs/tool/bin", ".cargo/bin"))}
+    L = _build(_at_work(), env["proj"], home, environ=environ)
+    assert L.path_mounts == [str(home / ".pixi"), str(home / ".cargo/bin")]
+    assert L.path_alone == [(str(home / ".cargo/bin"), str(home / ".cargo"))]
+    assert not any(b.startswith(str(home / ".cargo") + ":") for b in _binds(L.argv))
+
+
+def test_the_note_on_path_folders_without_their_parent(env, monkeypatch):
+    """Printed at a dry run, and once per folder at a start; doctor lists them."""
+    from walls import cli as cli_module
+    from walls import provision as P
+
+    tool = env["tmp"] / "tool" / "bin"
+    tool.mkdir(parents=True)
+    monkeypatch.chdir(env["proj"])
+    monkeypatch.setenv("PATH", f"{tool}{os.pathsep}/usr/bin")
+    assert CliRunner().invoke(walls, ["config", "set", "mounts.workdir", "/work"]).exit_code == 0
+    r = CliRunner().invoke(walls, ["--host-path", "--dry-run"])
+    assert "without the folder they lie in" in r.output and str(tool) in r.output
+    assert "walls config add path.parents" in r.output
+    L = _build(_at_work(), env["proj"], env["home"], environ={"HOME": str(env["home"]), "PATH": str(tool)})
+    assert cli_module._first_time_told(L) is True and cli_module._first_time_told(L) is False
+    L.path_alone.append(("/x/bin", "/x"))
+    assert cli_module._first_time_told(L) is True
+    out = CliRunner().invoke(walls, ["doctor"]).output
+    assert f"walls config add path.parents {tool.parent} --global" in out

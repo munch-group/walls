@@ -163,6 +163,8 @@ def host_path_mounts(
     exclude: Sequence[str],
     cwd: str,
     never_prefix: Iterable[str] = (),
+    parents: Optional[Sequence[str]] = None,
+    left_out: Optional[List[Tuple[str, str]]] = None,
 ) -> Tuple[List[str], List[str]]:
     """Work out what to mount read-only so host ``PATH`` entries work in a box.
 
@@ -181,6 +183,14 @@ def host_path_mounts(
         home directories).  An entry whose parent is one of these, an
         ancestor of one, or a top-level directory such as ``/opt``, is
         mounted as the directory itself.
+    parents
+        Folders (real paths) whose inside may be mounted whole.  An entry
+        ``.../bin`` gets the folder it lies in mounted only when that folder
+        is one of these or lies inside one; every other entry is mounted by
+        itself.  ``None`` means any folder (how it was before walls 0.4).
+    left_out
+        If given, ``(entry, parent)`` is added for each entry that was
+        mounted by itself only because its parent is not among *parents*.
 
     Returns
     -------
@@ -209,7 +219,10 @@ def host_path_mounts(
             parent = os.path.dirname(real)
             too_broad = parent.count("/") < 2 or any(_is_within(g, parent) for g in guard)
             if not too_broad and not _excluded(parent, exclude) and not _is_within(cwd, parent):
-                mount = parent
+                if parents is None or any(_is_within(parent, named) for named in parents):
+                    mount = parent
+                elif left_out is not None:
+                    left_out.append((real, parent))
         mounts.append(mount)
     return dedup_nested(mounts), entries
 

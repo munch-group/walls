@@ -61,6 +61,10 @@ DEFAULTS: Config = {
     "path": {
         "mount_host_path": True,
         "exclude": ["/bin", "/sbin", "/usr/*", "/opt/apptainer*", "/opt/singularity*"],
+        # A PATH entry ".../bin" needs the folder it lies in (its lib, share
+        # and so on).  That folder is mounted only when it is one of these or
+        # lies inside one: everything in it becomes readable in a box.
+        "parents": ["~/.pixi"],
     },
     # walls refuses to start a box when its own installation lies where a
     # box can write (see walls.selfcheck).  True switches that off.
@@ -93,7 +97,7 @@ PATH_LIST_KEYS = {"mounts.ro", "mounts.rw"}
 PATH_KEYS = {"paths.home", "paths.work", "paths.images"}
 #: Keys that may not be overridden per folder.
 GLOBAL_ONLY_KEYS = {"paths.home", "paths.work", "paths.images", "slurm.bin_dir", "slurm.keep_days",
-                    "install.allow_writable",
+                    "install.allow_writable", "path.parents",
                     "slurm.user_max_jobs", "slurm.user_max_submissions_per_day"}
 #: Keys that hold a whole number or ``"auto"``, with the folder setting that
 #: ``auto`` is worked out from (see `user_caps`).
