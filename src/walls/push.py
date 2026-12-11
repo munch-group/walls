@@ -20,7 +20,7 @@ import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from . import config as C
 from . import hostenv
@@ -124,7 +124,52 @@ def _git_env() -> dict:
     ``PATH`` has no entry a box can write: git runs ``ssh``, credential
     helpers and ``gpg`` by name.
     """
-    return {k: v for k, v in hostenv.build("git").items() if k not in _GIT_ENV_DROPPED}
+    env = {k: v for k, v in hostenv.build("git").items() if k not in _GIT_ENV_DROPPED}
+    # the walled repository may name a "promisor" remote: git never fetches from it for walls
+    env["GIT_NO_LAZY_FETCH"] = "1"
+    return env
+
+
+#: The security release of May 2024 (CVE-2024-32002, -32004, -32020, -32021,
+#: -32465: code of a local repository run by the git that clones it), by
+#: its release notes: 2.45.1, and the maintenance releases below for older
+#: lines.  walls fetches from a repository a box writes, so it asks for one
+#: of these or newer.
+_GIT_FIXED = {(2, 39): 4, (2, 40): 2, (2, 41): 1, (2, 42): 2, (2, 43): 4, (2, 44): 1, (2, 45): 1}
+
+
+def git_version(text: str) -> Optional[Tuple[int, int, int]]:
+    """The version in the output of ``git --version``, or None if it cannot be read."""
+    m = re.search(r"git version (\d+)\.(\d+)(?:\.(\d+))?", text)
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)) if m else None
+
+
+def git_is_fixed(version: Tuple[int, int, int]) -> bool:
+    """Whether *version* has the fixes of the security release of May 2024."""
+    line = version[:2]
+    if line > (2, 45):
+        return True
+    return line in _GIT_FIXED and version[2] >= _GIT_FIXED[line]
+
+
+def check_git(allow_old: bool = False) -> None:
+    """Refuse a git without the fixes of May 2024, unless *allow_old* (``push.allow_old_git``).
+
+    Raises
+    ------
+    PushError
+    """
+    proc = subprocess.run([_git_program(), "--version"], env=_git_env(), stdin=subprocess.DEVNULL,
+                          capture_output=True, text=True, errors="replace")
+    version = git_version(proc.stdout)
+    if allow_old or (version is not None and git_is_fixed(version)):
+        return
+    shown = ".".join(map(str, version)) if version else printable(proc.stdout.strip()[:60]) or "unknown"
+    raise PushError(
+        f"git here is version {shown}. walls push fetches from a repository that a box writes, and git "
+        "before the security release of May 2024 (2.45.1, or 2.39.4, 2.40.2, 2.41.1, 2.42.2, 2.43.4, 2.44.1) "
+        "can be made to run code from such a repository. Use a newer git, or, if your distribution has "
+        "patched this one: walls config set push.allow_old_git true --global")
 
 
 def _git(clone: Path, *args: str, check: bool = True, quiet: bool = False,
@@ -155,13 +200,111 @@ def check_folder(folder: os.PathLike | str) -> str:
     Only looks at the file system: no git command is run there.
     """
     key = C.folder_key(folder)
-    if not os.path.exists(os.path.join(key, ".git")):
+    if not os.path.lexists(os.path.join(key, ".git")):
         raise PushError(f"{key} is not the top folder of a git repository (it has no .git)")
+    check_repository(key)
     root = str(push_root())
     if _within(root, key) or _within(os.path.realpath(root), key):
         raise PushError(f"the push clones in {root} would be inside {key}, where a box can write; "
                         "set WALLS_HOME to a folder outside it")
     return key
+
+
+def check_repository(key: str) -> None:
+    """Refuse a walled repository whose ``.git`` leads out of the walled folder.
+
+    A box writes ``.git``.  git, fetching from it, would follow a ``.git``
+    that is a file or a link, a ``commondir``, the alternates list and links
+    in place of ``objects`` or ``refs`` to wherever they point: to another
+    repository of the user's, whose commits would then be offered for
+    pushing.  So ``.git`` must be a real folder with its parts inside the
+    walled folder.  A linked worktree (``.git`` is a file) is refused; push
+    from the repository it belongs to.
+
+    Raises
+    ------
+    PushError
+    """
+    git_dir = os.path.join(key, ".git")
+    if os.path.islink(git_dir) or not os.path.isdir(git_dir):
+        kind = "a link" if os.path.islink(git_dir) else "a file (a linked worktree or a submodule)"
+        raise PushError(f"{git_dir} is {kind}, not a folder. walls push works on a repository whose .git is "
+                        "a folder of its own; push from the repository this one belongs to.")
+
+    def inside(path: str) -> bool:
+        return _within(os.path.realpath(path), key)
+
+    for name in ("objects", "refs", "packed-refs", "HEAD", "config", "objects/info", "objects/pack"):
+        path = os.path.join(git_dir, name)
+        if os.path.lexists(path) and not inside(path):
+            raise PushError(f"{path} leads out of the walled folder (to {printable(os.path.realpath(path))}); "
+                            "walls push does not follow it")
+    if os.path.lexists(os.path.join(git_dir, "commondir")):
+        raise PushError(f"{git_dir} has a 'commondir' file: it takes its objects and branches from another "
+                        "repository. walls push does not follow it.")
+    alternates = os.path.join(git_dir, "objects", "info", "alternates")
+    if os.path.lexists(alternates):
+        try:
+            with open(alternates, encoding="utf-8", errors="surrogateescape") as fh:
+                lines = [line.strip() for line in fh.read(1 << 20).splitlines() if line.strip()]
+        except OSError as exc:
+            raise PushError(f"{alternates} cannot be read ({exc.strerror})") from exc
+        for line in lines:
+            target = line if os.path.isabs(line) else os.path.join(git_dir, "objects", line)
+            if line.startswith(("#", '"')) or not inside(target):
+                raise PushError(f"{alternates} names objects outside the walled folder "
+                                f"({printable(line[:200])}); walls push does not use them. Run 'git repack -a -d' "
+                                "in the repository and remove the file.")
+
+
+def runs_commands(key: str) -> List[str]:
+    """What in the walled repository makes git run programs: hooks and some settings.
+
+    Read from the files, without git.  For `walls doctor`: these run when
+    *you* use git in the folder, not when walls does.  The answer holds
+    until a box next writes there.
+    """
+    git_dir = os.path.join(key, ".git")
+    found: List[str] = []
+    try:
+        hooks = sorted(n for n in os.listdir(os.path.join(git_dir, "hooks")) if not n.endswith(".sample"))
+    except OSError:
+        hooks = []
+    if hooks:
+        found.append("hooks: " + ", ".join(printable(h)[:40] for h in hooks[:10])
+                     + (f" and {len(hooks) - 10} more" if len(hooks) > 10 else ""))
+    try:
+        with open(os.path.join(git_dir, "config"), encoding="utf-8", errors="replace") as fh:
+            text = fh.read(1 << 20)
+    except OSError:
+        text = ""
+    section = ""
+    keys = []
+    for line in text.splitlines():
+        line = line.strip()
+        m = re.match(r"\[\s*([A-Za-z0-9.-]+)", line)
+        if m:
+            section = m.group(1).lower()
+            if section in ("include", "includeif"):
+                keys.append(section)
+            continue
+        name = line.split("=", 1)[0].strip().lower()
+        if not name or line.startswith(("#", ";")):
+            continue
+        full = f"{section}.{name}"
+        if (full in _COMMAND_KEYS or section in ("filter", "alias", "credential", "diff", "merge", "url")
+                or name in ("sshcommand", "hookspath", "fsmonitor", "editor", "pager", "askpass")):
+            keys.append(full)
+    if keys:
+        shown = list(dict.fromkeys(keys))
+        found.append("settings: " + ", ".join(printable(k)[:60] for k in shown[:12])
+                     + (f" and {len(shown) - 12} more" if len(shown) > 12 else ""))
+    return found
+
+
+_COMMAND_KEYS = frozenset({"core.hookspath", "core.sshcommand", "core.fsmonitor", "core.editor", "core.pager",
+                           "core.askpass", "core.gitproxy", "gpg.program", "sequence.editor",
+                           "uploadpack.packobjectshook", "protocol.ext.allow"})
 
 
 def check_url(url: str, folder: str) -> None:

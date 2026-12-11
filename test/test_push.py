@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
 
+from walls import config as C
 from walls import push as U
 from walls.cli import walls
 
@@ -330,3 +332,117 @@ def test_a_refused_fetch_gives_gits_own_reason(env: dict) -> None:
     U.setup(env["walled"], str(env["remote"]))
     with pytest.raises(U.PushError, match="git said: .*nosuch"):
         U.review(env["walled"], "nosuch")
+
+
+# --- hardening (plan C11) ----------------------------------------------------------
+
+@pytest.mark.parametrize("text, fixed", [
+    ("git version 2.49.0", True), ("git version 2.45.1", True), ("git version 2.45.0", False),
+    ("git version 2.44.1", True), ("git version 2.44.0", False), ("git version 2.43.4", True),
+    ("git version 2.43.3", False), ("git version 2.39.4", True), ("git version 2.39.3", False),
+    ("git version 2.38.9", False), ("git version 2.46", True), ("git version 3.0.0", True),
+    ("git version 2.39.5 (Apple Git-154)", True), ("git version 1.8.3.1", False)])
+def test_which_git_has_the_fixes(text: str, fixed: bool) -> None:
+    assert U.git_is_fixed(U.git_version(text)) is fixed
+
+
+def test_an_old_git_is_refused_unless_allowed(env: dict, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    old = tmp_path / "oldgit" / "git"
+    old.parent.mkdir()
+    old.write_text("#!/bin/sh\necho git version 2.31.1\n")
+    old.chmod(0o755)
+    monkeypatch.setattr(U, "_git_program", lambda: str(old))
+    with pytest.raises(U.PushError, match="2.31.1.*push.allow_old_git"):
+        U.check_git()
+    U.check_git(allow_old=True)
+    old.write_text("#!/bin/sh\necho something else\n")
+    with pytest.raises(U.PushError, match="something else"):
+        U.check_git()
+    assert "push.allow_old_git" in C.GLOBAL_ONLY_KEYS and C.DEFAULTS["push"]["allow_old_git"] is False
+
+
+def test_git_never_fetches_lazily_for_walls() -> None:
+    assert U._git_env()["GIT_NO_LAZY_FETCH"] == "1"
+
+
+def _other_repository(env: dict) -> Path:
+    other = env["tmp"] / "other"
+    git(env["tmp"], "init", "--quiet", str(other))
+    commit(other, "private.txt", "not for the remote")
+    return other
+
+
+def test_a_git_folder_that_is_a_link_or_a_file_is_refused(env: dict) -> None:
+    other = _other_repository(env)
+    dotgit = env["walled"] / ".git"
+    shutil.move(str(dotgit), str(env["tmp"] / "kept.git"))
+    dotgit.symlink_to(other / ".git")
+    with pytest.raises(U.PushError, match="is a link, not a folder"):
+        U.check_folder(env["walled"])
+    dotgit.unlink()
+    dotgit.write_text(f"gitdir: {other}/.git\n")                    # as a linked worktree or submodule has it
+    with pytest.raises(U.PushError, match="is a file"):
+        U.setup(env["walled"], str(env["remote"]))
+
+
+@pytest.mark.parametrize("part", ["objects", "refs", "packed-refs", "objects/pack"])
+def test_parts_of_git_that_lead_out_are_refused(env: dict, part: str) -> None:
+    other = _other_repository(env)
+    here = env["walled"] / ".git" / part
+    if here.is_dir():
+        shutil.move(str(here), str(env["tmp"] / "kept"))
+    elif here.exists():
+        here.unlink()
+    (other / ".git" / part).touch() if part == "packed-refs" else None
+    here.symlink_to(other / ".git" / part)
+    with pytest.raises(U.PushError, match="leads out of the walled folder"):
+        U.check_folder(env["walled"])
+
+
+def test_commondir_and_alternates_are_refused(env: dict) -> None:
+    other = _other_repository(env)
+    git_dir = env["walled"] / ".git"
+    alternates = git_dir / "objects" / "info" / "alternates"
+    alternates.parent.mkdir(exist_ok=True)
+    alternates.write_text(f"{other}/.git/objects\n")
+    with pytest.raises(U.PushError, match="names objects outside the walled folder"):
+        U.check_folder(env["walled"])
+    alternates.write_text("../../../other/.git/objects\n")           # relative, as git allows
+    with pytest.raises(U.PushError, match="names objects outside"):
+        U.check_folder(env["walled"])
+    inside = env["walled"] / "sub" / "objects"
+    inside.mkdir(parents=True)
+    alternates.write_text(f"{inside}\n")                             # inside the walled folder: fine
+    U.check_folder(env["walled"])
+    alternates.unlink()
+    (git_dir / "commondir").write_text(f"{other}/.git\n")
+    with pytest.raises(U.PushError, match="commondir"):
+        U.check_folder(env["walled"])
+
+
+def test_the_commits_of_another_repository_cannot_be_offered_through_alternates(env: dict) -> None:
+    """What the check is for: without it the fetch would bring the other repository's commits."""
+    other = _other_repository(env)
+    U.setup(env["walled"], str(env["remote"]))
+    git_dir = env["walled"] / ".git"
+    (git_dir / "objects" / "info").mkdir(exist_ok=True)
+    (git_dir / "objects" / "info" / "alternates").write_text(f"{other}/.git/objects\n")
+    tip = git(other, "rev-parse", "HEAD").strip()
+    (git_dir / "refs" / "heads" / "leak").write_text(tip + "\n")
+    with pytest.raises(U.PushError, match="names objects outside"):
+        U.review(env["walled"], "leak")
+
+
+def test_what_runs_commands_in_the_walled_repository(env: dict) -> None:
+    git_dir = env["walled"] / ".git"
+    assert U.runs_commands(str(env["walled"])) == []                   # sample hooks do not count
+    (git_dir / "hooks").mkdir(exist_ok=True)
+    (git_dir / "hooks" / "pre-commit").write_text("#!/bin/sh\n")
+    with open(git_dir / "config", "a") as fh:
+        fh.write('[core]\n\thooksPath = /x\n\tsshCommand = evil\n[include]\n\tpath = /y\n'
+                 '[filter "lfs"]\n\tclean = git-lfs clean\n[user]\n\tname = n\n')
+    found = U.runs_commands(str(env["walled"]))
+    assert found[0] == "hooks: pre-commit"
+    for key in ("core.hookspath", "core.sshcommand", "include", "filter.clean"):
+        assert key in found[1]
+    assert "user.name" not in found[1]

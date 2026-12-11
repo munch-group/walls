@@ -811,7 +811,7 @@ through it, the relay's far end using the network the host has, under
 S7's rule for the proxy). What else the proxy accepts: only
 after D14(b), and then exactly the two requests named there. Ends with D6b put to you.
 
-**B8. `walls push`** against a local bare repository (S4): Git LFS,
+**B8. `walls push`** *Run 2026-12-11 (`test/cluster/pushkinds.py`, `TESTED.md`): LFS and submodules push the branch only; a linked worktree, a submodule's folder and a linked `.git` are refused.* against a local bare repository (S4): Git LFS,
 submodules, a linked worktree, a `.git` that is a file or a link. Each
 works or is refused saying why. Old git is not made to work, see C11.
 
@@ -905,7 +905,7 @@ installs or replaces your installed walls.
   3.2. Stated as not looked at by the read-back: partition, account, QOS,
   generic resources, and memory forms it cannot parse. Check: the stand-in
   runs of B1 again.
-- **C11. `walls push` hardening.** Refuse git older than 2.45.1 or an
+- **C11. `walls push` hardening.** *Built 2026-12-11. The version list was checked against git's release notes of 2.45.1 and 2.39.4 (five CVEs, all about clones; neither names `upload-pack`), so the check is a floor, as the open list says.* Refuse git older than 2.45.1 or an
   unpatched point release, with a setting to override for a distribution's
   patched git (older ones may run a command named by the walled repository
   during the fetch; from the reviewer's memory of git's notes, to be

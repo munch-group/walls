@@ -508,6 +508,7 @@ def push_command(branch: Optional[str], commit: Optional[str], setup_url: Option
     from . import push as U
 
     try:
+        U.check_git(_cfg()["push"]["allow_old_git"])
         if setup_url:
             clone = U.setup(folder, setup_url)
             click.echo(f"Push clone: {clone}\n  pushes to: {U.printable(setup_url)}")
@@ -922,6 +923,7 @@ def config() -> None:
       path.parents             (global only)
       install.allow_writable   (global only)
       launch.allow_shared_keyring   (global only)
+      push.allow_old_git            (global only)
       slurm.enabled, slurm.max_jobs, slurm.max_submissions_per_day,
       slurm.max_time, slurm.max_cpus, slurm.max_mem, slurm.max_array,
       slurm.partitions, slurm.account,

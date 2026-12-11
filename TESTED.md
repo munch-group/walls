@@ -5,6 +5,26 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: `walls push` with LFS, a submodule, a worktree and a linked `.git` (plan B8, C11)
+
+`python test/cluster/pushkinds.py DIR` on the front end, git 2.49.0,
+git-lfs 3.6.1. Local bare repositories as remotes, a `HOME` and
+`XDG_CONFIG_HOME` of the script's own, no `SSH_AUTH_SOCK`; the installed
+walls had the same checksum before and after. 8 checks, all held:
+
+- A plain repository was pushed.
+- Git LFS: the branch arrived with the pointer file; the remote held no LFS
+  object. `.gitattributes` was listed among the files a tool acts on.
+- A submodule: the branch arrived with the submodule's commit id, also one
+  that exists only in the walled folder; `.gitmodules` was listed. From
+  inside the submodule's folder the push was refused (".git is a file").
+- A linked worktree: refused from the worktree, and its branch was pushed
+  from the repository it belongs to.
+- A `.git` that is a link to another repository: refused, and nothing
+  arrived at the remote.
+
+Not run: an old git (unit test with a stand-in), and a real remote.
+
 ## 2026-12-11: the user's own listeners (plan B6)
 
 `python test/cluster/listeners.py DIR` on the front end and, through `srun`,

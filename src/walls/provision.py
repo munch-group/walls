@@ -407,6 +407,12 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
                                   "on the host (bash for aliases and prompt, git for 'walls push'): a box "
                                   "can change what runs there"))
         out.append(_process_check(launch.private_pid))
+        if os.path.isdir(os.path.join(launch.cwd, ".git")):
+            from . import push as push_module
+            for found in push_module.runs_commands(str(launch.cwd)):
+                out.append((None, f"git in this folder: {found}. A box writes these, and they run programs when "
+                                  "you use git in this folder yourself (walls push does not use them). As of "
+                                  "now: a box can change them at any time."))
         out.append(_listener_check(cfg))
         if cfg["path"]["mount_host_path"]:
             out.append((True, f"host PATH: {len(launch.path_mounts)} read-only mount(s)"))

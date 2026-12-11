@@ -82,6 +82,11 @@ DEFAULTS: Config = {
     "launch": {
         "allow_shared_keyring": False,
     },
+    # walls push.  allow_old_git: run it with a git older than the security
+    # release of May 2024 (for a distribution that patched its older git).
+    "push": {
+        "allow_old_git": False,
+    },
     # Slurm access from a box, through a broker that walls runs outside the
     # box.  max_jobs and max_submissions_per_day count what the boxes of one
     # folder submit; the user_ settings cap all boxes of the user together.
@@ -113,7 +118,7 @@ PATH_KEYS = {"paths.home", "paths.work", "paths.images"}
 #: Keys that may not be overridden per folder.
 GLOBAL_ONLY_KEYS = {"paths.home", "paths.work", "paths.images", "slurm.bin_dir", "slurm.keep_days",
                     "install.allow_writable", "path.parents",
-                    "launch.allow_shared_keyring", "slurm.allow_shared_pid",
+                    "launch.allow_shared_keyring", "slurm.allow_shared_pid", "push.allow_old_git",
                     "apptainer.network",
                     "slurm.user_max_jobs", "slurm.user_max_submissions_per_day"}
 #: Keys that hold a whole number or ``"auto"``, with the folder setting that
