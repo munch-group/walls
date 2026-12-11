@@ -66,8 +66,28 @@ r-rsvg = "*"
 # [tool.pixi.pypi-dependencies]
 # walls = { path = ".", editable = true }
 
+# Small environments for the oldest Python versions walls supports: only what
+# the tests need. Run all of them with `pixi run test-all`.
+[tool.pixi.feature.py39.dependencies]
+python = "3.9.*"
+pytest = "*"
+click = ">=8"
+tomli = ">=2"
+tomli-w = ">=1"
+git = "*"
+
+[tool.pixi.feature.py310.dependencies]
+python = "3.10.*"
+pytest = "*"
+click = ">=8"
+tomli = ">=2"
+tomli-w = ">=1"
+git = "*"
+
 [tool.pixi.environments]
 default = {solve-group = "default"}
+py39 = {features = ["py39"], no-default-feature = true}
+py310 = {features = ["py310"], no-default-feature = true}
 
 [tool.pixi.tasks.init]
 cmd = "python ./scripts/rename.py && gh repo set-default https://github.com/munch-group/$(basename $(git rev-parse --show-toplevel)) && git add src && git add -u"
@@ -96,6 +116,11 @@ description = "Removes untracked files and directories but respects your .gitign
 cmd = "pytest test/"
 env = { PYTHONPATH = "src" }
 description = "Run tests (against the source tree; walls need not be installed)"
+
+[tool.pixi.tasks.test-all]
+cmd = "pixi run test && pixi run -e py39 pytest test/ -q && pixi run -e py310 pytest test/ -q"
+env = { PYTHONPATH = "src" }
+description = "Run tests on the default Python and on 3.9 and 3.10"
 
 [tool.pixi.tasks.commit]
 cmd = "./scripts/git-commit.sh"

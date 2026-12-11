@@ -108,7 +108,8 @@ def at_start() -> None:
     sys.stderr.write(
         f"Error: the current folder ({START_DIR}) is on Python's module path, so Python would load "
         "modules from it before its own. That is the folder walls is about to wall: a box could "
-        "have planted a module there. Start walls as 'walls', or with 'python -P -m walls'. " + HINT + "\n")
+        "have planted a module there. Start walls as 'walls'"
+        + (", or with 'python -P -m walls'. " if sys.version_info >= (3, 11) else ". ") + HINT + "\n")
     sys.exit(2)
 
 

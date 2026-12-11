@@ -5,6 +5,23 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: Python 3.9 and 3.10 (plan A4)
+
+Cluster front end, pixi environments `py39` (Python 3.9.23) and `py310`
+(3.10.22), which hold only python, pytest, click, tomli, tomli-w and git.
+
+- `pixi run -e py39 pytest test/` and the same for `py310`: 552 passed, 1
+  skipped on each (the skipped test needs `python -P`, which exists from
+  3.11).
+- The start check, which the unit tests switch off, in an empty folder with
+  a `WALLS_HOME` of its own: `python -m walls --version` with the source
+  tree on `PYTHONPATH` is refused with exit code 2 on both ("the current
+  folder is on Python's module path"). The safe form for these versions,
+  `python -I -c` with a line that puts the absolute `src` path first, runs
+  and prints the version.
+
+`pixi run test-all` runs the default environment and both of these.
+
 ## 2026-12-10: a box with Slurm access after plan steps C2 to C6
 
 Compute node `cn-1041` through `srun` (no terminal), a `WALLS_HOME` of its
