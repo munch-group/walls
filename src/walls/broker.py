@@ -775,6 +775,27 @@ class Usage:
     ghosts: List[str] = field(default_factory=list)
 
 
+#: Holds the time this version (one that keeps jobs apart by walled folder for
+#: scancel, scontrol and walls-job-log) first ran on a ledger.
+PER_FOLDER_SINCE = "per-folder-since"
+
+
+def per_folder_since(root: Path, create: bool = False) -> Optional[float]:
+    """When a broker of this version first started on the ledger *root* (None if not known)."""
+    path = root / PER_FOLDER_SINCE
+    try:
+        return float(path.read_text().strip())
+    except (OSError, ValueError):
+        pass
+    if not create:
+        return None
+    try:
+        _write_atomic(path, f"{_now()}\n", 0o600)
+    except OSError:
+        return None
+    return _now()
+
+
 def _box_folder_of(job_dir: Path, job_id: str) -> Optional[str]:
     """The walled folder a live job counts for, from its ledger folder; None if that is not known."""
     try:
@@ -865,6 +886,7 @@ class Broker:
         os.chmod(path, 0o600)
         sock.listen(16)
         self._sock = sock
+        per_folder_since(self.root, create=True)
         threading.Thread(target=self._accept, name="walls-broker", daemon=True).start()
         threading.Thread(target=self._prune, name="walls-prune", daemon=True).start()
 
@@ -1038,7 +1060,12 @@ class Broker:
         caller that then fails to deliver the answer (see `UNSETTLED_FOR`).
         """
         if cmd in ("squeue", "sacct", "sinfo"):
-            return self._run([self.tools[cmd], *slurm.plan_query(cmd, args, self.user)])
+            options = slurm.plan_query(cmd, args, self.user)
+            code, out, err = self._run([self.tools[cmd], *options])
+            if cmd != "sinfo" and code == 0 and any(o == "--json" or o.startswith("--json=") for o in options):
+                # written again from the keys a box may see (see `slurm.JSON_JOB_KEYS`)
+                out = slurm.filter_json(out.decode("utf-8", "replace")).encode()
+            return code, out, err
         if cmd == "scancel":
             return self._scancel(args)
         if cmd == "sbatch":
@@ -1080,13 +1107,48 @@ class Broker:
 
     def _scancel(self, args: List[str]) -> Tuple[int, bytes, bytes]:
         options, ids = slurm.plan_scancel(args)
-        from_box = {j.job_id for j in self.live_jobs() if j.from_box and j.ours}
+        from_box = {j.job_id: j.number for j in self.live_jobs() if j.from_box and j.ours}
         for i in ids:
-            if i.split("_")[0] not in from_box:
+            base = i.split("_")[0]
+            if base not in from_box:
                 raise Refused(
                     f"scancel: error: job {i} is not a running or pending job submitted from a walls box; "
                     "only those can be cancelled from a box")
+            self._check_folder("scancel", i, self.root / "jobs" / str(from_box[base]), base)
         return self._run([self.tools["scancel"], *options, *ids])
+
+    def _check_folder(self, cmd: str, shown: str, job_dir: Path, base_id: str) -> None:
+        """Refuse a job that another walled folder's box submitted.
+
+        A box works on the jobs of its own walled folder only: ``scancel``,
+        ``scontrol show job`` and ``walls-job-log``.  A job without a
+        recorded folder (submitted by walls 0.3.x) is allowed for
+        ``slurm.keep_days`` after this version first ran on the ledger
+        (`per_folder_since`), so that boxes of the old version can be ended
+        in peace; after that it is the user's to handle on the host.
+
+        Raises
+        ------
+        Refused
+        """
+        folder = _box_folder_of(job_dir, base_id)
+        if folder == self.box_folder:
+            return
+        if folder is None:
+            try:
+                has_record = "box_folder" in json.loads((job_dir / "spec.json").read_text())
+            except FileNotFoundError:
+                has_record = False
+            except (OSError, ValueError, TypeError):
+                has_record = True   # not readable: not a job of an old version, as far as walls can tell
+            since = per_folder_since(self.root)
+            if not has_record and since is not None and _now() - since < self.limits.keep_days * 86400:
+                return
+            raise Refused(f"{cmd}: job {shown} has no walled folder on record (it was submitted by an older "
+                          "walls, or its record cannot be read), so it cannot be handled from a box. On the "
+                          f"host: {'scancel ' + shown if cmd == 'scancel' else 'walls slurm jobs'}")
+        raise Refused(f"{cmd}: job {shown} was submitted from the box of another walled folder; a box "
+                      "handles the jobs of its own folder only")
 
     def _scontrol(self, args: List[str]) -> Tuple[int, bytes, bytes]:
         options, job_id = slurm.plan_scontrol(args)
@@ -1094,6 +1156,7 @@ class Broker:
         if job_dir is None:
             raise Refused(f"scontrol: job {job_id} was not submitted from a walls box; only those can be "
                           "shown in a box (squeue and sacct show all your jobs)")
+        self._check_folder("scontrol", job_id, job_dir, job_id.split("_")[0])
         with open(job_dir / "spec.json") as fh:
             spec = json.load(fh)
         code, out, err = self._run([self.tools["scontrol"], *options, "show", "job", job_id])
@@ -1779,6 +1842,7 @@ class Broker:
         base = args[0].split("_")[0]
         job_dir = self._job_dir(base)
         if job_dir is not None:
+            self._check_folder("walls-job-log", args[0], job_dir, base)
             logs = sorted(p for p in job_dir.glob("wrapper-*.log")
                           if p.name == f"wrapper-{args[0]}.log" or
                           ("_" not in args[0] and p.name.startswith(f"wrapper-{base}_")))

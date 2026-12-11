@@ -363,6 +363,7 @@ def broker(env):
                  rate=1000.0, burst=1000)
     b.fake = fake
     fake.root = b.root
+    B.per_folder_since(b.root, create=True)     # as `start` does
     b.wait_poll = (0.0, 0.0)
     yield b
     b.close()
@@ -2536,3 +2537,122 @@ def test_a_ledger_reached_through_a_link_is_the_same_ledger(broker, tmp_path):
     marked = B.mark_ours(live, lambda argv: (0, reply, b""), "/usr/bin/squeue", broker.root)
     assert marked[0].ours is True
     assert B.mark_ours(live, lambda argv: (1, b"", b"x"), "/usr/bin/squeue", broker.root) is None
+
+
+# --- a box handles the jobs of its own walled folder only (plan C14) -------------
+
+def _two_folders(broker):
+    """Job 501 (jobs/1) of this box's folder and 502 (jobs/2) of another; both live."""
+    broker.box_folder = "/folders/a"
+    _sbatch(broker, ["--parsable", "job.sh"])
+    broker.box_folder = "/folders/b"
+    _sbatch(broker, ["--parsable", "job.sh"])
+    broker.box_folder = "/folders/a"
+    broker.fake.queue = "501|RUNNING|walls:1\n502|RUNNING|walls:2\n"
+    broker.fake.scontrol = "JobId=502 JobName=x\n"
+    for n, i in (("1", "501"), ("2", "502")):
+        (broker.root / "jobs" / n / f"wrapper-{i}.log").write_text("log\n")
+
+
+@pytest.mark.parametrize("cmd, args", [("scancel", ["502"]), ("scontrol", ["show", "job", "502"]),
+                                       ("walls-job-log", ["502"])])
+def test_a_box_does_not_handle_the_jobs_of_another_folder(broker, cmd, args):
+    _two_folders(broker)
+    with pytest.raises(B.Refused, match="another walled folder"):
+        broker.handle(cmd, "/", args, [], None)
+    assert not broker.fake.of("scancel")
+    own = [a.replace("502", "501") for a in args]
+    broker.fake.scontrol = f"JobId=501 JobName=x UserId={broker.user}(1)\n"
+    assert broker.handle(cmd, "/", own, [], None)[0] == 0
+
+
+def test_a_job_of_an_older_walls_is_handled_for_a_while(broker, monkeypatch):
+    _two_folders(broker)
+    spec = broker.root / "jobs" / "2" / "spec.json"
+    data = json.loads(spec.read_text())
+    del data["box_folder"]                                   # as 0.3.x wrote it
+    spec.chmod(0o600)
+    spec.write_text(json.dumps(data))
+    assert broker.handle("scancel", "/", ["502"], [], None)[0] == 0
+    assert broker.handle("walls-job-log", "/", ["502"], [], None)[1] == b"log\n"
+    since = float((broker.root / B.PER_FOLDER_SINCE).read_text())
+    monkeypatch.setattr(B, "_now", lambda: since + broker.limits.keep_days * 86400 + 1)
+    with pytest.raises(B.Refused, match="On the host: scancel 502"):
+        broker.handle("scancel", "/", ["502"], [], None)
+    with pytest.raises(B.Refused, match="no walled folder on record"):
+        broker.handle("walls-job-log", "/", ["502"], [], None)
+    (broker.root / B.PER_FOLDER_SINCE).unlink()              # not known when: refused
+    monkeypatch.setattr(B, "_now", lambda: since)
+    with pytest.raises(B.Refused):
+        broker.handle("scancel", "/", ["502"], [], None)
+
+
+def test_the_time_of_the_first_start_is_written_once(broker):
+    first = B.per_folder_since(broker.root)
+    assert first is not None and B.per_folder_since(broker.root, create=True) == first
+    assert (broker.root / B.PER_FOLDER_SINCE).stat().st_mode & 0o777 == 0o600
+
+
+# --- what squeue and sacct show (plan C14) ----------------------------------------
+
+@pytest.mark.parametrize("args", [
+    ["-o", "%i %o"], ["--format=%.18i %Z"], ["-o", "%k"], ["-o", "%all"], ["-o", "%ALL"], ["-o", "%i %"],
+    ["-O", "jobid,command"], ["-O", "JobID,WorkDir:80"], ["-O", "comment"], ["--Format=stdout"],
+    ["--sort=o"], ["-S", "+i,-Z"], ["--yaml"], ["--yaml=v0.0.41"]])
+def test_squeue_fields_a_box_may_not_see(args):
+    with pytest.raises(S.PolicyError):
+        S.plan_query("squeue", args, "me")
+
+
+@pytest.mark.parametrize("args", [
+    [], ["--format=%i;%t"], ["-o", "%.18i %.9P %.8j %.8u %.2t %.10M %.6D %R"], ["-h", "-o", "%i|%T|%l|%C|%m"],
+    ["-O", "JobID:20,State,TimeLeft:.10"], ["--sort=+i,-t"], ["-l"], ["--start"], ["--json"]])
+def test_squeue_fields_a_box_may_see(args):
+    assert S.plan_query("squeue", args, "me")[0] == "--me"
+
+
+@pytest.mark.parametrize("fields", [
+    "ALL", "all", "jobid,workdir", "JobID,SubmitLine%200", "submitl", "s", "st", "std", "stdo", "comm", "co",
+    "c", "admin", "work", "w", "jobid,ex", "ext", "syst", "sys", "nosuchfield", "jobid,,state", "%20"])
+def test_sacct_fields_a_box_may_not_see(fields):
+    with pytest.raises(S.PolicyError):
+        S.plan_query("sacct", ["--format=" + fields], "me")
+
+
+@pytest.mark.parametrize("fields", [
+    "jobid,state", "JobID%20,JobName%-30,State,ExitCode,Elapsed", "job,sta,exi,ela", "jobidraw,start,end",
+    "systemcpu,submit,stat", "user,account,partition,qos,reqmem,maxrss,alloctres%60", "cpu"])
+def test_sacct_fields_a_box_may_see(fields):
+    assert S.plan_query("sacct", ["--format=" + fields], "me")[0] == "--user=me"
+
+
+def test_every_sacct_prefix_that_passes_names_only_fields_a_box_may_see():
+    """However short the name: what sacct can take it for is never a hidden field."""
+    known = [f.lower() for f in S.SACCT_FIELDS]
+    assert S.SACCT_HIDDEN <= set(known)
+    for field in known:
+        for n in range(1, len(field) + 1):
+            name = field[:n]
+            try:
+                S._sacct_format(name.upper())
+            except S.PolicyError:
+                continue
+            matches = [name] if name in known else [f for f in known if f.startswith(name)]
+            assert not set(matches) & S.SACCT_HIDDEN, name
+
+
+def test_json_answers_are_written_again_from_allowed_keys(broker):
+    answer = {"meta": {"command": ["squeue", "--me"]}, "errors": [], "jobs": [
+        {"job_id": 7, "name": "n", "job_state": ["RUNNING"], "command": "/secret/run.sh --token=abc",
+         "current_working_directory": "/secret", "comment": "c", "standard_output": "/secret/out",
+         "submit_line": "sbatch --wrap 'x'", "script": "#!/bin/bash", "working_directory": "/s",
+         "new_key_of_a_later_slurm": "?"}]}
+    fake = broker.fake
+    broker._run = lambda argv: (0, json.dumps(answer).encode(), b"") if "--json" in argv else fake(argv)
+    for cmd in ("squeue", "sacct"):
+        code, out, _err = broker.handle(cmd, "/", ["--json"], [], None)
+        shown = json.loads(out)
+        assert code == 0 and shown == {"errors": [], "jobs": [{"job_id": 7, "name": "n", "job_state": ["RUNNING"]}]}
+    broker._run = lambda argv: (0, b"not json", b"")
+    with pytest.raises(S.PolicyError):
+        broker.handle("squeue", "/", ["--json"], [], None)

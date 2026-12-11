@@ -5,6 +5,29 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: a box handles its own folder's jobs and sees no command or folder (plan C14)
+
+`python test/cluster/perfolder.py DIR` on a compute node through `srun`, one
+`WALLS_HOME` with two walled folders, ledger numbers from 950000, one test
+job (three minutes of `sleep`), cancelled by its own box at the end. 19
+checks, all held:
+
+- The box of the other folder could not cancel the job, show it with
+  `scontrol`, or read its log ("another walled folder").
+- Refused in a box: `squeue -o` with `%o`, `%Z`, `%k` or `%all`, `squeue -O
+  jobid,command`, `squeue --yaml`, `sacct -o` with `workdir`, `submitl`,
+  `ALL` or `s`.
+- Both boxes saw the job with `squeue --format=%i;%t` and `sacct
+  --format=jobid,state` (the calls gwf makes), with the default format and
+  with `-O jobid,state,timeleft`.
+- `squeue --json` and `sacct --json` in both boxes held the job and none of
+  the keys for command, working folder, comment, submit line, script or
+  output paths, and no `meta`.
+- The job's own box showed it, read its log and cancelled it.
+
+Not run: gwf itself (it is not in the test image), and a job of walls 0.3.x
+after the period (unit test).
+
 ## 2026-12-11: two ledgers of one user (plan C9)
 
 `python test/cluster/twoledgers.py DIR_A DIR_B` on a compute node through

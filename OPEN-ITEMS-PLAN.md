@@ -949,7 +949,7 @@ installs or replaces your installed walls.
   (b) *Answered 2026-12-11 (D6b): jobs follow the box. Nothing to build.*
   (c) `walls doctor` names your own listeners on this host (after B6).
 - **C14. Per folder: `scancel`, `scontrol show job`, `walls-job-log`, and
-  what `squeue` and `sacct` show** (D4).
+  what `squeue` and `sacct` show** (D4). *Built 2026-12-11; run on a compute node (`test/cluster/perfolder.py`, `TESTED.md`). gwf itself was not run: its two calls were.*
   The three commands work only on jobs of this ledger (C9) whose recorded
   box folder is this box's walled folder; else exit 1 with text, as these
   commands refuse today. A job without a recorded folder (submitted by

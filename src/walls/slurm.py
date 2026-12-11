@@ -314,22 +314,181 @@ SBATCH = _table(
     Opt("get-user-env", arg="optional", action="ignore"),
 )
 
+# --- what squeue and sacct may show ---------------------------------------
+#
+# A box sees all of the user's jobs in squeue and sacct, also the ones
+# another walled folder or the user's own shell submitted.  A job's submit
+# line, working folder, script and comments can hold what the box must not
+# read, so the fields a box may ask for are on a list.  A list of what is
+# allowed, not of what is hidden: sacct takes a field name by any prefix and
+# without regard to case, squeue has three ways to name a field, and a
+# newer Slurm adds fields.
+
+#: ``squeue --format`` letters a box may use (ids, names, state, times,
+#: resources, partition, account, QOS, reason, nodes, priority).  Not on
+#: it: ``o`` (command), ``Z`` (working folder), ``k`` (comment) and whatever
+#: else there is.
+SQUEUE_LETTERS = frozenset("iAaFKjTtMlLDCmPqrRNuUVSepQEBbcfyYvn")
+
+#: ``squeue --Format`` names a box may use, in lower case.
+SQUEUE_NAMES = frozenset("""
+    account arrayjobid arraytaskid batchhost cluster cpus-per-task dependency eligibletime endtime
+    exit_code feature gres jobarrayid jobid mincpus minmemory name nice nodelist numcpus numnodes
+    numtasks partition priority prioritylong qos reason reasonlist restartcnt schednodes starttime
+    state statecompact submittime timeleft timelimit timeused tres-alloc tres-per-node userid
+    username
+""".split())
+
+#: Every ``sacct --format`` field of Slurm 25.11 (``sacct --helpformat``):
+#: a prefix is looked up among all of them, as sacct does.
+SACCT_FIELDS = tuple("""
+    Account AdminComment AllocCPUS AllocNodes AllocTRES AssocID AveCPU AveCPUFreq AveDiskRead
+    AveDiskWrite AvePages AveRSS AveVMSize BlockID Cluster Comment Constraints ConsumedEnergy
+    ConsumedEnergyRaw Container CPUTime CPUTimeRAW DBIndex DerivedExitCode Elapsed ElapsedRaw
+    Eligible End ExitCode Extra FailedNode Flags GID Group JobID JobIDRaw JobName Layout Licenses
+    MaxDiskRead MaxDiskReadNode MaxDiskReadTask MaxDiskWrite MaxDiskWriteNode MaxDiskWriteTask
+    MaxPages MaxPagesNode MaxPagesTask MaxRSS MaxRSSNode MaxRSSTask MaxVMSize MaxVMSizeNode
+    MaxVMSizeTask McsLabel MinCPU MinCPUNode MinCPUTask NCPUS NNodes NodeList NTasks Partition
+    Planned PlannedCPU PlannedCPURAW Priority QOS QOSRAW QOSREQ Reason ReqCPUFreq ReqCPUFreqGov
+    ReqCPUFreqMax ReqCPUFreqMin ReqCPUS ReqMem ReqNodes ReqTRES Reservation ReservationId
+    ReqReservation Restarts SegmentSize SLUID Start State StdErr StdIn StdOut Submit SubmitLine
+    Suspended SystemComment SystemCPU Timelimit TimelimitRaw TotalCPU TRESUsageInAve TRESUsageInMax
+    TRESUsageInMaxNode TRESUsageInMaxTask TRESUsageInMin TRESUsageInMinNode TRESUsageInMinTask
+    TRESUsageInTot TRESUsageOutAve TRESUsageOutMax TRESUsageOutMaxNode TRESUsageOutMaxTask
+    TRESUsageOutMin TRESUsageOutMinNode TRESUsageOutMinTask TRESUsageOutTot UID User UserCPU WCKey
+    WCKeyID WorkDir
+""".split())
+#: The ones a box may not ask for, in lower case.
+SACCT_HIDDEN = frozenset({"admincomment", "comment", "systemcomment", "container", "extra", "stderr",
+                          "stdin", "stdout", "submitline", "workdir", "constraints", "licenses",
+                          "mcslabel", "wckey", "wckeyid", "reservation", "reservationid",
+                          "reqreservation"})
+
+#: Keys of one job that ``squeue --json`` and ``sacct --json`` answers keep.
+JSON_JOB_KEYS = frozenset({
+    # both
+    "job_id", "name", "account", "partition", "qos", "user", "group", "cluster", "priority", "nodes",
+    "exit_code", "derived_exit_code", "flags", "time", "state", "tres", "array", "het", "hold",
+    "restart_cnt", "allocation_nodes", "kill_request_user", "required", "association",
+    # squeue
+    "array_job_id", "array_task_id", "array_task_string", "array_max_tasks", "job_state", "state_reason",
+    "state_description", "user_name", "user_id", "group_name", "group_id", "submit_time", "start_time",
+    "end_time", "eligible_time", "time_limit", "time_minimum", "node_count", "cpus", "tasks",
+    "cpus_per_task", "memory_per_node", "memory_per_cpu", "minimum_cpus_per_node", "batch_host",
+    "dependency", "nice", "tres_req_str", "tres_alloc_str", "tres_per_node", "het_job_id",
+    "het_job_offset", "scheduled_nodes", "requeue", "restart_cnt", "suspend_time", "pre_sus_time",
+    "preempt_time", "deadline", "last_sched_evaluation", "accrue_time", "billable_tres",
+})
+#: Keys of the whole answer that are kept; ``meta`` holds the command line of the real call.
+JSON_TOP_KEYS = ("jobs", "errors", "warnings", "last_update", "last_backfill")
+
+
+def _squeue_format(v: str) -> str:
+    """Check a ``squeue --format`` value: ``%[[.]size]letter`` with letters on the list."""
+    _printable()(v)
+    if "%all" in v.lower():
+        raise PolicyError("'%all' is not available in a box: name the fields")
+    at = 0
+    while True:
+        at = v.find("%", at)
+        if at < 0:
+            return v
+        m = re.compile(r"%\.?\d{0,4}([A-Za-z])").match(v, at)
+        if not m:
+            raise PolicyError(f"cannot read the field at {v[at:at + 6]!r}")
+        if m.group(1) not in SQUEUE_LETTERS:
+            raise PolicyError(f"the field %{m.group(1)} is not shown in a box (a job's command, working "
+                              "folder and comment are not; 'scontrol show job ID' shows them for a job "
+                              "of this box)")
+        at = m.end()
+
+
+def _squeue_names(v: str) -> str:
+    """Check a ``squeue --Format`` value: ``name[:[.]size]`` items with names on the list."""
+    _printable()(v)
+    for item in v.split(","):
+        m = re.fullmatch(r"\s*([A-Za-z_-]+)(:\.?\d{0,4}[^,:]{0,8})?\s*", item)
+        if not m:
+            raise PolicyError(f"cannot read the field {item!r}")
+        if m.group(1).lower() not in SQUEUE_NAMES:
+            raise PolicyError(f"the field {m.group(1)} is not shown in a box")
+    return v
+
+
+def _squeue_sort(v: str) -> str:
+    _word("A-Za-z,+-")(v)
+    for letter in re.sub(r"[,+-]", "", v):
+        if letter not in SQUEUE_LETTERS:
+            raise PolicyError(f"jobs cannot be sorted by %{letter} in a box")
+    return v
+
+
+def _sacct_format(v: str) -> str:
+    """Check a ``sacct --format`` value: every name, read as sacct reads it, is one a box may see.
+
+    sacct takes a name without regard to case and by any prefix.  A name
+    passes when it is a field a box may see, or a prefix of such fields
+    only; so ``job`` passes and ``s`` (which could be ``SubmitLine``) does
+    not.  ``ALL`` is refused.
+    """
+    _word("A-Za-z0-9%,._+-")(v)
+    for item in v.split(","):
+        name = item.split("%", 1)[0].lower()
+        if not name:
+            raise PolicyError(f"cannot read the field {item!r}")
+        if name == "all":
+            raise PolicyError("'ALL' is not available in a box: name the fields")
+        known = [f.lower() for f in SACCT_FIELDS]
+        if name in known:
+            matches = [name]
+        else:
+            matches = [f for f in known if f.startswith(name)]
+        if not matches:
+            raise PolicyError(f"walls does not know the sacct field {item!r}")
+        hidden = [f for f in matches if f in SACCT_HIDDEN]
+        if hidden:
+            raise PolicyError(f"the field {item!r} is not shown in a box"
+                              + ("" if matches == hidden else f" (it could stand for {hidden[0]}: write the "
+                                                               "name out)"))
+    return v
+
+
+def filter_json(text: str) -> str:
+    """Write a ``squeue --json`` or ``sacct --json`` answer again from the keys a box may see.
+
+    Raises
+    ------
+    PolicyError
+        If the text is not such an answer.
+    """
+    try:
+        data = json.loads(text)
+        jobs = data["jobs"]
+        if not isinstance(data, dict) or not isinstance(jobs, list):
+            raise ValueError("no list of jobs")
+        out = {k: data[k] for k in JSON_TOP_KEYS if k in data and k != "jobs"}
+        out["jobs"] = [{k: v for k, v in job.items() if k in JSON_JOB_KEYS} for job in jobs
+                       if isinstance(job, dict)]
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise PolicyError(f"walls: cannot read the JSON answer ({exc!r})") from exc
+    return json.dumps(out, indent=2) + "\n"
+
+
 SQUEUE = _table(
-    Opt("format", "o", check=_printable()),
-    Opt("Format", "O", check=_printable()),
+    Opt("format", "o", check=_squeue_format),
+    Opt("Format", "O", check=_squeue_names),
     Opt("noheader", "h", arg="no"),
     Opt("long", "l", arg="no"),
     Opt("array", "r", arg="no"),
     Opt("all", "a", arg="no"),
     Opt("start", arg="no"),
     Opt("states", "t", check=_word("A-Za-z_,")),
-    Opt("sort", "S", check=_word("A-Za-z,+-")),
+    Opt("sort", "S", check=_squeue_sort),
     Opt("jobs", "j", check=_jobids),
     Opt("name", "n", check=_names),
     Opt("partition", "p", check=_names),
     Opt("account", "A", check=_names),
     Opt("json", arg="optional", check=_word("A-Za-z0-9_.+-")),
-    Opt("yaml", arg="optional", check=_word("A-Za-z0-9_.+-")),
     # walls always asks for the user's own jobs; these are accepted and left out
     Opt("me", arg="no", action="drop"),
     Opt("user", "u", action="drop"),
@@ -337,7 +496,7 @@ SQUEUE = _table(
 
 SACCT = _table(
     Opt("jobs", "j", check=_jobids),
-    Opt("format", "o", check=_word("A-Za-z0-9%,._+-")),
+    Opt("format", "o", check=_sacct_format),
     Opt("noheader", "n", arg="no"),
     Opt("parsable2", "P", arg="no"),
     Opt("parsable", "p", arg="no"),
@@ -351,7 +510,6 @@ SACCT = _table(
     Opt("units", check=_word("KMGTP", 1)),
     Opt("delimiter", check=_printable(8)),
     Opt("json", arg="optional", check=_word("A-Za-z0-9_.+-")),
-    Opt("yaml", arg="optional", check=_word("A-Za-z0-9_.+-")),
     Opt("user", "u", action="drop"),
 )
 
@@ -388,6 +546,7 @@ SCANCEL = _table(
 #: Why some options people commonly try are refused.
 _REFUSAL_HINTS = {
     "oneliner": "one-line output is not available in a box",
+    "yaml": "YAML output is not available in a box; --json is",
     "gres": "GPUs and other generic resources cannot be requested from a box yet",
     "gpus": "GPUs cannot be requested from a box yet",
     "qos": "a QOS cannot be chosen from a box",

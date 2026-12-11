@@ -17,6 +17,7 @@ written. They run walls from this checkout's `src` with `python -P`.
     python test/cluster/ending.py DIR [pid] [term]  # B3: what is left of a box when walls ends by TERM, HUP, KILL, tmux, screen (pid: on a compute node)
     python test/cluster/sharedhost.py DIR [pid]     # B3: what a box sees of the host's processes, IPC and cgroup (counts and yes or no only)
     python test/cluster/twoledgers.py DIR_A DIR_B   # C9: two ledgers with the same job numbers leave each other's jobs alone (compute node, two test jobs)
+    python test/cluster/perfolder.py DIR        # C14: scancel, scontrol and the job log per walled folder; squeue and sacct fields (compute node, one test job)
     python test/cluster/proxyjob.py DIR       # a job from a box has the proxy variables of its box (compute node, one test job, fresh DIR)
     python test/cluster/proxy.py DIR          # proxy variables and what reaches the internet, host and box
     python test/cluster/requeue.py DIR        # a job from a box is not requeued into a second run (one test job)
