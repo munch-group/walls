@@ -792,7 +792,7 @@ unreadable `submissions.json`; `walls-job-log 12_1` against task 10.
 - The images without `MIME::Base64` (24.04, 26.04, 27.04): a job to its end,
   a box on a compute node.
 
-**B5. Proxy.** Compute node and front end: which proxy variables the host
+**B5. Proxy.** *Run 2026-12-11 (`test/cluster/proxy.py`, `TESTED.md`): compute nodes need the proxy, the front end does not, both have the same variables without a login. `walls image pull` through the proxy on a node was not run.* Compute node and front end: which proxy variables the host
 and a box have, `curl` direct; through the proxy only after D14(a). The record holds the
 variable names and the proxy's host and port only; anything before an `@`
 is replaced before it is printed or written. With it, after D14(a): `walls image pull`

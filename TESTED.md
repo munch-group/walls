@@ -5,6 +5,27 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: the proxy on the front end and a compute node (plan B5)
+
+`python test/cluster/proxy.py DIR`, on the front end (with
+`--no-private-pid`) and on a compute node through `srun` (job 12539840).
+One address was asked, `https://api.anthropic.com`; an answer with code 404
+means it was reached. Allowed by decision D14(a).
+
+| | front end | compute node |
+|---|---|---|
+| proxy variables on the host | `http_proxy`, `https_proxy`, `HTTPS_PROXY`, all `http://proxy-default:3128`, no login | the same |
+| proxy variables in a box | the same three | the same three |
+| direct, host and box | reached (404) | no connection |
+| through the proxy, host and box | reached (404) | reached (404) |
+
+So a compute node reaches the internet only through the proxy, the front
+end also without it, and both have the same proxy variables. A box gets
+them. A job that a box submits starts with an empty environment and so has
+no proxy and no network on its node; that was not run here and is plan
+C18b. For C18b this means the values at submission are the right ones for
+the job on this cluster.
+
 ## 2026-12-11: time zone in a box (plan C21)
 
 Front end, by hand, a `WALLS_HOME` of its own, `TZ` not set in the shell:
