@@ -5,6 +5,22 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: two ledgers of one user (plan C9)
+
+`python test/cluster/twoledgers.py DIR_A DIR_B` on a compute node through
+`srun`, two `WALLS_HOME`s of their own, both numbering from 960000, one job
+each (12591922, 12591923), both with the comment `walls:960001`.
+
+- The box of A could not cancel the job of B ("not a running or pending job
+  submitted from a walls box"), and `walls-limits` in A showed one job of
+  its own folder and two of the user.
+- The box of A, with its `WALLS_HOME` given as a link to the same folder,
+  cancelled A's job. B's job was still there, and the box of B cancelled it.
+
+Not run for real: a job of the other ledger whose number is given up in
+this one (it was cancelled as a ghost before; unit test
+`test_a_job_of_another_ledger_is_not_taken_for_this_ledgers`).
+
 ## 2026-12-11: the read-back retries, then stops the job (plan C10)
 
 `python test/cluster/signals.py DIR readback-kill readback-stop

@@ -14,6 +14,7 @@ box sends is passed on as it came.
 
 from __future__ import annotations
 
+import json
 import posixpath
 import re
 import shlex
@@ -1122,6 +1123,11 @@ class LiveJob:
     tasks: int       # 1, or the number of pending tasks a line stands for
     state: str
     comment: str
+    #: Whether the job is of the ledger that asked: its working folder is that
+    #: ledger's folder for the number in the comment.  None until looked up
+    #: (`parse_workdirs`); only True counts.  Another ledger of the same user
+    #: (a second ``WALLS_HOME``) numbers its jobs from 1 as well.
+    ours: Optional[bool] = None
 
     @property
     def number(self) -> Optional[int]:
@@ -1137,6 +1143,34 @@ class LiveJob:
     def from_box(self) -> bool:
         """Whether the broker submitted this job."""
         return self.number is not None
+
+
+def parse_workdirs(text: str) -> Dict[str, str]:
+    """The working folders of jobs, by base job id, from ``squeue --json``.
+
+    The plain listing cannot carry them: a folder name is free text and
+    could hold a line of its own.
+
+    Raises
+    ------
+    PolicyError
+        If the text is not what squeue writes.
+    """
+    try:
+        records = json.loads(text)["jobs"]
+        where: Dict[str, str] = {}
+        for record in records:
+            base = record.get("array_job_id")
+            if isinstance(base, dict):      # newer Slurm: {"set": true, "number": N}
+                base = base.get("number") if base.get("set", True) else 0
+            job_id = base or record["job_id"]
+            folder = record["current_working_directory"]
+            if isinstance(job_id, bool) or not isinstance(job_id, int) or not isinstance(folder, str):
+                raise PolicyError("cannot read squeue --json: a job without id or working folder")
+            where[str(job_id)] = folder
+        return where
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise PolicyError(f"cannot read squeue --json ({exc!r})") from exc
 
 
 def parse_jobs(text: str) -> List[LiveJob]:

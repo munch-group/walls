@@ -301,6 +301,9 @@ class FakeSlurm:
         self.next_id = 500
         self.readback = "15:00|1|1|1G"
         self.squeue_fails = False
+        self.root = None          # the ledger whose jobs/N the listed jobs run in
+        self.elsewhere = set()    # ids of jobs with a walls comment that are of another ledger
+        self.json_hides = set()   # ids that squeue --json leaves out (ended since they were listed)
         self.states = []          # answers to 'squeue --format=%T', one per call; then empty
         self.sacct = ""
         self.scontrol = ""
@@ -308,6 +311,19 @@ class FakeSlurm:
     def __call__(self, argv):
         self.calls.append(argv)
         tool = os.path.basename(argv[0])
+        if tool == "squeue" and "--json" in argv:
+            # the working folders: a job with a walls comment is of the ledger `root`, unless in `elsewhere`
+            asked = next(a for a in argv if a.startswith("--jobs=")).split("=", 1)[1].split(",")
+            jobs = []
+            for line in self.queue.splitlines():
+                raw, _state, comment = line.split("|", 2)
+                base = raw.split("_")[0].split("+")[0]
+                if base in asked and base not in self.json_hides:
+                    folder = ("/somewhere/else" if base in self.elsewhere else
+                              f"{self.root}/jobs/{comment.split(':', 1)[1]}")
+                    jobs.append({"job_id": int(base), "array_job_id": {"set": True, "number": 0},
+                                 "current_working_directory": folder})
+            return 0, json.dumps({"jobs": jobs}).encode(), b""
         if tool == "squeue":
             if any(a.startswith("--jobs=") for a in argv) and "--format=%l|%C|%D|%m" in argv:
                 return 0, (self.readback + "\n").encode(), b""
@@ -346,6 +362,7 @@ def broker(env):
     b = B.Broker(S.Limits(max_jobs=3, max_submissions_per_day=4), tools, template, run, runner=fake,
                  rate=1000.0, burst=1000)
     b.fake = fake
+    fake.root = b.root
     b.wait_poll = (0.0, 0.0)
     yield b
     b.close()
@@ -2129,6 +2146,8 @@ def test_jobs_without_a_trusted_record_count_for_the_user_only(broker):
         "600|RUNNING|walls:77\n"       # no folder at all
         "601_[0-2]|PENDING|walls:1abc\n"   # not walls' comment: not a box's job
         "602|RUNNING|(null)\n")
+    import dataclasses
+    live = [dataclasses.replace(job, ours=True) if job.number is not None else job for job in live]
     usage = broker._usage(live)
     assert (usage.live, usage.user_live, usage.ghosts) == (1, 5, [])
     (jobs / "3" / "jobid").unlink()                                   # no id on record yet: the folder's word counts
@@ -2460,3 +2479,60 @@ def test_the_real_runner_takes_the_time_limit_of_the_read_back(broker, monkeypat
                         B.subprocess.CompletedProcess(argv, 0, b"15:00|1|1|1G\n", b""))
     broker._run = broker._run_command
     assert broker._read_back("501") is None and seen["timeout"] == B.READ_BACK_TIMEOUT
+
+
+# --- jobs of another ledger of the same user (plan C9) --------------------------
+
+def test_a_job_of_another_ledger_is_not_taken_for_this_ledgers(broker):
+    """A second WALLS_HOME numbers its jobs from 1 too: its job walls:1 is not this ledger's job 1."""
+    fake = broker.fake
+    _sbatch(broker, ["--parsable", "job.sh"])                              # 501 in jobs/1
+    assert B.create_claim(broker.root / "jobs" / "1", B.ABANDONED)          # given up here
+    fake.queue = "900|RUNNING|walls:1\n"
+    fake.elsewhere = {"900"}
+    live = broker.live_jobs()
+    assert [(j.job_id, j.ours) for j in live] == [("900", False)]
+    usage = broker._usage(live)
+    assert (usage.ghosts, usage.user_live, usage.live) == ([], 1, 0)       # not cancelled; one of the user's jobs
+    with pytest.raises(B.Refused, match="not a running or pending job submitted from a walls box"):
+        broker._scancel(["900"])
+    fake.elsewhere = set()                                                 # the same line, of this ledger
+    assert broker._usage(broker.live_jobs()).ghosts == ["900"]
+
+
+def test_no_second_squeue_call_without_a_walls_comment(broker):
+    broker.fake.queue = "700|RUNNING|\n701|PENDING|mine\n"
+    assert [j.ours for j in broker.live_jobs()] == [None, None]
+    assert not [c for c in broker.fake.of("squeue") if "--json" in c]
+
+
+def test_a_job_missing_from_the_second_listing_is_asked_for_once_more(broker):
+    fake = broker.fake
+    fake.queue = "501|RUNNING|walls:1\n"
+    fake.json_hides = {"501"}
+    with pytest.raises(B.Refused) as exc:
+        broker.live_jobs()
+    assert exc.value.kind == "later" and len([c for c in fake.of("squeue") if "--json" in c]) == 2
+    code, _out, err = _answer_sbatch(broker, ["--wrap", "true"])           # and nothing is submitted
+    assert (code, _kind(err)) == (75, "later") and not fake.of("sbatch")
+
+
+def test_the_working_folders_are_read_from_json_only():
+    text = json.dumps({"jobs": [
+        {"job_id": 7, "array_job_id": {"set": True, "number": 5}, "current_working_directory": "/a\nwalls:1"},
+        {"job_id": 9, "array_job_id": 0, "current_working_directory": "/b"}]})
+    assert S.parse_workdirs(text) == {"5": "/a\nwalls:1", "9": "/b"}
+    for bad in ("", "[]", '{"jobs": [{"job_id": "x", "current_working_directory": "/a"}]}',
+                '{"jobs": [{"job_id": 3}]}', '{"jobs": 3}'):
+        with pytest.raises(S.PolicyError):
+            S.parse_workdirs(bad)
+
+
+def test_a_ledger_reached_through_a_link_is_the_same_ledger(broker, tmp_path):
+    link = tmp_path / "ledger-link"
+    link.symlink_to(broker.root)
+    live = S.parse_jobs("501|RUNNING|walls:1\n")
+    reply = json.dumps({"jobs": [{"job_id": 501, "current_working_directory": f"{link}/jobs/1"}]}).encode()
+    marked = B.mark_ours(live, lambda argv: (0, reply, b""), "/usr/bin/squeue", broker.root)
+    assert marked[0].ours is True
+    assert B.mark_ours(live, lambda argv: (1, b"", b"x"), "/usr/bin/squeue", broker.root) is None

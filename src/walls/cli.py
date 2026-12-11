@@ -472,7 +472,7 @@ def slurm_prune(days: Optional[int]) -> None:
             _fail("could not list your jobs with squeue, so nothing was removed")
         removed = B.prune(B.ledger_root(), {j.job_id for j in live},
                           cfg["slurm"]["keep_days"] if days is None else days,
-                          numbers={j.number for j in live})
+                          numbers={j.number for j in live if j.ours})   # of this ledger only
     click.echo(f"Removed {removed} job record(s).")
 
 

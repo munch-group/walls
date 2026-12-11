@@ -10,6 +10,7 @@
 
 ### Hardening (see OPEN-ITEMS-PLAN.md, part C)
 
+- A job counts as this ledger's only when its working folder is the ledger's folder for it. Before, the comment `walls:N` decided alone, and with two `WALLS_HOME`s (both number from 1) a box of one could cancel a job of the other. Jobs of another ledger still count against the user's totals. This needs `squeue --json` (Slurm 21.08 or newer).
 - **Changed behaviour:** after a submission walls reads the job back from Slurm to check it against the limits. When that `squeue` failed, the job passed unchecked. It is now asked three times, and a job that still cannot be read is stopped before it runs (`sbatch` answers "later", and the submission stays counted). A job that has started by then goes on, with a warning.
 - When walls is told to stop, a program in the box that goes by the name of one of Apptainer's helpers (`squashfuse` and others) is now ended too, once the box is gone. Before, it was passed over, and in a box started with `--no-private-pid` it ran on.
 - The reader behind the glibc check (`walls doctor`, the launch warning) reads only regular files and a bounded amount of each. Before, a pipe in a `PATH` folder made it wait for ever, and a file with a made-up header could make it read gigabytes; a box writes the files of a `PATH` folder inside its walled folder.

@@ -874,7 +874,7 @@ installs or replaces your installed walls.
   access is on and kept. The templates that are used are the ones checked.
   Stated as remaining: Apptainer resolves mount sources again at start, and
   a job starts hours later on another node.
-- **C9. Jobs of another ledger.** A job is of this ledger when its working
+- **C9. Jobs of another ledger.** *Built 2026-12-11; run on a compute node with two ledgers that number alike (`test/cluster/twoledgers.py`, `TESTED.md`). The bound on the JSON output is C17's.* A job is of this ledger when its working
   folder, by real path, is this ledger's `jobs/N` (the broker submits with
   that folder and does not pass on a box's `--chdir`). The list of live
   jobs keeps its lines `%i|%T|%k`, with the comment `walls:N` as before (a

@@ -21,6 +21,7 @@ Three rules hold for everything in this module:
 from __future__ import annotations
 
 import base64
+import dataclasses
 import datetime
 import fcntl
 import getpass
@@ -873,7 +874,7 @@ class Broker:
             with self._locked():
                 live = self.live_jobs()
                 prune(self.root, {j.job_id for j in live}, self.limits.keep_days,
-                      numbers={j.number for j in live})
+                      numbers={j.number for j in live if j.ours})
         except Exception:
             pass
 
@@ -1059,20 +1060,27 @@ class Broker:
             If squeue fails or its output cannot be read.  Submitting is
             then refused: the job limit rests on this count.
         """
-        code, out, err = self._run([self.tools["squeue"], "--me", "--noheader", "--array",
-                                    f"--format={slurm.JOBS_FORMAT}"])
-        if code != 0:
-            raise Refused("walls: could not list your jobs, so nothing was submitted or cancelled: "
-                          + " ".join(err.decode("utf-8", "replace").split()), kind="later")
-        try:
-            return slurm.parse_jobs(out.decode("utf-8", "replace"))
-        except slurm.PolicyError as exc:
-            raise Refused(f"walls: could not read the list of your jobs ({exc}); nothing was done",
-                          kind="later") from exc
+        for _attempt in range(2):
+            code, out, err = self._run([self.tools["squeue"], "--me", "--noheader", "--array",
+                                        f"--format={slurm.JOBS_FORMAT}"])
+            if code != 0:
+                raise Refused("walls: could not list your jobs, so nothing was submitted or cancelled: "
+                              + " ".join(err.decode("utf-8", "replace").split()), kind="later")
+            try:
+                live = slurm.parse_jobs(out.decode("utf-8", "replace"))
+            except slurm.PolicyError as exc:
+                raise Refused(f"walls: could not read the list of your jobs ({exc}); nothing was done",
+                              kind="later") from exc
+            marked = mark_ours(live, self._run, self.tools["squeue"], self.root)
+            if marked is not None:
+                return marked
+            # a job ended between the two calls, most likely: both once more
+        raise Refused("walls: could not tell which of your jobs are of this ledger (squeue --json did not "
+                      "list them all); nothing was submitted or cancelled", kind="later")
 
     def _scancel(self, args: List[str]) -> Tuple[int, bytes, bytes]:
         options, ids = slurm.plan_scancel(args)
-        from_box = {j.job_id for j in self.live_jobs() if j.from_box}
+        from_box = {j.job_id for j in self.live_jobs() if j.from_box and j.ours}
         for i in ids:
             if i.split("_")[0] not in from_box:
                 raise Refused(
@@ -1341,6 +1349,11 @@ class Broker:
         for job in live:
             if job.number is None:
                 continue
+            if not job.ours:
+                # of another ledger of this user: one of the user's jobs, and
+                # nothing of it is looked up here under its number
+                usage.user_live += job.tasks
+                continue
             job_dir = jobs / str(job.number)
             if claim_state(job_dir)[0] == "abandoned":
                 usage.ghosts.append(job.job_id)
@@ -1400,7 +1413,7 @@ class Broker:
         try:
             ghosts = list(after["ghosts"])  # type: ignore[call-overload]
             if after["abandoned"] is not None:
-                ghosts += [j.job_id for j in self.live_jobs() if j.number == after["abandoned"]]
+                ghosts += [j.job_id for j in self.live_jobs() if j.ours and j.number == after["abandoned"]]
             ghosts = list(dict.fromkeys(ghosts))[:100]
             if ghosts:
                 self._run([self.tools["scancel"], *ghosts])
@@ -1907,16 +1920,60 @@ def host_slurm(cfg: Config) -> Tuple[Dict[str, str], Callable[[List[str]], Tuple
     return resolve_tools(cfg), run
 
 
-def host_live_jobs(tools: Dict[str, str],
-                   run: Callable[[List[str]], Tuple[int, bytes, bytes]]) -> Optional[List[slurm.LiveJob]]:
-    """The user's pending and running jobs, or None if squeue could not be asked or read."""
-    code, out, _ = run([tools["squeue"], "--me", "--noheader", "--array", f"--format={slurm.JOBS_FORMAT}"])
+def mark_ours(live: Sequence[slurm.LiveJob], run: Callable[[List[str]], Tuple[int, bytes, bytes]],
+              squeue: str, root: Path) -> Optional[List[slurm.LiveJob]]:
+    """Say of each job with a walls comment whether it is of the ledger *root*.
+
+    A job is of this ledger when its working folder, by real path, is the
+    ledger's ``jobs/N`` for the number N in its comment: the broker submits
+    every job with that folder.  The comment alone does not say it, since a
+    second ``WALLS_HOME`` of the same user numbers its jobs from 1 as well.
+    One ``squeue --json`` call for the jobs with such a comment; none when
+    there is no such job.
+
+    Returns
+    -------
+    :
+        The jobs with ``ours`` set, or None if squeue failed, could not be
+        read, or left out one of the jobs (it ended since it was listed).
+    """
+    ids = sorted({j.job_id for j in live if j.number is not None})
+    if not ids:
+        return list(live)
+    code, out, _ = run([squeue, "--json", "--jobs=" + ",".join(ids)])
     if code != 0:
         return None
     try:
-        return slurm.parse_jobs(out.decode("utf-8", "replace"))
+        where = slurm.parse_workdirs(out.decode("utf-8", "replace"))
     except slurm.PolicyError:
         return None
+    if any(i not in where for i in ids):
+        return None
+    jobs_dir = os.path.join(os.path.realpath(root), "jobs")
+    return [j if j.number is None else
+            dataclasses.replace(j, ours=os.path.realpath(where[j.job_id]) == os.path.join(jobs_dir, str(j.number)))
+            for j in live]
+
+
+def host_live_jobs(tools: Dict[str, str], run: Callable[[List[str]], Tuple[int, bytes, bytes]],
+                   root: Optional[Path] = None) -> Optional[List[slurm.LiveJob]]:
+    """The user's pending and running jobs, or None if squeue could not be asked or read.
+
+    Each job with a walls comment says whether it is of the ledger *root*
+    (default: `ledger_root`), see `mark_ours`.
+    """
+    for _attempt in range(2):
+        code, out, _ = run([tools["squeue"], "--me", "--noheader", "--array", f"--format={slurm.JOBS_FORMAT}"])
+        if code != 0:
+            return None
+        try:
+            live = slurm.parse_jobs(out.decode("utf-8", "replace"))
+        except slurm.PolicyError:
+            return None
+        marked = mark_ours(live, run, tools["squeue"], root or ledger_root())
+        if marked is not None:
+            return marked
+    return None
 
 
 def job_states(jobs: Sequence[LedgerJob], tools: Dict[str, str],
