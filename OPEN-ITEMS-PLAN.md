@@ -1,7 +1,7 @@
 # Plan for the open items
 
-Status (2026-12-11): version 11. C1 to C6 are built, E1, A1 and A3 are done, the decisions of D are taken (table in D, which overrides the question texts below it and every "until Dn" in the built steps). Nothing else is started. Version 8, after seven review
-rounds; the seventh found no major issue (see "Review history" at the end). It covers every entry of
+Status (2026-12-11): version 12, after eleven review rounds (the eleventh judged it converged; see "Review history"). C1 to C6 are built, E1, A1 and A3 are done, the decisions of D are taken (table in D, which overrides the question texts below it and every "until Dn" in the built steps). Nothing else is started.
+It covers every entry of
 `OPEN-ITEMS.md` as it is in the working tree, including the holes the
 reviews found that were in no list (C1 to C7, C9, C11; listed in
 `OPEN-ITEMS.md` since).
@@ -31,7 +31,9 @@ answers, everything else goes on.
 
 A step that changes what a user sees (a refusal, a setting, a mount that
 is gone) adds its line to `CHANGELOG.md` under 0.4.0 and to `_README.md`.
-Breaking for users: D3, D4, D7, D11, D12.
+Breaking for users: D3, D4, D7, D11, D12. "Global only" in a step means
+the key is added to `GLOBAL_ONLY_KEYS` (`slurm.allow_shared_pid`,
+`launch.allow_shared_keyring`, `path.parents`, `apptainer.network`).
 
 **"A place a box can write"** means the same in every step below: the
 folders walls has ever walled and the read-write mounts it has ever given
@@ -55,7 +57,9 @@ below means whatever that list shows.
 - **S1. Own everything.** A fresh `WALLS_HOME` per run series with its own
   `paths.images`; `APPTAINER_CACHEDIR` outside the home; `walls image pull`
   never with `--force`, and with `--name` except in the one test of the
-  plain pull, which runs in a `WALLS_HOME` that has no image yet.
+  plain pull, which runs in a `WALLS_HOME` that has no image yet. Test
+  images are copies of an existing image file, as `test/cluster/setup.sh`
+  makes them, not pulled, except in the tests of pulling.
 - **S2. Ledger numbers.** Before the first submission, write a base of its
   own to each test ledger's `slurm/last-job-number` (900000, 910000, ...).
   Until C9 is built and no broker without it runs against a test ledger, a broker takes a live job with the comment `walls:N` for its own
@@ -100,8 +104,12 @@ below means whatever that list shows.
   this session, any real box); a socket
   without a visible owner is listed, not connected (a bare connect can use
   up a listener that takes one connection). Nothing is sent through the
-  site's proxy until D14 is answered: not by `curl`, not by `walls image
-  pull` or the Claude installer on a host that needs the proxy.
+  site's proxy until D14 is answered. The front end has the proxy
+  variables set too, and walls hands them to Apptainer and git, so until
+  D14(a) every run that downloads (a pull, a build, the installer, `curl`,
+  the far end of B7's relay) is started with the proxy variables unset
+  (http, https, ftp, all; both cases), and the harness checks that before
+  the command. Where that gives no network, the run waits for D14(a).
 - **S8. Scripts live in the repository** (`test/cluster/`), with the command
   and result written to `TESTED.md`. What a test reads of your own
   processes (B3, B6) is recorded as the process number, the program's base
@@ -137,9 +145,9 @@ Open after the eighth review, for you:
 - **D14. The site's proxy.** Two parts.
   (a) Ordinary use: may test runs use the configured proxy the way your own
   shell does, with `curl` to `api.anthropic.com`, `walls image pull` (the
-  image registry) and the Claude installer (its download hosts)? B5's
-  proxied half, and the installs of B4 on a host that needs the proxy,
-  wait for this.
+  image registry) and the Claude installer (its download hosts)? Every
+  run that would send something through the proxy waits for this (S7); on
+  the front end the same runs go ahead without the proxy variables.
   (b) Asking what else it accepts: may B7 send one `CONNECT` request each
   for `github.com:443` and `github.com:22`, and nothing else?
   Until you answer, those runs are left out and listed as not run, and the
@@ -538,7 +546,7 @@ The questions as they were asked:
   late by itself; what the site's submit plugin changes; munge or
   `auth/slurm` at another path; `--userns` on a setuid Apptainer; a site
   whose `apptainer.conf` forbids a private process namespace; the keyring
-  call on machine types other than `x86_64`; a kernel before 5.3; a real
+  call on machine types other than `x86_64`; `squeue --json --jobs` on Slurm before 23; a kernel before 5.3; a real
   Kerberos ticket; that the broker's Slurm commands run with an empty
   session keyring.
 - **E4.** The limits decided in D8 are stated in `_README.md` and leave the
@@ -655,7 +663,7 @@ The questions as they were asked:
   A global-only setting `slurm.allow_shared_pid`, default off. With Slurm
   access on and a box without a private process namespace, walls refuses
   before it starts the box and names the setting and `--private-pid`;
-  `--dry-run` prints the same refusal; the text that recommends
+  the text that recommends
   `--no-private-pid` today names the setting when Slurm access is on.
   Shared is measured, not taken from the configuration alone, and measured
   before any code of the box runs (a box could fake a later measurement by
@@ -665,13 +673,15 @@ The questions as they were asked:
   bind-paths,hostfs`; no home, no mounts, no `--env`, so that nothing a box
   wrote is on its `PATH` or mounted, and it does not need the scratch files
   that a first launch has not made yet) runs after the keyring call and
-  prints the link `/proc/self/ns/pid` with the image's `readlink`, given by
-  its full path. Only exit code 0 with one line of the form `pid:[N]` that
+  prints the link `/proc/self/ns/pid` with the image's `/usr/bin/readlink`
+  (an image without it is refused, naming it). Only exit code 0 with one line of the form `pid:[N]` that
   differs from walls' own counts as private. The same value, a failure, a
   timeout, no output or anything else refuses, with the probe's error
   text; a probe that fails because `/proc` cannot be mounted gives the
   text walls has today for a host without private process namespaces. Not
-  kept between launches. A site can make Apptainer ignore `--pid`, which cannot
+  kept between launches. A dry run starts nothing and does not probe: it
+  refuses from the configuration (`private_pid` off) and otherwise says
+  that the measurement happens at a real start. A site can make Apptainer ignore `--pid`, which cannot
   be tried here: a unit test with a stand-in. A job's box has no Slurm
   access, so the rule does not apply to it. The warning of C2 and its
   changelog line go. A `test/cluster` script that needs Slurm access from
@@ -757,8 +767,10 @@ unreadable `submissions.json`; `walls-job-log 12_1` against task 10.
   on `universal-linux` and on `ubuntu`.
 - On a compute node with a private process namespace, on both images:
   `walls setup`, `walls claude install`, `workdir = host`, host `PATH` by
-  default (the layout of C23). Where a download needs the proxy: after
-  D14(a).
+  default (the layout of C23). Downloads under S7's rule for the proxy.
+- `walls setup` moves old locations under `HOME` into `WALLS_HOME`: the
+  script stops if `~/.config/walls`, `~/claude-home` or `~/claude-work`
+  exists under your real `HOME` (none does today).
 - The `ubuntu` image: `walls claude install`, `walls doctor`, `--host-path`.
 - An older image (`docker://ubuntu:20.04`): launch warning, `walls doctor`.
 - The move into `~/.walls` under a throwaway `HOME`: one file system, NFS
@@ -789,8 +801,8 @@ command line, a `PATH` mount), goes to the top of the second part of C.
 **B7. A box without network, feasibility.** `--net --network none` with
 `--userns`, with and without `--pid`: is `lo` up; does a relay over a unix
 socket in a node-local run folder work (`curl https://api.anthropic.com`
-through it, the relay's far end using the network the host has; on a host
-that needs the proxy, after D14(a)). What else the proxy accepts: only
+through it, the relay's far end using the network the host has, under
+S7's rule for the proxy). What else the proxy accepts: only
 after D14(b), and then exactly the two requests named there. Ends with D6b put to you.
 
 **B8. `walls push`** against a local bare repository (S4): Git LFS,
@@ -864,9 +876,13 @@ installs or replaces your installed walls.
   working folder is never taken from those lines: a folder name is free
   text and could carry a line of its own. One `squeue --json --jobs=<the ids with a walls: comment>` per listing
   gives their working folders exactly, in one call inside the lock; its
-  size is bounded by the user cap, not by the jobs you run outside boxes. A
-  job with such a comment that is missing from the answer, or an answer
-  that cannot be read, is a refusal. Used
+  size is bounded by the user cap, not by the jobs you run outside boxes. No
+  second call when no job has such a comment. A job missing from the
+  answer, or Slurm's "Invalid job id" (a job that ended between the two
+  calls), makes the broker take both listings once more; still missing, or
+  an answer that cannot be read: refusal (`later`). C17's bound on this
+  output is at least the user cap times the size of one job's record, as
+  measured in B1. Used
   for: ghosts and their cancelling, the folder of a job without `jobid`,
   pruning, and which jobs `scancel` may touch (C14 narrows that further).
   Jobs of other ledgers still count for the user cap. Check: two
@@ -918,7 +934,9 @@ installs or replaces your installed walls.
   `--dns` in `apptainer.extra_args` are refused, and the proxy variables
   are left out. `walls claude install` and `update` need the network: with
   the setting on they refuse, unless asked with a flag whose question says
-  that code from the box home then runs with network. Check on the
+  that code from the box home then runs with network. A box that is running, and a job that is
+  pending, when the setting is turned on keep their network; `walls config
+  set` says so and points to `walls slurm jobs`. Check on the
   cluster: `curl` fails in the box and in a job of the box. Waits only for
   B7's first half (that the flags work here without root).
   (b) After D6b: job boxes without network by default, or not.
@@ -936,7 +954,7 @@ installs or replaces your installed walls.
   `squeue` and `sacct`: an allow-list, not a list of fields to drop (sacct
   takes field names by prefix and without regard to case, squeue has three
   ways to name a field, and many fields carry a command line or a path).
-  Allowed are the `squeue -o` letters, `-O` names and `sacct` fields on a
+  Allowed are the `squeue -o` letters (also in `--sort`), `-O` names and `sacct` fields on a
   list in the code (ids, names, state, times, resources, partition,
   account, QOS, reason, node list, exit code; not the comment, which a
   box reads for its own job with `scontrol show job`); a sacct name is expanded from its prefix before it is
@@ -1108,3 +1126,9 @@ terminals, GitHub, the conda channel, the release.
   the site's proxy, which S7 forbids (D14 has two parts now); records of
   your processes' command lines would have gone into a committed file
   (S8).
+- **Round 11, one reviewer, 1 major finding, taken; judged converged** (no
+  way out and no fail-open in a decided design, no step that cannot work
+  as written). The one finding: the rule that keeps test runs off the
+  site's proxy spoke of "a host that needs the proxy", but the front end
+  has the proxy variables set as well and walls passes them on; the rule
+  is now "with the proxy variables unset" (S7).
