@@ -462,9 +462,14 @@ def push_command(branch: Optional[str], commit: Optional[str], setup_url: Option
         for c in what.commits:
             click.echo(f"  {c.short} {c.subject} ({c.author}, {c.date})")
         if what.stat:
-            click.echo(what.stat)
+            click.echo(what.stat + ":")
+        for name in what.files[:U.FILES_SHOWN]:
+            click.echo(f"  {U.printable(name)}")
+        if len(what.files) > U.FILES_SHOWN:
+            click.echo(f"  and {len(what.files) - U.FILES_SHOWN} more")
         if what.sensitive:
-            click.echo("Changes to files that GitHub, an editor or a tool acts on by itself:")
+            click.echo("Files that GitHub, an editor or a tool acts on by itself"
+                       + ("" if what.remote_tip else " (in the whole branch: it is new on the remote)") + ":")
             for name in what.sensitive:
                 click.echo(f"  {U.printable(name)}")
         click.echo(f"(all changes: git --git-dir={U.clone_path(folder)} log -p {what.tip[:12]} --not --remotes=origin)")

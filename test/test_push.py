@@ -226,3 +226,107 @@ def test_command_line(env: dict) -> None:
     assert res.exit_code == 0 and remote_tip(env, "main") == tip
     res = runner.invoke(walls, ["push", *folder, "main"])
     assert "nothing to push" in res.output
+
+
+# --- what is shown is what is pushed (plan A8) -----------------------------------------------
+
+def _dated(repo: Path, name: str, date: str, text: str = "x") -> str:
+    """Commit one file with a commit date the box chose."""
+    path = repo / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    git(repo, "add", "-A")
+    env = {**os.environ, **ENV, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull,
+           "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}
+    subprocess.run(["git", "commit", "--quiet", "-m", f"add {name}"], cwd=repo, env=env, check=True)
+    return git(repo, "rev-parse", "HEAD")
+
+
+@pytest.mark.parametrize("with_head", [True, False])
+def test_a_history_built_to_hide_a_file_shows_it(env: dict, with_head: bool) -> None:
+    """Two unrelated lines of history merged; the dates would pick the harmless base."""
+    U.setup(env["walled"], str(env["remote"]))
+    clone = U.clone_path(env["walled"])
+    if not with_head:
+        git(clone, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+    walled = env["walled"]
+    git(walled, "checkout", "--quiet", "--orphan", "side")
+    git(walled, "rm", "-rf", "--quiet", ".")
+    _dated(walled, ".github/workflows/run.yml", "2001-01-01T00:00:00")
+    _dated(walled, "harmless", "2030-01-01T00:00:00")
+    git(walled, "checkout", "--quiet", "--orphan", "other")
+    git(walled, "rm", "-rf", "--quiet", ".")
+    _dated(walled, "second", "1999-01-01T00:00:00")
+    git(walled, "merge", "--quiet", "--allow-unrelated-histories", "-m", "join", "side")
+    what = U.review(walled, "other")
+    assert ".github/workflows/run.yml" in what.files
+    assert what.sensitive == [".github/workflows/run.yml"]
+
+
+def test_a_new_branch_on_top_of_another_remote_branch(env: dict) -> None:
+    """The workflow file is already on the remote, in another branch; it runs for the new name too."""
+    walled = env["walled"]
+    git(walled, "checkout", "--quiet", "-b", "ci")
+    commit(walled, ".github/workflows/run.yml")
+    git(walled, "push", "--quiet", str(env["remote"]), "ci")
+    U.setup(walled, str(env["remote"]))
+    git(walled, "checkout", "--quiet", "-b", "feature")
+    commit(walled, "plain")
+    what = U.review(walled, "feature")
+    assert "plain" in what.files
+    assert what.sensitive == [".github/workflows/run.yml"]
+
+
+def test_a_branch_moved_forward_over_another_remote_branch(env: dict) -> None:
+    walled = env["walled"]
+    git(walled, "checkout", "--quiet", "-b", "ci")
+    commit(walled, ".github/workflows/run.yml")
+    git(walled, "push", "--quiet", str(env["remote"]), "ci")
+    U.setup(walled, str(env["remote"]))
+    git(walled, "checkout", "--quiet", "main")
+    git(walled, "merge", "--quiet", "--ff-only", "ci")
+    what = U.review(walled, "main")
+    assert what.commits == []  # every commit is on the remote already, in the other branch
+    assert what.files == [".github/workflows/run.yml"] == what.sensitive
+
+
+def test_a_new_first_commit(env: dict) -> None:
+    U.setup(env["walled"], str(env["remote"]))
+    walled = env["walled"]
+    git(walled, "checkout", "--quiet", "--orphan", "fresh")
+    git(walled, "rm", "-rf", "--quiet", ".")
+    commit(walled, ".envrc")
+    commit(walled, "b")
+    what = U.review(walled, "fresh")
+    assert sorted(what.files) == [".envrc", "b"]
+    assert what.sensitive == [".envrc"]
+
+
+def test_a_file_changed_and_changed_back_in_a_merge_is_listed(env: dict) -> None:
+    """A file only a middle commit touches is in no difference of the ends."""
+    U.setup(env["walled"], str(env["remote"]))
+    walled = env["walled"]
+    commit(walled, ".mcp.json", "{}")
+    git(walled, "rm", "--quiet", ".mcp.json")
+    git(walled, "commit", "--quiet", "-m", "remove it")
+    what = U.review(walled, "main")
+    assert ".mcp.json" in what.files and what.sensitive == [".mcp.json"]
+
+
+def test_sensitive_names_whatever_the_case() -> None:
+    assert U.sensitive([".GitHub/workflows/a.yml", "src/x"]) == [".GitHub/workflows/a.yml"]
+
+
+def test_the_files_are_printed_with_control_characters_made_visible(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(env["walled"])
+    U.setup(env["walled"], str(env["remote"]))
+    commit(env["walled"], "odd\x1b[2Jname")
+    result = CliRunner().invoke(walls, ["push", "main"], input="n\n",
+                                env={"WALLS_HOME": str(env["tmp"] / "wallshome")}, catch_exceptions=False)
+    assert "odd?[2Jname" in result.output and "\x1b" not in result.output
+
+
+def test_a_refused_fetch_gives_gits_own_reason(env: dict) -> None:
+    U.setup(env["walled"], str(env["remote"]))
+    with pytest.raises(U.PushError, match="git said: .*nosuch"):
+        U.review(env["walled"], "nosuch")

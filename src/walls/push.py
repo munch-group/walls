@@ -34,6 +34,12 @@ SENSITIVE_PARTS = (".github", ".gitlab-ci.yml", ".claude", ".vscode", ".idea", "
 #: The shortest commit prefix accepted as "the commit I expect".
 MIN_EXPECT = 7
 
+#: How many changed files `walls push` prints before "and N more".
+FILES_SHOWN = 50
+
+#: How much of git's own words is shown when a fetch is refused.
+REASON_SHOWN = 300
+
 #: Where a fetched branch is kept in the push clone.
 FETCHED = "refs/walled/"
 
@@ -232,16 +238,23 @@ def fetch_remote(clone: Path) -> None:
 def fetch_branch(clone: Path, folder: str, branch: str) -> str:
     """Copy *branch* from the walled repository into the push clone.
 
+    Every object that arrives is checked (``fetch.fsckObjects``): the walled
+    repository is written by a box, and a malformed object is not passed on to
+    the remote.
+
     Returns:
         The commit the branch is at.
     """
     check_branch(clone, branch)
     source = "file://" + folder
-    proc = _git(clone, "-c", "protocol.file.allow=always", "fetch", "--quiet", "--no-tags",
+    proc = _git(clone, "-c", "protocol.file.allow=always", "-c", "fetch.fsckObjects=true",
+                "fetch", "--quiet", "--no-tags",
                 "--no-recurse-submodules", "--no-write-fetch-head", source,
                 f"+refs/heads/{branch}:{FETCHED}{branch}", check=False, quiet=True)
     if proc.returncode != 0:
-        raise PushError(f"could not fetch branch {branch} from {folder} (is there such a branch?)")
+        said = printable(" ".join((proc.stderr or "").split()))[:REASON_SHOWN]
+        raise PushError(f"could not fetch branch {branch} from {folder}"
+                        + (f"; git said: {said}" if said else " (is there such a branch?)"))
     tip = _resolve(clone, FETCHED + branch)
     if tip is None:
         raise PushError(f"branch {branch} did not arrive from {folder}")
@@ -249,21 +262,55 @@ def fetch_branch(clone: Path, folder: str, branch: str) -> str:
 
 
 def sensitive(paths: Sequence[str]) -> List[str]:
-    """Return those of *paths* that something acts on by itself (see SENSITIVE_PARTS)."""
-    return [p for p in paths if any(part in SENSITIVE_PARTS for part in p.split("/"))]
+    """Return those of *paths* that something acts on by itself (see SENSITIVE_PARTS).
+
+    Names are compared without regard to case: some file systems, and so some
+    of the tools that read these files, do not tell ``.GitHub`` from ``.github``.
+    """
+    return [p for p in paths if any(part.lower() in SENSITIVE_PARTS for part in p.split("/"))]
 
 
-def _diff_base(clone: Path, tip: str, remote_tip: Optional[str]) -> Optional[str]:
-    """Return the commit to show the changes against, or None for "everything"."""
+def _names(clone: Path, *args: str) -> List[str]:
+    """Run a git command that prints file names separated by NUL, and return them."""
+    return [n for n in _git(clone, *args, quiet=True).stdout.split("\0") if n.strip("\n")]
+
+
+def _empty_tree(clone: Path) -> str:
+    """Return the id of the tree without files."""
+    return _git(clone, "hash-object", "-t", "tree", "/dev/null", quiet=True).stdout.strip()
+
+
+def _changed_files(clone: Path, tip: str, remote_tip: Optional[str]) -> List[str]:
+    """Every file that a push of *tip* changes on the remote, from every side.
+
+    The history comes from a box, so no single commit is trusted as "the one
+    to compare with" (a commit date, for one, is whatever the box wrote). The
+    result is the union of
+
+    - the difference between *tip* and every commit the remote already has
+      that the new commits start from (the empty tree when there is none),
+    - the files of every new commit against each of its parents, merges
+      included, and a first commit against the empty tree,
+    - the difference from the remote branch when it exists, else from the
+      commit shared with the remote's default branch.
+    """
+    found: set = set()
+    listed = _git(clone, "rev-list", "--boundary", tip, "--not", "--remotes=origin", quiet=True).stdout.split()
+    bases = [line[1:] for line in listed if line.startswith("-")]
+    if not bases and listed:  # new commits that start from nothing the remote has
+        bases = [_empty_tree(clone)]
     if remote_tip:
-        return remote_tip
-    head = _resolve(clone, "refs/remotes/origin/HEAD")
-    if head:
-        base = _git(clone, "merge-base", tip, head, check=False, quiet=True).stdout.strip()
-        if base:
-            return base
-    new = _git(clone, "rev-list", "--reverse", tip, "--not", "--remotes=origin", quiet=True).stdout.split()
-    return _resolve(clone, new[0] + "^") if new else tip
+        bases.append(remote_tip)
+    else:
+        head = _resolve(clone, "refs/remotes/origin/HEAD")
+        shared = _git(clone, "merge-base", tip, head, check=False, quiet=True).stdout.strip() if head else ""
+        if shared:
+            bases.append(shared)
+    for base in dict.fromkeys(bases):
+        found.update(_names(clone, "diff", "--name-only", "-z", "--no-renames", base, tip))
+    found.update(_names(clone, "log", "-m", "--root", "--name-only", "-z", "--no-renames", "--format=",
+                        tip, "--not", "--remotes=origin"))
+    return sorted(found)
 
 
 def review(folder: os.PathLike | str, branch: str, expect: Optional[str] = None) -> Review:
@@ -307,13 +354,15 @@ def review(folder: os.PathLike | str, branch: str, expect: Optional[str] = None)
     for entry in filter(None, log.split("\0")):
         parts = (entry.strip("\n").split("\x1f") + ["", "", ""])[:4]
         result.commits.append(Commit(*(printable(p) for p in parts)))
-    base = _diff_base(clone, tip, remote_tip)
-    if base is None:  # no remote commit at all below this branch: compare with the empty tree
-        base = _git(clone, "hash-object", "-t", "tree", "/dev/null", quiet=True).stdout.strip()
-    names = _git(clone, "diff", "--name-only", "-z", "--no-renames", base, tip, quiet=True).stdout
-    result.files = [n for n in names.split("\0") if n]
-    result.sensitive = sensitive(result.files)
-    result.stat = printable(_git(clone, "diff", "--shortstat", base, tip, quiet=True).stdout.strip())
+    result.files = _changed_files(clone, tip, remote_tip)
+    if remote_tip:
+        result.sensitive = sensitive(result.files)
+    else:
+        # A branch that is new on the remote: a file that acts by itself counts
+        # even when no new commit touches it. A workflow file that came with
+        # another remote branch runs for this branch's name too.
+        result.sensitive = sensitive(_names(clone, "ls-tree", "-r", "--name-only", "-z", tip))
+    result.stat = f"{len(result.files)} file(s) changed"
     return result
 
 
