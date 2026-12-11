@@ -5,6 +5,66 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: signals, ending a box, and what a box reaches of the host (plan B3)
+
+Three scripts, each in a `WALLS_HOME` of its own. Before the runs no job
+with a `walls:` comment was live. Test jobs were submitted held, with ledger
+numbers from 970000, at most two live at once, and cancelled by id; at the
+end none was left and no test process.
+
+**`signals.py`, front end, a box with `--no-private-pid` and
+`slurm.allow_shared_pid`.** `slurm.bin_dir` held stand-ins that call the
+real commands and stop at one moment; the box then signalled that process,
+or walls. In every case the box's `kill` succeeded.
+
+| Signal from the box | What happened | Closed? |
+|---|---|---|
+| KILL or STOP to the `squeue` that counts the jobs | `sbatch` refused (`later`, exit 75; with STOP after the two minutes a command gets); nothing submitted | yes |
+| KILL to `sbatch` after Slurm took the job | the box's `sbatch` failed (exit 247, no message); the job stayed in Slurm with no folder in the ledger and was not counted; released, it ended FAILED 1:0 without running its script | yes, the script never runs; the job is not counted |
+| STOP to `sbatch` after Slurm took the job | given up after two minutes (`later`), and the job was cancelled | yes |
+| KILL or STOP to the `squeue` of the read-back | `sbatch` answered as usual; the job was not checked against the limits as Slurm has it | no: the read-back is skipped (plan C10) |
+| KILL or STOP to `scancel` | `scancel` failed (exit 247, or 124 "did not answer in time"); the job stayed | yes |
+| KILL to walls, box idle | walls gone, the box went on to its end | see below |
+| KILL to walls while `sbatch` waited | the box's `sbatch` said `unknown` (exit 74); the job stayed in Slurm with its folder but without an id or a claim, uncounted and without a read-back; the next box left it alone | no: one job per box can be submitted this way, checked before submission only |
+| STOP to walls, then TERM from the host | nothing for as long as walls was stopped: the box ran on, its `sbatch` waited; after CONT walls ended the box (143) | the TERM waits for a CONT |
+
+**`ending.py`, front end (shared processes) and a compute node (own
+process namespace).** A box with four sleeps: an ordinary one, one after
+`setsid`, a daemon whose parent has gone, one from a copy of `sleep` named
+`squashfuse`. What was there 15 seconds after walls ended:
+
+| walls ended by | front end, shared processes | compute node, own namespace |
+|---|---|---|
+| TERM, HUP | the daemon (and, before the fix below, the one named `squashfuse`) | nothing |
+| KILL | everything: the box's shell and all four | everything, with Apptainer's `appinit` |
+| `tmux` window closed, `tmux` server killed | nothing | nothing |
+| `screen` window closed, `screen` server killed | nothing | nothing |
+
+`tmux` ran as a server of its own (`-L`), `screen` with a `SCREENDIR` of its
+own. Fixed after this run: walls never signals processes that go by the
+name of one of Apptainer's helpers, so a box program called `squashfuse`
+outlived TERM and HUP on the front end. Such processes are now killed once
+the box is gone; rerun on the front end, the row above then shows the
+daemon alone. The TERM row on the compute node was not rerun after the fix.
+
+**`sharedhost.py`, both hosts.** Counts and yes or no only.
+
+| | front end, shared processes | compute node, own namespace |
+|---|---|---|
+| the user's processes outside the box that it sees | 12 | none of the host's (1 of the box's own) |
+| command lines it can read | all 12 | |
+| of those, with an argument that looks like a secret | 2 (a crude pattern that long paths also match) | |
+| environments it can read | none | |
+| a host file read through `/proc/<pid>/root` of a host process | no (permission denied) | no |
+| `ptrace_scope` | 2 | 2 |
+| the host's SysV shared memory | visible | not visible |
+| the host's POSIX shared memory (`/dev/shm`) | not visible | not visible |
+| cgroup control files writable, at any level | none | none |
+| a cgroup of its own below the box's | cannot be made | cannot be made |
+
+Not run: the same on a host with `ptrace_scope` below 2, where a box that
+shares the host's processes could be expected to read their environments.
+
 ## 2026-12-11: a job from a box already has the proxy (plan C18b, not needed)
 
 `python test/cluster/proxyjob.py DIR` on a compute node through `srun`, a

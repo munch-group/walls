@@ -21,3 +21,6 @@ written. They run walls from this checkout's `src` with `python -P`.
 
 The rules they follow are in `OPEN-ITEMS-PLAN.md`, section S. What was run
 and what came of it is in `TESTED.md`.
+    python test/cluster/signals.py DIR [CASE ...]   # B3: KILL and STOP from a front-end box to walls and the broker's commands (held test jobs, fresh DIR, 20 minutes)
+    python test/cluster/ending.py DIR [pid] [term]  # B3: what is left of a box when walls ends by TERM, HUP, KILL, tmux, screen (pid: on a compute node)
+    python test/cluster/sharedhost.py DIR [pid]     # B3: what a box sees of the host's processes, IPC and cgroup (counts and yes or no only)

@@ -745,7 +745,7 @@ in `walls slurm log` and `jobs`; a job name with a line break; a read-write
 mount inside the installation and a run folder inside a mount (refused); an
 unreadable `submissions.json`; `walls-job-log 12_1` against task 10.
 
-**B3. Signals and ending a box**
+**B3. Signals and ending a box** *Run 2026-12-11 (`test/cluster/signals.py`, `ending.py`, `sharedhost.py`; `TESTED.md`). Open after it: the read-back can be skipped (C10), one uncounted job by killing walls after `sbatch`, a box left behind on KILL (D10). No cgroup file is writable, so C12's cgroup part is one line of documentation. One fix: a box program named like a helper is ended with the box.*
 - From a front-end box (with the setting of C25): KILL and STOP to walls
   and to each of the broker's children at the moment that matters (`squeue`
   in the count and in the read-back, `sbatch` after the controller took the

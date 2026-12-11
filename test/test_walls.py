@@ -1284,3 +1284,44 @@ def test_the_elf_reader_is_bounded(tmp_path):
         if os.path.exists(cand):
             assert G.required_glibc(cand) is not None
             break
+
+
+def test_a_program_named_like_a_helper_is_ended_with_the_box(tmp_path):
+    """Found in plan B3: a box program called squashfuse outlived the stop where the box shares the host's processes."""
+    import shutil
+    import signal
+    import subprocess
+    import sys
+    import time
+
+    helper = tmp_path / "squashfuse"
+    shutil.copy(shutil.which("sleep"), helper)
+    box = tmp_path / "box.py"
+    box.write_text("import subprocess, sys, time\n"
+                   f"p = subprocess.Popen([{str(helper)!r}, '300'])\n"
+                   f"open({str(tmp_path / 'pid')!r}, 'w').write(str(p.pid))\n"
+                   "time.sleep(300)\n")
+    src = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
+    code = ("import sys; from walls.launch import supervise; "
+            f"sys.exit(supervise([sys.executable, {str(box)!r}], grace=2))")
+    walls_proc = subprocess.Popen([sys.executable, "-c", code], env={**os.environ, "PYTHONPATH": src},
+                                  stdin=subprocess.DEVNULL)
+    pid = None
+    try:
+        for _ in range(100):
+            if (tmp_path / "pid").exists() and (tmp_path / "pid").read_text():
+                break
+            time.sleep(0.1)
+        pid = int((tmp_path / "pid").read_text())
+        assert os.path.exists(f"/proc/{pid}")
+        walls_proc.send_signal(signal.SIGTERM)
+        assert walls_proc.wait(30) == 143
+        state = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0] if os.path.exists(f"/proc/{pid}") else "gone"
+        assert state in ("gone", "Z")
+    finally:
+        walls_proc.kill()
+        if pid:
+            try:
+                os.kill(pid, 9)
+            except OSError:
+                pass

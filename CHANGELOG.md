@@ -10,6 +10,7 @@
 
 ### Hardening (see OPEN-ITEMS-PLAN.md, part C)
 
+- When walls is told to stop, a program in the box that goes by the name of one of Apptainer's helpers (`squashfuse` and others) is now ended too, once the box is gone. Before, it was passed over, and in a box started with `--no-private-pid` it ran on.
 - The reader behind the glibc check (`walls doctor`, the launch warning) reads only regular files and a bounded amount of each. Before, a pipe in a `PATH` folder made it wait for ever, and a file with a made-up header could make it read gigabytes; a box writes the files of a `PATH` folder inside its walled folder.
 - **Changed behaviour:** a proxy variable whose value holds a login (`http://user:password@proxy`, any `@` in the value) is no longer passed into a box, also not through `shell.env_pass`. Before, Apptainer handed it to every box. walls names the variable at the start. Proxy variables without a login are passed as before. The README said the proxy variables were not set in a box; that was wrong and is corrected.
 - **Changed behaviour:** a box that shares the host's processes (`--no-private-pid`, as on a cluster front end) gets no Slurm access: `walls --slurm` refuses to start there. Such a box can signal the `squeue` and `sbatch` walls runs to keep the limits. The new global setting `slurm.allow_shared_pid` allows it, with a warning at each start. At each start with Slurm access walls also measures that a box really gets a process namespace of its own (a site can make Apptainer ignore `--pid`) and refuses when it does not.

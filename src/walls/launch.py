@@ -989,14 +989,18 @@ STOP_GRACE = 5.0
 #: Helper programs Apptainer runs beside a box to provide its file system.
 #: They are never signalled: the box's files would vanish under it.  They end
 #: by themselves when the box does.
+#: Seconds a helper gets to end by itself once the box is gone.
+HELPER_GRACE = 2.0
 _RUNTIME_HELPERS = ("squashfuse", "fuse-overlayfs", "fuse2fs", "fusermount", "gocryptfs")
 
 
-def descendants(pid: int) -> List[int]:
+def descendants(pid: int, helpers: bool = False) -> List[int]:
     """Return the processes below *pid* (children, their children, ...), nearest first.
 
     Read from ``/proc``.  A process that has cut loose from its parent (a
-    daemon) is not found.  Apptainer's file system helpers are left out.
+    daemon) is not found.  Apptainer's file system helpers are left out,
+    unless *helpers* is true.  They are known by name only, and a program in
+    a box can take such a name.
     """
     parents: Dict[int, List[int]] = {}
     for entry in os.listdir("/proc"):
@@ -1010,7 +1014,7 @@ def descendants(pid: int) -> List[int]:
             name = head.split(b"(", 1)[1].decode("utf-8", "replace")
         except (OSError, ValueError, IndexError):
             continue
-        if name.startswith(_RUNTIME_HELPERS):
+        if not helpers and name.startswith(_RUNTIME_HELPERS):
             continue
         parents.setdefault(ppid, []).append(int(entry))
     found: List[int] = []
@@ -1253,6 +1257,7 @@ def supervise(argv: Sequence[str], grace: Optional[float] = None,
     """
     import signal
     import threading
+    import time
 
     grace = STOP_GRACE if grace is None else grace
     relay = _Relay() if any(os.isatty(fd) for fd in (0, 1, 2)) else None
@@ -1269,12 +1274,16 @@ def supervise(argv: Sequence[str], grace: Optional[float] = None,
         finally:
             os.close(relay.slave)
     stopping = threading.Event()
+    stopper: List[threading.Thread] = []
 
     def stop(signum: int) -> None:
         # Listed before anything is signalled: once a process is gone, the
         # ones below it no longer lead back to the box.
         inside = [(p, _start_time(p)) for p in [proc.pid, *descendants(proc.pid)]]
         pids = [p for p, _ in inside]
+        # What goes by a helper's name: left alone while the box runs, and
+        # ended last (a program of the box can call itself squashfuse).
+        named = [(p, _start_time(p)) for p in descendants(proc.pid, helpers=True) if p not in pids]
         _signal_all(pids, signum)
         if signum != signal.SIGHUP:
             _signal_all(pids, signal.SIGHUP)
@@ -1294,12 +1303,19 @@ def supervise(argv: Sequence[str], grace: Optional[float] = None,
             proc.wait(grace)
         except subprocess.TimeoutExpired:
             proc.kill()
+        # The box is gone, and a real helper ends by itself now.  What still
+        # goes by a helper's name after that is killed.
+        deadline = time.monotonic() + HELPER_GRACE
+        while time.monotonic() < deadline and any(_start_time(p) == t for p, t in named if t is not None):
+            time.sleep(0.1)
+        _signal_all([p for p, t in named if t is not None and _start_time(p) == t], signal.SIGKILL)
 
     def on_stop(signum: int, _frame: object) -> None:
         if not stopping.is_set():
             stopping.set()
             # not in the handler itself: it waits, and proc.wait() below must go on
-            threading.Thread(target=stop, args=(signum,), daemon=True).start()
+            stopper.append(threading.Thread(target=stop, args=(signum,), daemon=True))
+            stopper[0].start()
 
     def pass_on(signum: int, _frame: object) -> None:
         # The box is in a session of its own, so a signal for walls' process
@@ -1324,6 +1340,9 @@ def supervise(argv: Sequence[str], grace: Optional[float] = None,
             relay.raw()
             relay.pump(proc)
         rc = proc.wait()
+        if stopper:
+            # the stop is not over when the box's first process is: it ends what is left
+            stopper[0].join(2 * grace + HELPER_GRACE + 5)
     finally:
         if relay is not None:
             relay.restore()
