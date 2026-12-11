@@ -266,17 +266,53 @@ def check_safe(launch: Launch, tools: Dict[str, str], apptainer: str, cfg: Optio
                     "so this would let the box out. Start the box without Slurm access "
                     "('walls --no-slurm'), or use a walls that is installed outside this folder.")
     for m in launch.mounts:
-        if _is_within("/run/munge", m) or _is_within(m, "/run/munge"):
-            raise LaunchError(
-                f"Slurm access is on (slurm.enabled), but the mount {m} would put the munge socket in "
-                "the box, which gives the box Slurm access without any limit. Remove the mount or use "
-                "'walls --no-slurm'.")
+        for folder in auth_socket_folders(tools):
+            if _is_within(folder, m) or _is_within(m, folder):
+                raise LaunchError(
+                    f"Slurm access is on (slurm.enabled), but the mount {m} would put the munge socket "
+                    f"({folder}) in the box, which gives the box Slurm access without any limit. Remove the "
+                    "mount or use 'walls --no-slurm'.")
     root = str(ledger_root())
     if not _SAFE_PATH_RE.fullmatch(root):
         raise LaunchError(
             f"Slurm access is on (slurm.enabled), but the path of the walls folder ({root}) has "
             "characters other than letters, digits and . _ / + -. It is passed to sbatch, and some "
             "sites hand it to a shell. Set WALLS_HOME to a plainer path or use 'walls --no-slurm'.")
+
+
+#: Where the munge socket is unless the site says otherwise.
+MUNGE_FOLDERS = ("/run/munge", "/var/run/munge")
+_auth_folders: Dict[str, Tuple[str, ...]] = {}
+
+
+def auth_socket_folders(tools: Dict[str, str],
+                        run: Optional[Callable[[List[str]], Tuple[int, bytes, bytes]]] = None) -> Tuple[str, ...]:
+    """The folders that hold the socket Slurm's commands authenticate through.
+
+    The usual two, and the folder of ``socket=`` in the site's ``AuthInfo``
+    when it names one (``scontrol show config``, asked once per walls
+    process).  If scontrol does not answer, the usual two alone.
+    """
+    scontrol = tools.get("scontrol", "")
+    if scontrol in _auth_folders and run is None:
+        return _auth_folders[scontrol]
+    folders = list(MUNGE_FOLDERS)
+    try:
+        code, out, _ = (run or (lambda argv: run_bounded(argv, clean_env(), "/", 20.0, 4 << 20)))(
+            [scontrol, "show", "config"])
+    except OSError:
+        code, out = 1, b""
+    if code == 0:
+        for line in out.decode("utf-8", "replace").splitlines():
+            name, _, value = line.partition("=")
+            if name.strip() == "AuthInfo":
+                m = re.search(r"(?:^|,)\s*socket=(/[^,\s]+)", value.strip())
+                if m:
+                    folders.append(os.path.dirname(os.path.normpath(m.group(1))) or "/")
+    result = tuple(dict.fromkeys(f for f in folders if f != "/"))
+    if run is None:
+        _auth_folders[scontrol] = result
+    return result
 
 
 def wrapper_text(user_home: str, user: str) -> str:
@@ -2773,11 +2809,13 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
     _root, _wrapper, stubs = ensure_ledger()
     job = build(slurm_bin=str(stubs), pass_env=False, command=(), aliases=[], host_prompt="",
                 apptainer=apptainer, private_pid=True)
+    check_safe(job, tools, apptainer, cfg)      # what a job is started from is what was checked
     template = JobTemplate(argv=job.box_argv, rcfile_text=job.rcfile_text, scaffold=job.scaffold,
                            path_mounts=list(job.path_mounts), allow_shared_keyring=job.allow_shared_keyring)
     run_dir = make_run_dir([str(probe.cwd), *probe.mounts], cfg)
     try:
         launch = build(slurm_bin=str(run_dir / "bin"), slurm_run=str(run_dir / "run"))
+        check_safe(launch, tools, apptainer, cfg)   # and so is the box itself
         broker = Broker(limits, tools, template, run_dir, box_folder=C.folder_key(probe.cwd))
     except BaseException:
         shutil.rmtree(run_dir, ignore_errors=True)

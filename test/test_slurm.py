@@ -2812,3 +2812,14 @@ def test_a_job_makes_its_work_folder_and_variables_file_new(broker, monkeypatch,
     (d / "claim").unlink()
     with pytest.raises(FileExistsError):
         B.job_run(str(d))
+
+
+def test_the_auth_socket_of_the_site_is_kept_out_of_the_box():
+    """Plan C8: socket= from AuthInfo, besides the usual folders."""
+    tools = {"scontrol": "/usr/bin/scontrol"}
+    config = b"AuthAltTypes = (null)\nAuthInfo                = cred_expire=120,socket=/opt/site/munge/munge.socket.2\nAuthType = auth/munge\n"
+    assert B.auth_socket_folders(tools, lambda argv: (0, config, b"")) == ("/run/munge", "/var/run/munge",
+                                                                         "/opt/site/munge")
+    assert B.auth_socket_folders(tools, lambda argv: (0, b"AuthInfo = (null)\n", b"")) == B.MUNGE_FOLDERS
+    assert B.auth_socket_folders(tools, lambda argv: (1, b"", b"down")) == B.MUNGE_FOLDERS
+    assert B.auth_socket_folders(tools, lambda argv: (0, b"AuthInfo = socket=/munge.sock\n", b"")) == B.MUNGE_FOLDERS

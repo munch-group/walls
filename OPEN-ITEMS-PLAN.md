@@ -869,7 +869,7 @@ installs or replaces your installed walls.
 - **C7. A bound on the ELF reader** *(built 2026-12-11, unit test; also found: a pipe in a `PATH` folder made the reader wait for ever)* (`walls doctor` reads programs from
   `PATH` folders, also box-written ones; the section table and each section
   are read without a limit). Small; before C20 widens its use.
-- **C8. The Slurm enable check, the rest.** Besides the fixed socket folders
+- **C8. The Slurm enable check, the rest.** *Built 2026-12-11 (unit test; a real job ran after it, 12612251). `AuthInfo` is asked once per walls start, not stored.* Besides the fixed socket folders
   of C3: `socket=` from `AuthInfo` when present, looked up once when Slurm
   access is on and kept. The templates that are used are the ones checked.
   Stated as remaining: Apptainer resolves mount sources again at start, and
