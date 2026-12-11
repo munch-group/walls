@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (not yet released)
 
 ### Hardening (see OPEN-ITEMS-PLAN.md, part C)
 

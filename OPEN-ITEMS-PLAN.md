@@ -1,6 +1,6 @@
 # Plan for the open items
 
-Status (2026-12-10): plan, nothing of it done. Version 8, after seven review
+Status (2026-12-11): C1 to C6 are built; the decisions of D are taken (table in D); E, A, B and C7 to C23 are not started. Version 8, after seven review
 rounds; the seventh found no major issue (see "Review history" at the end). It covers every entry of
 `OPEN-ITEMS.md` as it is in the working tree, including the holes the
 reviews found that were in no list (C1 to C7, C9, C11; listed in
@@ -77,6 +77,24 @@ A real box with Slurm access is running on the real ledger (`~/.walls`, job
   and result written to `TESTED.md`.
 
 ## D. Decisions (yours)
+
+**Decided on 2026-12-11** (the text of each question is kept below):
+
+| | Decision |
+|---|---|
+| D1 | Settled by C2 (built). |
+| D2 | (b): retry a failing `squeue`, then stop the job through its claim. |
+| D3 | Refuse Slurm access in a box that shares the host's processes, unless a setting allows it. This replaces the warning built with C2. B3 still runs, to document. |
+| D4 | Build C14. Jobs without a recorded folder are allowed until `slurm.keep_days` has passed once. `squeue` and `sacct` hide the submit line and working folder of jobs from other folders. |
+| D5 | Names only. |
+| D6 | (a) build `apptainer.network = none`; (b) decide after B7; (c) write the relay's plan, with review. |
+| D7 | Proxy variables go to boxes and job boxes, except a value that holds `user:password@`, which is left out with a line saying so. |
+| D8 | Build `TZ`. Limits, stated in the documentation with the README's "yet" removed: relayed `srun`, GPUs, `scontrol` beyond `show job`, a read-only push clone in the box, a warning for git run on the host. |
+| D9 | Pin a release for the `ubuntu` image. |
+| D10 | Decide after B3. |
+| D11 | Refuse to start without a setting. |
+| D12 | A parent of a `PATH` `bin` folder is mounted only for folders named in a setting (default `~/.pixi`). Not the recommendation; it changes what C3 built, as step C23. |
+| D13 | B6 and B7 may list and connect, both. Up to 8 live test jobs at any time (S6 says 4; 8 holds for the runs that need more). Author: Kasper Munch, with email. Version 0.4.0. Still yours: an interactive Claude session in a box, Claude Code through a relay, a real ssh session dropping, `walls push` to GitHub, the conda channel, the release itself. |
 
 Each has a recommendation; the step named waits for the answer.
 
@@ -695,6 +713,18 @@ works or is refused saying why. Old git is not made to work, see C11.
   per-box run folder on node-local storage; a target fixed by the host's
   configuration; hosts without a proxy. Like C2, it needs walls to stay
   beside the box for its whole life.
+
+- **C23. Parents of `PATH` folders only when named** (D12). A new setting
+  lists the folders whose `bin` entry gets its parent mounted (default
+  `~/.pixi`). Every other `PATH` entry is mounted by itself. To settle
+  while building: an environment's `bin` (conda, a pixi project's
+  `.pixi/envs/*`) does not work without its `lib`, so either the setting
+  takes patterns, or an environment is recognised by its `conda-meta`
+  folder; the launch names each `PATH` entry whose parent was left out, and
+  `walls doctor` lists them with the line to add. Job boxes follow the same
+  rule (`path_mounts` in the spec). Check: a real box with `~/.cargo/bin`
+  on the `PATH` cannot read `~/.cargo/credentials.toml`; pixi global tools
+  and the project's environment still run.
 
 ## What stays open after all of this
 
