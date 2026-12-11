@@ -1002,13 +1002,13 @@ installs or replaces your installed walls.
   with the box, so nothing of walls is left to remove that folder: it goes
   with the per-job `TMPDIR`, and on a host with a shared one it stays,
   which the documentation says.
-- **C18b. Proxy for job boxes** (after B5). The values of the host where
-  the box was started are not those of the compute node (the front end
-  reaches the network directly), and a job starts with an empty
-  environment. B5 shows which holds here; then either the values at
-  submission go into the spec, or a global setting names the proxy for
-  jobs. Filtered as in C18a either way. The spec is readable by you alone
-  and not reachable from a box.
+- **C18b. Proxy for job boxes.** *Not needed, found 2026-12-11: a job's
+  script already gets the variables its box had at submission, the proxy
+  variables among them, through the environment walls stores for the job.
+  A job from a box reached the internet on a compute node with this version
+  and with the commit before (`test/cluster/proxyjob.py`, `TESTED.md`). The
+  claim in D7's question that no job's box gets them was wrong. A login is
+  not passed on either way: the box does not have it (C18a).*
 - **C19. Host `PATH` folders missing on the compute node.** C3's second
   look already leaves out a `PATH` mount that is gone, with a line in the
   job's log; every other missing mount fails the job. One unit test for the

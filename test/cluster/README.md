@@ -13,6 +13,7 @@ written. They run walls from this checkout's `src` with `python -P`.
     python test/cluster/nonetjob.py DIR       # apptainer.network = none holds in a box and its job (compute node, two test jobs, fresh DIR)
     python test/cluster/nonetwork.py DIR      # feasibility: a box without network and a relay through a socket file (fresh DIR)
     python test/cluster/pathparents.py DIR    # the folder a PATH entry lies in is mounted only when named (fresh DIR)
+    python test/cluster/proxyjob.py DIR       # a job from a box has the proxy variables of its box (compute node, one test job, fresh DIR)
     python test/cluster/proxy.py DIR          # proxy variables and what reaches the internet, host and box
     python test/cluster/requeue.py DIR        # a job from a box is not requeued into a second run (one test job)
     python test/cluster/sharedpid.py DIR frontend|node   # no Slurm access in a box that shares the host's processes (fresh DIR)

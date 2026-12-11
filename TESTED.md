@@ -5,6 +5,20 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: a job from a box already has the proxy (plan C18b, not needed)
+
+`python test/cluster/proxyjob.py DIR` on a compute node through `srun`, a
+`WALLS_HOME` of its own, ledger numbers from 995000, one job each: with
+this version (job 12540446) and with the source of commit 2f8f9d6 (job
+12540532). In both the job reached `https://api.anthropic.com` (404) and
+had `http_proxy`, `https_proxy` and `HTTPS_PROXY` in its environment.
+
+The plan had it that a job's box gets no proxy variables, and I had built
+a way to carry them in the job's spec. The run with the earlier commit
+showed that this was not needed: walls stores the variables the box has at
+submission and gives them to the job's script. The code was taken out
+again before it was committed.
+
 ## 2026-12-11: `apptainer.network = none` in a box and in its job (plan C13a)
 
 `python test/cluster/nonetjob.py DIR` on a compute node through `srun` (job
@@ -72,10 +86,9 @@ means it was reached. Allowed by decision D14(a).
 
 So a compute node reaches the internet only through the proxy, the front
 end also without it, and both have the same proxy variables. A box gets
-them. A job that a box submits starts with an empty environment and so has
-no proxy and no network on its node; that was not run here and is plan
-C18b. For C18b this means the values at submission are the right ones for
-the job on this cluster.
+them. (This record first said that a job from a box has no proxy and no
+network on its node. That was an assumption and it was wrong; see the run
+of plan C18b above.)
 
 ## 2026-12-11: time zone in a box (plan C21)
 
