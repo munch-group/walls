@@ -1,6 +1,6 @@
 # Plan for the open items
 
-Status (2026-12-11): version 10. C1 to C6 are built, E1, A1 and A3 are done, the decisions of D are taken (table in D, which overrides the question texts below it and every "until Dn" in the built steps). Nothing else is started. Version 8, after seven review
+Status (2026-12-11): version 11. C1 to C6 are built, E1, A1 and A3 are done, the decisions of D are taken (table in D, which overrides the question texts below it and every "until Dn" in the built steps). Nothing else is started. Version 8, after seven review
 rounds; the seventh found no major issue (see "Review history" at the end). It covers every entry of
 `OPEN-ITEMS.md` as it is in the working tree, including the holes the
 reviews found that were in no list (C1 to C7, C9, C11; listed in
@@ -63,7 +63,9 @@ below means whatever that list shows.
 - **S3. Code under test.** The harness runs walls from the worktree's own
   `src` at the commit under test (a pending job starts whatever code is at
   the path it was submitted with), given as an absolute path and with
-  `python -P` (`-I` on Python 3.9 and 3.10, which have no `-P`), so that the
+  `python -P` (on Python 3.9 and 3.10, which have no `-P`: `python -I -c`
+  with a line that puts the absolute `src` path first on the module path,
+  as the job wrapper does), so that the
   walled folder is not on Python's module path (C5 refuses that). The harness and its scripts are in a second worktree,
   so that checking out `v0.3.4` in the first (B1) does not remove them.
 - **S4. No name-based killing, nothing of yours configured.** Clean up by
@@ -97,10 +99,17 @@ below means whatever that list shows.
   `sbatch --wait` and `slurmstepd`, Jupyter and dask, the MCP servers of
   this session, any real box); a socket
   without a visible owner is listed, not connected (a bare connect can use
-  up a listener that takes one connection). Sending a request to the site's
-  proxy is not allowed yet: D14.
+  up a listener that takes one connection). Nothing is sent through the
+  site's proxy until D14 is answered: not by `curl`, not by `walls image
+  pull` or the Claude installer on a host that needs the proxy.
 - **S8. Scripts live in the repository** (`test/cluster/`), with the command
-  and result written to `TESTED.md`.
+  and result written to `TESTED.md`. What a test reads of your own
+  processes (B3, B6) is recorded as the process number, the program's base
+  name, the socket or port, and yes or no findings ("command line
+  readable", "holds an argument that looks like a token", "accepts a
+  connection"). Never argument text, environment, what a socket sent, or
+  key material: not in `TESTED.md`, not in script output kept in the
+  repository, not in a commit message.
 
 ## D. Decisions (yours)
 
@@ -125,12 +134,16 @@ below means whatever that list shows.
 
 Open after the eighth review, for you:
 
-- **D14. Asking the site's proxy.** B7 wants to know whether the proxy lets
-  a box reach the Claude API. That takes one `CONNECT` request per target,
-  which is more than "connect without sending". May B7 send one request
-  each for `api.anthropic.com:443`, `github.com:443` and `github.com:22`,
-  and nothing else? Until you say yes, B7 only connects, and the relay's
-  plan states what the proxy accepts as unknown.
+- **D14. The site's proxy.** Two parts.
+  (a) Ordinary use: may test runs use the configured proxy the way your own
+  shell does, with `curl` to `api.anthropic.com`, `walls image pull` (the
+  image registry) and the Claude installer (its download hosts)? B5's
+  proxied half, and the installs of B4 on a host that needs the proxy,
+  wait for this.
+  (b) Asking what else it accepts: may B7 send one `CONNECT` request each
+  for `github.com:443` and `github.com:22`, and nothing else?
+  Until you answer, those runs are left out and listed as not run, and the
+  relay's plan states what the proxy accepts as unknown.
 - **D6b and D10** stay open until B7 and B3.
 
 The questions as they were asked:
@@ -550,8 +563,9 @@ The questions as they were asked:
 - **A4. Python 3.9 and 3.10:** two pixi environments without the default
   feature (python, pytest, click, tomli, tomli-w, git), a task `test-all`.
   The start check of C5 is switched off in the unit tests, so each
-  environment also runs `python -m walls --version` once with and once
-  without `-I` in a walled folder (`-P` exists from 3.11).
+  environment also starts walls once the safe way (S3's form for these
+  versions) and once as plain `python -m walls` in a walled folder, which
+  must refuse.
 - **A5. `tomli` in the conda recipe:** delete the entry as harmless.
 - **A6. `fetch.fsckObjects` in `walls push`,** and git's own reason shown
   when a fetch is refused (today it would read "is there such a branch?").
@@ -620,9 +634,11 @@ The questions as they were asked:
   adds each. Job boxes follow the same rule through the argv the broker
   stores; a job that was pending at the change keeps the mounts it was
   submitted with. Stated as remaining: the default still shows a box all of
-  `~/.pixi`. Check with a real box, front end and compute node:
-  `~/.cargo/bin` on the `PATH` and `~/.cargo/credentials.toml` not
-  readable; pixi global tools and `pixi run` in the project still work.
+  `~/.pixi`. Check with a real box, front end and compute node, with a
+  stand-in (nothing is made in your home): `<test folder>/tool/bin` on the
+  `PATH` and `<test folder>/tool/secret` not readable in the box, readable
+  once `path.parents` names `<test folder>/tool`; pixi global tools and
+  `pixi run` in the project still work.
 - **C24. No box without a keyring of its own** (D11). One function, "own
   keyring or refuse", with a global-only setting `launch.allow_shared_keyring`
   to accept the shared one. Called wherever a box or a program from an
@@ -644,9 +660,18 @@ The questions as they were asked:
   Shared is measured, not taken from the configuration alone, and measured
   before any code of the box runs (a box could fake a later measurement by
   connecting from a namespace it made itself): a probe with the box's own
-  flags, as the perl probe is run today, prints the link
-  `/proc/self/ns/pid` from the image's `readlink`; the same value as walls'
-  own means shared. A site can make Apptainer ignore `--pid`, which cannot
+  namespace flags and `apptainer.extra_args` but otherwise the flags of
+  the perl probe (`--userns --contain --cleanenv --no-mount
+  bind-paths,hostfs`; no home, no mounts, no `--env`, so that nothing a box
+  wrote is on its `PATH` or mounted, and it does not need the scratch files
+  that a first launch has not made yet) runs after the keyring call and
+  prints the link `/proc/self/ns/pid` with the image's `readlink`, given by
+  its full path. Only exit code 0 with one line of the form `pid:[N]` that
+  differs from walls' own counts as private. The same value, a failure, a
+  timeout, no output or anything else refuses, with the probe's error
+  text; a probe that fails because `/proc` cannot be mounted gives the
+  text walls has today for a host without private process namespaces. Not
+  kept between launches. A site can make Apptainer ignore `--pid`, which cannot
   be tried here: a unit test with a stand-in. A job's box has no Slurm
   access, so the rule does not apply to it. The warning of C2 and its
   changelog line go. A `test/cluster` script that needs Slurm access from
@@ -732,7 +757,8 @@ unreadable `submissions.json`; `walls-job-log 12_1` against task 10.
   on `universal-linux` and on `ubuntu`.
 - On a compute node with a private process namespace, on both images:
   `walls setup`, `walls claude install`, `workdir = host`, host `PATH` by
-  default (the layout of C23).
+  default (the layout of C23). Where a download needs the proxy: after
+  D14(a).
 - The `ubuntu` image: `walls claude install`, `walls doctor`, `--host-path`.
 - An older image (`docker://ubuntu:20.04`): launch warning, `walls doctor`.
 - The move into `~/.walls` under a throwaway `HOME`: one file system, NFS
@@ -749,9 +775,9 @@ unreadable `submissions.json`; `walls-job-log 12_1` against task 10.
   a box on a compute node.
 
 **B5. Proxy.** Compute node and front end: which proxy variables the host
-and a box have, `curl` direct and through the proxy. The record holds the
+and a box have, `curl` direct; through the proxy only after D14(a). The record holds the
 variable names and the proxy's host and port only; anything before an `@`
-is replaced before it is printed or written. With it: `walls image pull`
+is replaced before it is printed or written. With it, after D14(a): `walls image pull`
 (S1) on a compute node, through the proxy.
 
 **B6. Your own listeners** (allowed, within S7). List your abstract sockets
@@ -763,9 +789,9 @@ command line, a `PATH` mount), goes to the top of the second part of C.
 **B7. A box without network, feasibility.** `--net --network none` with
 `--userns`, with and without `--pid`: is `lo` up; does a relay over a unix
 socket in a node-local run folder work (`curl https://api.anthropic.com`
-through it, the relay's far end using the network the host has). What the
-proxy accepts: only after D14, and then exactly the three requests named
-there. Ends with D6b put to you.
+through it, the relay's far end using the network the host has; on a host
+that needs the proxy, after D14(a)). What else the proxy accepts: only
+after D14(b), and then exactly the two requests named there. Ends with D6b put to you.
 
 **B8. `walls push`** against a local bare repository (S4): Git LFS,
 submodules, a linked worktree, a `.git` that is a file or a link. Each
@@ -836,9 +862,11 @@ installs or replaces your installed walls.
   jobs keeps its lines `%i|%T|%k`, with the comment `walls:N` as before (a
   0.3.4 broker runs its own `squeue` and needs only the comment). The
   working folder is never taken from those lines: a folder name is free
-  text and could carry a line of its own. One `squeue --me --json` per listing gives every job's working folder
-  exactly, in one call inside the lock (bounded as in C17; a listing that
-  cannot be read is a refusal). Used
+  text and could carry a line of its own. One `squeue --json --jobs=<the ids with a walls: comment>` per listing
+  gives their working folders exactly, in one call inside the lock; its
+  size is bounded by the user cap, not by the jobs you run outside boxes. A
+  job with such a comment that is missing from the answer, or an answer
+  that cannot be read, is a refusal. Used
   for: ghosts and their cancelling, the folder of a job without `jobid`,
   pruning, and which jobs `scancel` may touch (C14 narrows that further).
   Jobs of other ledgers still count for the user cap. Check: two
@@ -984,7 +1012,9 @@ Apptainer's start. Folders walled under another `WALLS_HOME`, or moved or
 copied since. The warning list of `walls push` is a short list of names and
 cannot be complete (other CI files, a `Makefile`, task files, a submodule
 moved to another commit). `python -m walls` in a walled folder. Title and
-clipboard sequences a box prints. The network until the relay is built: a
+clipboard sequences a box prints; a terminal's late answer to a query
+after walls has discarded its input; a terminal left raw when walls is
+killed with KILL. The network until the relay is built: a
 box has all of it or none. Shared libraries are reported, not checked at
 launch. A box reads everything under a named `PATH` parent (`~/.pixi` by
 default). The limits of D8. `walls --image ./env.sif` in a walled folder no
@@ -1070,3 +1100,11 @@ terminals, GitHub, the conda channel, the release.
   two-version run of B1 cannot share a configuration with a key 0.3.4 does
   not know. Checked by the reviewer: gwf calls only two plain forms of
   `squeue` and `sacct`, which C14's list allows.
+- **Round 10, one reviewer, 3 major findings, all taken; the reviewer
+  judged the design converged** (no new way out, no decision without a
+  step). C25's probe would have failed on a first launch and could have run
+  a `readlink` the box planted (it has the perl probe's bare flags now, and
+  anything but a clear "private" refuses); B4 and B5 sent requests through
+  the site's proxy, which S7 forbids (D14 has two parts now); records of
+  your processes' command lines would have gone into a committed file
+  (S8).
