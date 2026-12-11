@@ -1013,7 +1013,7 @@ installs or replaces your installed walls.
   look already leaves out a `PATH` mount that is gone, with a line in the
   job's log; every other missing mount fails the job. One unit test for the
   job path, B9's compute-node run, then the entry closes.
-- **C20. glibc.** The launch warning reuses what `walls doctor` reads, kept
+- **C20. glibc.** *The launch warning part is built 2026-12-11 (unit test; the check with an older image is in B4). `walls doctor --libs` is not built and is listed as open.* The launch warning reuses what `walls doctor` reads, kept
   per image and keyed on the `PATH` entries (as mounted after C23) and
   their change times; files in a place a box can write are never read at
   launch. Check: an image with glibc 2.34 on this host. Shared libraries:

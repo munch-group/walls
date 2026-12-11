@@ -4,6 +4,7 @@
 
 ### Other changes
 
+- The glibc warning at launch says how many host programs it is about, from what `walls doctor` last found, and is not shown when doctor found none. A launch still opens no program file itself.
 - A warning at every launch when a folder on your host `PATH` can be written by a box: walls runs nothing from there, but your own shell does.
 - `walls doctor` has a `network:` line that names your own programs listening on the host (program and port), since a box with the host's network can connect to them.
 - New global setting `apptainer.network`: `none` starts every box without network, and the box of every job a box submits. The Slurm commands in a box keep working. `walls claude install` and `update` then need `--with-network`. Off by default.

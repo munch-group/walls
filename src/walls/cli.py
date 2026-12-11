@@ -272,7 +272,8 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
     if launch.path_entries:
         # a dry run starts nothing, so it only uses a remembered image version
         have = G.image_glibc(launch.image, None if dry_run else launch.argv[0], env=launch.env())
-        glibc_warning = G.launch_warning(G.host_glibc(), have)
+        glibc_warning = G.launch_warning(G.host_glibc(), have,
+                                         G.remembered_programs(launch.image, launch.path_entries))
         if glibc_warning:
             warnings.append(glibc_warning)
     writable = writable_path_note(launch.left_out)

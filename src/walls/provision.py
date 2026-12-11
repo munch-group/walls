@@ -328,6 +328,7 @@ def _glibc_check(cfg: C.Config, image: Path, path_entries: List[str],
         return None, ("host PATH: could not read the glibc version of the image, so host "
                       "programs were not checked against it")
     checked, too_new = G.programs_needing_newer(path_entries, have)
+    G.remember_programs(image, path_entries, too_new)
     if too_new:
         return None, G.describe(too_new, have)
     return True, (f"host PATH: all {checked} host program(s) can run with the image's "

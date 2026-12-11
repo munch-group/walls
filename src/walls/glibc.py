@@ -265,20 +265,77 @@ def image_glibc(
         return None  # not cached: the runtime failed, which says nothing about the image
     out = res.stdout.strip()
     version = parse_version(out) if res.returncode == 0 and out.startswith("glibc") else None
-    cache = {k: v for k, v in cache.items() if os.path.exists(k)}
+    cache = {k: v for k, v in cache.items() if os.path.exists(k[len("programs:"):] if k.startswith("programs:") else k)}
     cache[real] = {"stamp": stamp, "glibc": list(version) if version else None}
     _save_cache(cache)
     return version
 
 
-def launch_warning(host: Optional[Version], image: Optional[Version]) -> Optional[str]:
+def _entries_key(image: os.PathLike | str, path_entries: Sequence[str]) -> Optional[dict]:
+    """What a remembered list of programs holds for: the image file and the ``PATH`` folders, as they are now.
+
+    Only ``stat`` is used: no file in a ``PATH`` folder is opened.
+    """
+    try:
+        st = os.stat(os.path.realpath(str(image)))
+        return {"image": [st.st_size, st.st_mtime_ns],
+                "entries": [[e, os.stat(e).st_mtime_ns] for e in path_entries]}
+    except OSError:
+        return None
+
+
+def remember_programs(image: os.PathLike | str, path_entries: Sequence[str],
+                      too_new: Sequence[Tuple[str, Version]]) -> None:
+    """Keep what `programs_needing_newer` found (``walls doctor``), for the warning at launch."""
+    key = _entries_key(image, path_entries)
+    if key is None:
+        return
+    cache = _load_cache()
+    cache["programs:" + os.path.realpath(str(image))] = {**key, "too_new": [[p, list(v)] for p, v in too_new[:50]],
+                                                         "count": len(too_new)}
+    _save_cache(cache)
+
+
+def remembered_programs(image: os.PathLike | str, path_entries: Sequence[str]) -> Optional[Tuple[int, List[str]]]:
+    """What ``walls doctor`` last found for this image and these ``PATH`` folders.
+
+    Returns
+    -------
+    :
+        ``(how many programs need a newer glibc, the first few)``, or None
+        if doctor has not run since the image or a ``PATH`` folder changed.
+        A launch reads no program files itself: among them can be files a
+        box wrote.
+    """
+    hit = _load_cache().get("programs:" + os.path.realpath(str(image)))
+    key = _entries_key(image, path_entries)
+    if not isinstance(hit, dict) or key is None or any(hit.get(k) != v for k, v in key.items()):
+        return None
+    try:
+        return int(hit["count"]), [str(p) for p, _ in hit["too_new"][:3]]
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def launch_warning(host: Optional[Version], image: Optional[Version],
+                   known: Optional[Tuple[int, List[str]]] = None) -> Optional[str]:
     """Return a warning if host programs may need a newer glibc than the image has.
 
     Every program that runs on the host needs at most the host's glibc, so
     there is nothing to warn about unless the host's glibc is the newer one.
+    With *known* (`remembered_programs`) the warning says how many programs
+    it is about, and there is none when ``walls doctor`` found no such
+    program.
     """
     if host is None or image is None or host <= image:
         return None
+    if known is not None:
+        count, first = known
+        if count == 0:
+            return None
+        return (f"host PATH: {count} host program(s) need a newer glibc than the image's "
+                f"{format_version(image)} and will not run in the box (such as {', '.join(first)}; "
+                "'walls doctor' lists them)")
     return (
         f"host PATH: this machine has glibc {format_version(host)} but the image has "
         f"{format_version(image)}; host programs built for the newer one will not run in "

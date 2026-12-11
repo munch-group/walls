@@ -1325,3 +1325,33 @@ def test_a_program_named_like_a_helper_is_ended_with_the_box(tmp_path):
                 os.kill(pid, 9)
             except OSError:
                 pass
+
+
+def test_the_launch_warning_uses_what_doctor_found(tmp_path, monkeypatch):
+    """Plan C20: a launch reads no program files; it reuses doctor's list while image and PATH folders are unchanged."""
+    from walls import glibc as G
+
+    monkeypatch.setenv("WALLS_HOME", str(tmp_path / "home"))
+    image = tmp_path / "img.sif"
+    image.write_text("sif")
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(), b.mkdir()
+    entries = [str(a), str(b)]
+    assert G.remembered_programs(image, entries) is None
+    general = G.launch_warning((2, 39), (2, 31), None)
+    assert "host programs built for the newer one" in general
+    G.remember_programs(image, entries, [(f"{a}/tool{n}", (2, 38)) for n in range(5)])
+    known = G.remembered_programs(image, entries)
+    assert known == (5, [f"{a}/tool0", f"{a}/tool1", f"{a}/tool2"])
+    said = G.launch_warning((2, 39), (2, 31), known)
+    assert "5 host program(s)" in said and f"{a}/tool0" in said
+    G.remember_programs(image, entries, [])
+    assert G.launch_warning((2, 39), (2, 31), G.remembered_programs(image, entries)) is None
+    (a / "new-program").write_text("x")                      # the folder changed: not known any more
+    os.utime(a, ns=(1, 1))
+    assert G.remembered_programs(image, entries) is None
+    G.remember_programs(image, entries, [])
+    assert G.remembered_programs(image, [str(a)]) is None    # another PATH
+    image.write_text("another image")
+    assert G.remembered_programs(image, entries) is None
+    assert G.image_glibc(image) is None                      # the other cache entries are still read as before
