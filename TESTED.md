@@ -5,6 +5,24 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: the guard ends a box whose walls was killed (plan C12)
+
+`python test/cluster/ending.py DIR` on the front end and, with `pid`, on a
+compute node through `srun`; the same cases as in B3 below, all of them.
+
+| walls ended by | front end, shared processes | compute node, own namespace |
+|---|---|---|
+| TERM, HUP | the daemon | nothing |
+| KILL | the daemon (before the guard: everything) | nothing (before: everything) |
+| `tmux` and `screen`, window closed or server killed | the daemon | nothing |
+
+"The daemon" is the sleep started with `setsid` from a parent that then
+ended; the B3 run of the `tmux` and `screen` cases was made before that
+sleep was added to the script. No guard process was left on the front end
+after the run. On the compute node walls ended with 129 after a TERM in
+this run (143 in B3); its exit code is now 128 plus the signal it was sent,
+which was not rerun on the node.
+
 ## 2026-12-11: `walls push` with LFS, a submodule, a worktree and a linked `.git` (plan B8, C11)
 
 `python test/cluster/pushkinds.py DIR` on the front end, git 2.49.0,

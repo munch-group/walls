@@ -136,7 +136,7 @@ below means whatever that list shows.
 | D7 | Proxy variables go to boxes and job boxes, except a value that holds `user:password@`, which is left out with a line saying so (C18a, C18b). |
 | D8 | Build `TZ`. Limits, stated in the documentation with the README's "yet" removed: relayed `srun`, GPUs, `scontrol` beyond `show job`, a read-only push clone in the box, a warning for git run on the host. |
 | D9 | Pin a release for the `ubuntu` image. |
-| D10 | Decide after B3. |
+| D10 | Answered 2026-12-11 after B3: build a guard process that ends the box when walls is gone. |
 | D11 | Refuse to start without a setting (step C24). |
 | D12 | A parent of a `PATH` `bin` folder is mounted only for folders named in a setting (default `~/.pixi`). Not the recommendation; it changes what C3 built, as step C23. No environment is recognised by itself: that would mount parents nobody named. |
 | D13 | B6 and B7 may list and connect, both (S7). Up to 8 live test jobs for the runs S6 names. Author: Kasper Munch, with email. Version 0.4.0. Still yours: an interactive Claude session in a box, Claude Code through a relay, a real ssh session dropping, `walls push` to GitHub, the conda channel, the release itself. |
@@ -155,7 +155,7 @@ Open after the eighth review, for you:
   for `github.com:443` and `github.com:22`, and nothing else?
   Until you answer, those runs are left out and listed as not run, and the
   relay's plan states what the proxy accepts as unknown.
-- **D10** stays open until B3. D6b is answered (see the table).
+- D6b and D10 are answered (see the table).
 
 The questions as they were asked:
 
@@ -921,7 +921,7 @@ installs or replaces your installed walls.
   line for hooks and for config keys that run commands, read without git
   (`core.hooksPath`, `include`, no `*.sample`), valid only until the next
   box write.
-- **C12. After B3:** what D10 decides (a parent-death signal and a process
+- **C12. After B3:** *D10 answered 2026-12-11: build the guard. Built and run on both hosts (`ending.py`, `TESTED.md`): after KILL nothing of the box is left, except a daemon in a box that shares the host's processes. No cgroup file is writable from a box (B3), so that part is the one line in the README.* what D10 decides (a parent-death signal and a process
   group or cgroup for the box, or the documentation of how to find a box
   left behind). If B3 shows that a box can write a cgroup's control files
   anywhere: an empty folder over `/sys/fs/cgroup` in every box, with a

@@ -1355,3 +1355,73 @@ def test_the_launch_warning_uses_what_doctor_found(tmp_path, monkeypatch):
     image.write_text("another image")
     assert G.remembered_programs(image, entries) is None
     assert G.image_glibc(image) is None                      # the other cache entries are still read as before
+
+
+def _supervised(tmp_path, body):
+    """Start `supervise` on a box (Python source *body*) in a process of its own; return it."""
+    import subprocess
+    import sys
+
+    box = tmp_path / "box.py"
+    box.write_text(body)
+    src = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
+    code = ("import sys; from walls.launch import supervise; "
+            f"sys.exit(supervise([sys.executable, {str(box)!r}], grace=2))")
+    return subprocess.Popen([sys.executable, "-c", code], env={**os.environ, "PYTHONPATH": src},
+                            stdin=subprocess.DEVNULL)
+
+
+def _alive(pid):
+    try:
+        return open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
+
+
+def test_the_guard_ends_the_box_when_walls_is_killed(tmp_path):
+    """Plan C12 (D10): KILL tells walls nothing, so a guard beside it ends the box."""
+    import time
+
+    body = ("import os, subprocess, time\n"
+            "p = subprocess.Popen(['sleep', '300'])\n"
+            f"open({str(tmp_path / 'pids')!r}, 'w').write(f'{{os.getpid()}} {{p.pid}}')\n"
+            "time.sleep(300)\n")
+    walls_proc = _supervised(tmp_path, body)
+    pids = []
+    try:
+        for _ in range(100):
+            if (tmp_path / "pids").exists() and len((tmp_path / "pids").read_text().split()) == 2:
+                break
+            time.sleep(0.1)
+        pids = [int(p) for p in (tmp_path / "pids").read_text().split()]
+        assert all(_alive(p) for p in pids)
+        walls_proc.kill()
+        walls_proc.wait()
+        for _ in range(150):
+            if not any(_alive(p) for p in pids):
+                break
+            time.sleep(0.1)
+        assert not any(_alive(p) for p in pids)
+    finally:
+        walls_proc.kill()
+        for p in pids:
+            try:
+                os.kill(p, 9)
+            except OSError:
+                pass
+
+
+def test_the_guard_does_nothing_after_a_normal_end(tmp_path):
+    import time
+
+    marker = tmp_path / "later"
+    child = f"import time; time.sleep(4); open({str(marker)!r}, 'w').write('x')"
+    body = ("import subprocess, sys\n"
+            f"subprocess.Popen([sys.executable, '-c', {child!r}], start_new_session=True)\n")
+    walls_proc = _supervised(tmp_path, body)
+    assert walls_proc.wait(30) == 0
+    for _ in range(80):                       # a daemon the box left is not the guard's business after "done"
+        if marker.exists():
+            break
+        time.sleep(0.1)
+    assert marker.exists()

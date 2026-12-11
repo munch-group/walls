@@ -13,7 +13,7 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import hostenv, selfcheck, walled
 from .config import Config, ConfigError, check_extra_args, expand, load_raw, walls_home
@@ -1026,6 +1026,90 @@ def descendants(pid: int, helpers: bool = False) -> List[int]:
     return found
 
 
+def start_guard() -> Tuple[Optional[subprocess.Popen], int]:
+    """Start the process that ends a box when walls is gone, and return it with the pipe to it.
+
+    walls ends its box when it is told to stop (`supervise`).  Killed with
+    KILL, or by the kernel when memory runs out, it is told nothing, and the
+    box would run on with nobody beside it.  The guard is a small process in
+    a session of its own that holds the reading end of a pipe.  walls writes
+    the box's process to it and, at a normal end, the word ``done``.  When
+    the pipe closes without that word, walls has died, and the guard ends
+    the box as walls would have.
+
+    This is for accidents.  A box that shares the host's processes
+    (``--no-private-pid``) can kill the guard as it can kill walls.
+
+    Returns
+    -------
+    :
+        ``(the guard, the writing end of the pipe)``, or ``(None, -1)`` if
+        it could not be started; the box then runs without one.
+    """
+    try:
+        read_end, write_end = os.pipe()
+    except OSError:
+        return None, -1
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); "
+            "from walls.launch import guard_main; guard_main(int(sys.argv[2]), float(sys.argv[3]))")
+    parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        guard = subprocess.Popen([sys.executable, "-I", "-c", code, parent, str(read_end), str(STOP_GRACE)],
+                                 pass_fds=(read_end,), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True, cwd="/")
+    except OSError:
+        os.close(read_end)
+        os.close(write_end)
+        return None, -1
+    os.close(read_end)
+    os.set_inheritable(write_end, False)
+    return guard, write_end
+
+
+def guard_main(fd: int, grace: float) -> None:
+    """The guard's whole life: wait for the pipe to close, then end the box unless walls said ``done``."""
+    import signal
+    import time
+
+    for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM, signal.SIGQUIT):
+        signal.signal(signum, signal.SIG_IGN)      # it outlives walls and the terminal
+    data = b""
+    with os.fdopen(fd, "rb", buffering=0) as pipe:
+        while True:
+            chunk = pipe.read(4096)
+            if not chunk:
+                break
+            data += chunk
+    lines = data.decode("ascii", "replace").split("\n")
+    if "done" in lines or not lines[0].strip():
+        return
+    try:
+        pid, started = lines[0].split()
+        pid = int(pid)
+    except ValueError:
+        return
+    if _start_time(pid) != started:
+        return                                     # the box is gone, and the number may be another's by now
+    inside = [(p, _start_time(p)) for p in [pid, *descendants(pid, helpers=False)]]
+    named = [(p, _start_time(p)) for p in descendants(pid, helpers=True) if p not in [q for q, _ in inside]]
+    pids = [p for p, _ in inside]
+    _signal_all(pids, signal.SIGTERM)
+    _signal_all(pids, signal.SIGHUP)
+    _signal_all(pids[1:], signal.SIGCONT)
+    deadline = time.monotonic() + grace
+    while time.monotonic() < deadline and _start_time(pid) == started:
+        time.sleep(0.1)
+    left = [p for p, t in inside[1:] if t is not None and _start_time(p) == t]
+    _signal_all(dict.fromkeys([*left, *descendants(pid)]), signal.SIGKILL)
+    deadline = time.monotonic() + grace
+    while time.monotonic() < deadline and _start_time(pid) == started:
+        time.sleep(0.1)
+    if _start_time(pid) == started:
+        _signal_all([pid], signal.SIGKILL)
+    time.sleep(HELPER_GRACE)
+    _signal_all([p for p, t in named if t is not None and _start_time(p) == t], signal.SIGKILL)
+
+
 def _start_time(pid: int) -> Optional[str]:
     """When *pid* started, as the kernel records it (None if it is gone or a zombie)."""
     try:
@@ -1261,20 +1345,40 @@ def supervise(argv: Sequence[str], grace: Optional[float] = None,
 
     grace = STOP_GRACE if grace is None else grace
     relay = _Relay() if any(os.isatty(fd) for fd in (0, 1, 2)) else None
-    if relay is None:
-        proc = subprocess.Popen(list(argv), env=env, start_new_session=True)
-    else:
+    guard, guard_pipe = start_guard()
+
+    def tell_guard(text: str, close: bool = False) -> None:
+        nonlocal guard_pipe
+        if guard_pipe < 0:
+            return
         try:
-            proc = subprocess.Popen(
-                [sys.executable, "-I", "-S", "-c", _CTTY_HELPER, str(relay.slave), *argv],
-                env=env, pass_fds=(relay.slave,), **relay.stdio())
-        except BaseException:
-            relay.restore()
-            raise
-        finally:
-            os.close(relay.slave)
+            os.write(guard_pipe, text.encode())
+        except OSError:
+            pass
+        if close:
+            os.close(guard_pipe)
+            guard_pipe = -1
+
+    try:
+        if relay is None:
+            proc = subprocess.Popen(list(argv), env=env, start_new_session=True)
+        else:
+            try:
+                proc = subprocess.Popen(
+                    [sys.executable, "-I", "-S", "-c", _CTTY_HELPER, str(relay.slave), *argv],
+                    env=env, pass_fds=(relay.slave,), **relay.stdio())
+            except BaseException:
+                relay.restore()
+                raise
+            finally:
+                os.close(relay.slave)
+    except BaseException:
+        tell_guard("done\n", close=True)
+        raise
+    tell_guard(f"{proc.pid} {_start_time(proc.pid)}\n")
     stopping = threading.Event()
     stopper: List[threading.Thread] = []
+    asked: List[int] = []      # the signal walls was told to stop with
 
     def stop(signum: int) -> None:
         # Listed before anything is signalled: once a process is gone, the
@@ -1313,6 +1417,7 @@ def supervise(argv: Sequence[str], grace: Optional[float] = None,
     def on_stop(signum: int, _frame: object) -> None:
         if not stopping.is_set():
             stopping.set()
+            asked.append(signum)
             # not in the handler itself: it waits, and proc.wait() below must go on
             stopper.append(threading.Thread(target=stop, args=(signum,), daemon=True))
             stopper[0].start()
@@ -1348,6 +1453,18 @@ def supervise(argv: Sequence[str], grace: Optional[float] = None,
             relay.restore()
         for s, h in old.items():
             signal.signal(s, h)
+        if proc.poll() is not None:
+            tell_guard("done\n", close=True)   # the box is over: nothing for the guard to do
+            if guard is not None:
+                try:
+                    guard.wait(5)
+                except subprocess.TimeoutExpired:
+                    pass
+        # else: walls is leaving with the box still there (an error on the way); the guard ends it
+    if asked and rc != 0:
+        # The box got that signal and a hang-up at once, and which of the two
+        # ended its first process is chance: say the one walls was sent.
+        return 128 + asked[0]
     return rc if rc >= 0 else 128 - rc
 
 
