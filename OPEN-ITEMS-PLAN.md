@@ -1,6 +1,6 @@
 # Plan for the open items
 
-Status (2026-12-11): version 12, after eleven review rounds (the eleventh judged it converged; see "Review history"). C1 to C6 are built, E1, A1 and A3 are done, the decisions of D are taken (table in D, which overrides the question texts below it and every "until Dn" in the built steps). Nothing else is started.
+Status (2026-12-11): version 13, after twelve review rounds (the twelfth found no major issue; see "Review history"). C1 to C6 are built, E1, A1 and A3 are done, the decisions of D are taken (table in D, which overrides the question texts below it and every "until Dn" in the built steps). Nothing else is started.
 It covers every entry of
 `OPEN-ITEMS.md` as it is in the working tree, including the holes the
 reviews found that were in no list (C1 to C7, C9, C11; listed in
@@ -108,8 +108,10 @@ below means whatever that list shows.
   variables set too, and walls hands them to Apptainer and git, so until
   D14(a) every run that downloads (a pull, a build, the installer, `curl`,
   the far end of B7's relay) is started with the proxy variables unset
-  (http, https, ftp, all; both cases), and the harness checks that before
-  the command. Where that gives no network, the run waits for D14(a).
+  (http, https, ftp, all; both cases), and that is checked in the
+  process that starts walls or `curl` (on the compute node for a run under
+  `srun`), not in the harness's own shell: a login shell here sets the
+  variables again from `/etc/profile.d/proxy.sh`. Where that gives no network, the run waits for D14(a).
 - **S8. Scripts live in the repository** (`test/cluster/`), with the command
   and result written to `TESTED.md`. What a test reads of your own
   processes (B3, B6) is recorded as the process number, the program's base
@@ -769,8 +771,9 @@ unreadable `submissions.json`; `walls-job-log 12_1` against task 10.
   `walls setup`, `walls claude install`, `workdir = host`, host `PATH` by
   default (the layout of C23). Downloads under S7's rule for the proxy.
 - `walls setup` moves old locations under `HOME` into `WALLS_HOME`: the
-  script stops if `~/.config/walls`, `~/claude-home` or `~/claude-work`
-  exists under your real `HOME` (none does today).
+  script stops if `~/.config/walls` (or `$XDG_CONFIG_HOME/walls`),
+  `~/claude-home`, `~/claude-work` or `~/.local/share/walls/images` exists
+  under your real `HOME` (none does today).
 - The `ubuntu` image: `walls claude install`, `walls doctor`, `--host-path`.
 - An older image (`docker://ubuntu:20.04`): launch warning, `walls doctor`.
 - The move into `~/.walls` under a throwaway `HOME`: one file system, NFS
@@ -1132,3 +1135,6 @@ terminals, GitHub, the conda channel, the release.
   site's proxy spoke of "a host that needs the proxy", but the front end
   has the proxy variables set as well and walls passes them on; the rule
   is now "with the proxy variables unset" (S7).
+- **Round 12, one reviewer, no major finding: converged.** Two minor points
+  taken (one more old location in B4's guard; where S7's check of the proxy
+  variables is made).
