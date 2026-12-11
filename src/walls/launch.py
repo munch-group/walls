@@ -1378,7 +1378,6 @@ def supervise(argv: Sequence[str], grace: Optional[float] = None,
     tell_guard(f"{proc.pid} {_start_time(proc.pid)}\n")
     stopping = threading.Event()
     stopper: List[threading.Thread] = []
-    asked: List[int] = []      # the signal walls was told to stop with
 
     def stop(signum: int) -> None:
         # Listed before anything is signalled: once a process is gone, the
@@ -1417,7 +1416,6 @@ def supervise(argv: Sequence[str], grace: Optional[float] = None,
     def on_stop(signum: int, _frame: object) -> None:
         if not stopping.is_set():
             stopping.set()
-            asked.append(signum)
             # not in the handler itself: it waits, and proc.wait() below must go on
             stopper.append(threading.Thread(target=stop, args=(signum,), daemon=True))
             stopper[0].start()
@@ -1461,10 +1459,6 @@ def supervise(argv: Sequence[str], grace: Optional[float] = None,
                 except subprocess.TimeoutExpired:
                     pass
         # else: walls is leaving with the box still there (an error on the way); the guard ends it
-    if asked and rc != 0:
-        # The box got that signal and a hang-up at once, and which of the two
-        # ended its first process is chance: say the one walls was sent.
-        return 128 + asked[0]
     return rc if rc >= 0 else 128 - rc
 
 

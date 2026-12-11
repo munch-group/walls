@@ -20,8 +20,8 @@ compute node through `srun`; the same cases as in B3 below, all of them.
 ended; the B3 run of the `tmux` and `screen` cases was made before that
 sleep was added to the script. No guard process was left on the front end
 after the run. On the compute node walls ended with 129 after a TERM in
-this run (143 in B3); its exit code is now 128 plus the signal it was sent,
-which was not rerun on the node.
+this run (143 in B3): the box gets TERM and a hang-up at once, and walls
+reports the one that ended the box's first process.
 
 ## 2026-12-11: `walls push` with LFS, a submodule, a worktree and a linked `.git` (plan B8, C11)
 
