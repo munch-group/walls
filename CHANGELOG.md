@@ -4,6 +4,7 @@
 
 ### Hardening (see OPEN-ITEMS-PLAN.md, part C)
 
+- Warnings at launch, `--dry-run`, `walls doctor` and error messages print names of folders and programs with control characters replaced by `?`. A box chooses the names in its folder.
 - Jobs from a box are submitted with `--no-requeue`, and a job that Slurm starts a second time refuses to run. Before, a job requeued after a node failure ran its whole time limit again without being counted against the limits.
 - With Slurm access on, a missing image file is reported as missing, not as an image without perl.
 - `walls push` lists every file a push changes, and prints the files. Before, for a branch that was new on the remote, the files and the warning for files that act by themselves came from a comparison with one commit chosen by its date, which a box sets; a history built for it hid a `.github/workflows` file. Now the list is the union over every commit the new ones start from and every new commit against each of its parents. For a branch that is new on the remote the warning looks at the whole branch. Names are compared without regard to case.

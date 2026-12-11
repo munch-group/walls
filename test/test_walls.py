@@ -1131,3 +1131,26 @@ def test_descendants_leaves_out_the_file_system_helpers(tmp_path):
             os.kill(p, 9)
         subprocess.run(["pkill", "-9", "-P", str(proc.pid)])
         proc.kill()
+
+
+def test_names_a_box_chose_are_printed_without_control_characters(env, monkeypatch):
+    """Warnings, the dry run and doctor (plan A9)."""
+    import click
+
+    from walls import cli as cli_module
+    from walls import provision as P
+
+    assert cli_module._shown("a\x1b[2Jb\tc\nd\x07") == "a?[2Jb\tc\nd?"
+    runner = CliRunner()
+    monkeypatch.chdir(env["proj"])
+    odd = env["proj"] / "bin\x1b[31m"
+    odd.mkdir()
+    monkeypatch.setenv("PATH", f"{odd}{os.pathsep}{os.environ['PATH']}")
+    r = runner.invoke(walls, ["--host-path", "--dry-run"])
+    assert "\x1b" not in r.output
+    monkeypatch.setattr(P, "doctor", lambda cfg, cwd: [(None, "PATH has /x/evil\x1b]0;title\x07/bin")])
+    r = runner.invoke(walls, ["doctor"])
+    assert "/x/evil?]0;title?/bin" in r.output and "\x1b" not in r.output and "\x07" not in r.output
+    with pytest.raises(click.ClickException) as failed:
+        cli_module._fail("no such folder: a\x1bb")
+    assert failed.value.message == "no such folder: a?b"

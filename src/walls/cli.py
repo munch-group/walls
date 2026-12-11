@@ -88,8 +88,18 @@ def _where(folder: Optional[str]) -> str:
     return f" for {C.folder_key(folder)}" if folder is not None else " (global)"
 
 
+def _shown(text: str) -> str:
+    """*text* as it is safe to print: control characters replaced by ``?``.
+
+    Warnings, the dry run and ``walls doctor`` name folders and programs on
+    the ``PATH``, and a box chooses the names of those in its folder.  Line
+    breaks and tabs are kept.
+    """
+    return "".join(c if c in "\n\t" or c.isprintable() else "?" for c in text)
+
+
 def _fail(msg: str) -> None:
-    raise click.ClickException(msg)
+    raise click.ClickException(_shown(msg))
 
 
 def _load_raw() -> C.Config:
@@ -255,12 +265,12 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
         if glibc_warning:
             warnings.append(glibc_warning)
     for w in warnings:
-        click.echo(f"walls: warning: {w}", err=True)
+        click.echo(_shown(f"walls: warning: {w}"), err=True)
     if dry_run:
-        click.echo(f"# rcfile {launch.rcfile} (bound read-only at /walls/bashrc):")
-        click.echo(launch.rcfile_text)
+        click.echo(_shown(f"# rcfile {launch.rcfile} (bound read-only at /walls/bashrc):"))
+        click.echo(_shown(launch.rcfile_text))
         click.echo("# command:")
-        click.echo(launch.shell_command())
+        click.echo(_shown(launch.shell_command()))
         return
     try:
         execute(launch, broker)
@@ -591,7 +601,7 @@ def doctor() -> None:
     bad = 0
     for ok, msg in P.doctor(cfg, Path.cwd()):
         bad += ok is False
-        click.echo({True: "  ok   ", False: "  FAIL ", None: "  warn "}[ok] + msg)
+        click.echo({True: "  ok   ", False: "  FAIL ", None: "  warn "}[ok] + _shown(msg))
     if bad:
         sys.exit(1)
 
