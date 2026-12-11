@@ -1218,3 +1218,26 @@ def test_a_proxy_login_reaches_a_box_by_no_way(env):
     plain = _build(_at_work(), env["proj"], env["home"], environ={"HOME": str(env["home"]), "PATH": "/usr/bin",
                                                                    "https_proxy": "http://proxy:3128"})
     assert plain.env()["https_proxy"] == "http://proxy:3128" and plain.warnings == []
+
+
+def test_the_time_zone_of_the_host_goes_into_the_box(env, tmp_path):
+    """From TZ, else from where /etc/localtime leads; only a plain zone name (plan C21)."""
+    from walls.launch import time_zone
+
+    zone = tmp_path / "usr/share/zoneinfo/Europe/Copenhagen"
+    zone.parent.mkdir(parents=True)
+    zone.write_text("")
+    link = tmp_path / "localtime"
+    link.symlink_to(zone)
+    assert time_zone({"TZ": "America/New_York"}, str(link)) == "America/New_York"
+    assert time_zone({}, str(link)) == "Europe/Copenhagen"
+    assert time_zone({}, str(tmp_path / "none")) is None
+    for odd in (":/etc/passwd", "/abs/path", "a,b", "Europe/../../x", "UTC0 x"):
+        assert time_zone({"TZ": odd}, str(link)) is None
+    L = _build(_at_work({"shell": {"env_pass": ["TZ"]}}), env["proj"], env["home"], pass_env=True,
+               environ={"HOME": str(env["home"]), "PATH": "/usr/bin", "TZ": "Asia/Tokyo"})
+    assert L.argv.count("TZ=Asia/Tokyo") == 1 and "TZ=Asia/Tokyo" in L.box_argv   # a job's box gets it too
+
+
+def test_the_ubuntu_image_is_a_fixed_release():
+    assert C.DEFAULTS["image"]["source"].endswith("/base:ubuntu26.04")

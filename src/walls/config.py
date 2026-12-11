@@ -35,7 +35,9 @@ DEFAULTS: Config = {
     },
     "image": {
         "default": "ubuntu",
-        "source": "docker://mcr.microsoft.com/devcontainers/base:ubuntu",
+        # A fixed release, not the tag "ubuntu", which follows the newest LTS: the
+        # image a pull gives changes only when a walls release changes this line.
+        "source": "docker://mcr.microsoft.com/devcontainers/base:ubuntu26.04",
         "source_name": "ubuntu",
     },
     "apptainer": {

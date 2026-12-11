@@ -5,6 +5,15 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: time zone in a box (plan C21)
+
+Front end, by hand, a `WALLS_HOME` of its own, `TZ` not set in the shell:
+in a box `TZ` is `Europe/Copenhagen` (where `/etc/localtime` leads) and
+`date +%Z` gives CET, as on the host. Not run: a job's box (it is started
+from the same stored command), and an image without time zone files.
+The registry lists the tag `ubuntu26.04` of the base image (asked on this
+day); a pull of it by walls was not run.
+
 ## 2026-12-11: a proxy login is not passed into a box (plan C18a)
 
 Front end, by hand, a `WALLS_HOME` of its own: `walls --no-private-pid --

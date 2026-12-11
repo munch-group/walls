@@ -333,6 +333,32 @@ def _has_content(path: Path) -> bool:
         return True
 
 
+#: Where the host's time zones are kept; ``/etc/localtime`` is a link into it.
+_ZONEINFO = "/usr/share/zoneinfo/"
+
+
+def time_zone(environ: Dict[str, str], localtime: str = "/etc/localtime") -> Optional[str]:
+    """The name of the host's time zone, for ``TZ`` in a box, or None.
+
+    A box runs on UTC by itself: its image has no ``/etc/localtime`` of the
+    host.  The name is ``TZ`` when that is set to a zone name, else the zone
+    that ``/etc/localtime`` links to.  Only a plain zone name such as
+    ``Europe/Copenhagen`` is taken: ``TZ`` may also name a file (``:/path``),
+    which would be another file in the box.  The image needs the zone's
+    file; without it the box stays on UTC.
+    """
+    name = environ.get("TZ", "")
+    if not name:
+        try:
+            target = os.path.realpath(localtime)
+        except OSError:
+            return None
+        if _ZONEINFO not in target:
+            return None
+        name = target.split(_ZONEINFO, 1)[1]
+    return name if re.fullmatch(r"[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}", name) else None
+
+
 def _shadows_home(target: Path, box_home: str, claude_home: Path) -> Optional[str]:
     """Explain why binding *target* would break the box home, or return None.
 
@@ -576,8 +602,13 @@ def build_command(
         "--env", f"PREPEND_PATH={box_home}/.local/bin",
         "--env", f"BOX={display}",
     ]
+    zone = time_zone(environ)
+    if zone:
+        argv += ["--env", f"TZ={zone}"]
     handed: Dict[str, str] = {}
     for var in cfg["shell"]["env_pass"] if pass_env else []:
+        if var == "TZ" and zone:
+            continue
         if var not in environ:
             continue
         value = environ[var]

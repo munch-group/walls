@@ -2,6 +2,11 @@
 
 ## 0.4.0 (not yet released)
 
+### Other changes
+
+- A box and the jobs it submits run in the host's time zone (`TZ` is set from the host's `TZ` or `/etc/localtime`). Before, a box was on UTC. The daily Slurm limits still count by UTC days.
+- The default image source is a fixed release, `docker://mcr.microsoft.com/devcontainers/base:ubuntu26.04`. Before it was the tag `ubuntu`, which follows the newest Ubuntu LTS, so a pull could give another system from one day to the next. An image already pulled is not changed.
+
 ### Hardening (see OPEN-ITEMS-PLAN.md, part C)
 
 - **Changed behaviour:** a proxy variable whose value holds a login (`http://user:password@proxy`, any `@` in the value) is no longer passed into a box, also not through `shell.env_pass`. Before, Apptainer handed it to every box. walls names the variable at the start. Proxy variables without a login are passed as before. The README said the proxy variables were not set in a box; that was wrong and is corrected.

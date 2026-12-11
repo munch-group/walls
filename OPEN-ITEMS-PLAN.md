@@ -701,7 +701,7 @@ The questions as they were asked:
   scheme. To pass such a value on purpose there is no way but a proxy
   without a password; the documentation says so. One line at launch names the variable, never the
   value; `walls doctor` lists it. B5 does not gate this.
-- **C21. Small things decided in D8 and D9.** `TZ` into boxes and into the
+- **C21. Small things decided in D8 and D9.** *Built 2026-12-11. The zone reaches a job's box through its stored command, not through a key of the spec. Seen in a real box on the front end (`date` gives CET). The registry's tag is `ubuntu26.04`.* `TZ` into boxes and into the
   job's spec: the value of `TZ` when set, else the zone `/etc/localtime`
   points to, else nothing. The daily limits and `walls-limits` stay on UTC
   days; the documentation says so. The `ubuntu` image is pinned to 26.04,
