@@ -102,6 +102,15 @@ def _fail(msg: str) -> None:
     raise click.ClickException(_shown(msg))
 
 
+def _image_run(cfg: C.Config, cmd: List[str]) -> int:
+    """Run a pull or a build, with a session keyring of its own (or not at all)."""
+    try:
+        own_keyring(cfg["launch"]["allow_shared_keyring"])
+    except LaunchError as exc:
+        _fail(str(exc))
+    return I.run(cmd)
+
+
 def _load_raw() -> C.Config:
     try:
         return C.load_raw()
@@ -245,9 +254,10 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
 
     broker = None
     session_warnings: List[str] = []
-    if not dry_run:
-        own_keyring()   # before the probes run a program from the image
     try:
+        if not dry_run:
+            # before the probes run a program from the image
+            own_keyring(cfg["launch"]["allow_shared_keyring"])
         if cfg["slurm"]["enabled"]:
             from . import broker as B  # only needed for a box with Slurm access
 
@@ -580,7 +590,7 @@ def _setup_pull(cfg: C.Config, yes: bool) -> None:
     except LaunchError as exc:
         _fail(str(exc))
     click.echo("$ " + " ".join(cmd))
-    if I.run(cmd) != 0:
+    if _image_run(cfg, cmd) != 0:
         _fail("image pull failed")
     if target != I.image_path(cfg, None):
         raw = _load_raw()
@@ -722,7 +732,7 @@ def image_pull(source: Optional[str], name: Optional[str], force: bool) -> None:
     except LaunchError as exc:
         _fail(str(exc))
     click.echo("$ " + " ".join(cmd))
-    sys.exit(I.run(cmd))
+    sys.exit(_image_run(cfg, cmd))
 
 
 @image.command("build")
@@ -791,7 +801,7 @@ def image_build(deffile: str, name: str, fakeroot: bool, force: bool,
         _fail(str(exc))
     click.echo("$ " + " ".join(cmd))
     try:
-        rc = I.run(cmd)
+        rc = _image_run(cfg, cmd)
     finally:
         try:
             copy.unlink()
@@ -868,6 +878,7 @@ def config() -> None:
       path.mount_host_path, path.exclude
       path.parents             (global only)
       install.allow_writable   (global only)
+      launch.allow_shared_keyring   (global only)
       slurm.enabled, slurm.max_jobs, slurm.max_submissions_per_day,
       slurm.max_time, slurm.max_cpus, slurm.max_mem, slurm.max_array,
       slurm.partitions, slurm.account,

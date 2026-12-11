@@ -71,6 +71,12 @@ DEFAULTS: Config = {
     "install": {
         "allow_writable": False,
     },
+    # walls refuses to start a box on a host where it cannot give the box a
+    # session keyring of its own (see walls.launch.own_keyring).  True starts
+    # the box with the keyring of the shell, and a warning.
+    "launch": {
+        "allow_shared_keyring": False,
+    },
     # Slurm access from a box, through a broker that walls runs outside the
     # box.  max_jobs and max_submissions_per_day count what the boxes of one
     # folder submit; the user_ settings cap all boxes of the user together.
@@ -98,6 +104,7 @@ PATH_KEYS = {"paths.home", "paths.work", "paths.images"}
 #: Keys that may not be overridden per folder.
 GLOBAL_ONLY_KEYS = {"paths.home", "paths.work", "paths.images", "slurm.bin_dir", "slurm.keep_days",
                     "install.allow_writable", "path.parents",
+                    "launch.allow_shared_keyring",
                     "slurm.user_max_jobs", "slurm.user_max_submissions_per_day"}
 #: Keys that hold a whole number or ``"auto"``, with the folder setting that
 #: ``auto`` is worked out from (see `user_caps`).

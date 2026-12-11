@@ -728,6 +728,9 @@ class JobTemplate:
     #: The mounts that come from the host ``PATH``: a job leaves one out if
     #: it has changed by the time the job starts; any other change fails the job.
     path_mounts: List[str] = field(default_factory=list)
+    #: The setting ``launch.allow_shared_keyring`` when the box was started.
+    #: A job cannot read the configuration, so it is carried in its spec.
+    allow_shared_keyring: bool = False
 
 
 class Broker:
@@ -1160,6 +1163,7 @@ class Broker:
                 "argv": self.template.argv,
                 "scaffold": self.template.scaffold,
                 "path_mounts": list(self.template.path_mounts),
+                "allow_shared_keyring": self.template.allow_shared_keyring,
                 "cwd": plan.chdir if plan.chdir and plan.chdir.startswith("/") else
                        os.path.normpath(os.path.join(cwd, plan.chdir or ".")),
                 "submit_dir": cwd,
@@ -2209,13 +2213,21 @@ def job_run(spec_dir: str) -> None:
         environ["TMPDIR"] = tempfile.mkdtemp(prefix="walls-job-")
     argv, vars_path, vars_text = job_argv(spec_dir, environ)
     with open(os.path.join(os.path.realpath(spec_dir), "spec.json")) as fh:
-        scaffold = json.load(fh).get("scaffold")
+        spec = json.load(fh)
+    scaffold = spec.get("scaffold")
     if scaffold:
         os.makedirs(scaffold, exist_ok=True)
     os.makedirs(argv[argv.index("--workdir") + 1], exist_ok=True)
     with open(vars_path, "w", encoding="utf-8", errors="surrogateescape") as fh:
         fh.write(vars_text)
     if not fresh_session_keyring():
+        # A spec without the key was written by a version that did not ask: not allowed.
+        if spec.get("allow_shared_keyring") is not True:
+            print("walls: could not give the job's box a session keyring of its own on this node, so the "
+                  "job is not run: its box could read the keys of the job's session. To run such jobs "
+                  "anyway, set launch.allow_shared_keyring (global) before starting the box that submits.",
+                  file=sys.stderr)
+            sys.exit(1)
         print("walls: warning: could not give the job's box its own session keyring", file=sys.stderr)
     sys.stdout.flush()
     # The environment is built here too: on a compute node a site's job
@@ -2301,7 +2313,7 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
     job = build(slurm_bin=str(stubs), pass_env=False, command=(), aliases=[], host_prompt="",
                 apptainer=apptainer, private_pid=True)
     template = JobTemplate(argv=job.box_argv, rcfile_text=job.rcfile_text, scaffold=job.scaffold,
-                           path_mounts=list(job.path_mounts))
+                           path_mounts=list(job.path_mounts), allow_shared_keyring=job.allow_shared_keyring)
     run_dir = make_run_dir([str(probe.cwd), *probe.mounts], cfg)
     try:
         launch = build(slurm_bin=str(run_dir / "bin"), slurm_run=str(run_dir / "run"))

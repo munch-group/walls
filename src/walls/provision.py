@@ -13,6 +13,7 @@ from typing import List, Optional, Tuple
 from . import config as C
 from . import glibc as G
 from . import hostenv, walled
+from . import launch as launch_module
 from .launch import (
     NO_PRIVATE_PID,
     LaunchError,
@@ -250,10 +251,15 @@ def _process_check(private_pid: bool) -> Tuple[Optional[bool], str]:
     return True, "host processes: a box has its own process namespace and cannot see or signal them"
 
 
-def _glibc_check(cfg: C.Config, image: Path, path_entries: List[str]) -> Tuple[Optional[bool], str]:
-    """Check the host ``PATH`` programs available in a box against the image's glibc."""
+def _glibc_check(cfg: C.Config, image: Path, path_entries: List[str],
+                 probe: bool = True) -> Tuple[Optional[bool], str]:
+    """Check the host ``PATH`` programs available in a box against the image's glibc.
+
+    With *probe* false no program of the image is run: only a version
+    remembered from an earlier run is used.
+    """
     try:
-        have = G.image_glibc(image, find_apptainer(cfg), env=hostenv.build("box"))
+        have = G.image_glibc(image, find_apptainer(cfg) if probe else None, env=hostenv.build("box"))
     except LaunchError:
         have = None
     if have is None:
@@ -311,6 +317,18 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
     try:
         launch = build_command(cfg, cwd, apptainer="apptainer", aliases=[], host_prompt="")
         out.append((True, f"this folder can be walled: {launch.cwd} (box '{launch.box}')"))
+        # Doctor runs programs of the image below (for its glibc and perl).
+        # Without a keyring of its own it runs none of them, and says why.
+        own = launch_module.keyring_is_our_own()
+        if not own:
+            allowed = cfg["launch"]["allow_shared_keyring"]
+            out.append((None if allowed else False,
+                        "session keyring: a box cannot be given one of its own on this host, so it would "
+                        "share the keyring of your shell and could read the keys in it. "
+                        + ("Boxes start anyway (launch.allow_shared_keyring is on)." if allowed else
+                           "No box is started. To start boxes anyway: walls config set "
+                           "launch.allow_shared_keyring true --global")
+                        + " The checks that run a program of the image were left out."))
         for w in launch.warnings:
             out.append((False, w))
         for line in launch.left_out:
@@ -334,9 +352,9 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
                                   "there that need files beside bin will not work. To put the folder into "
                                   f"every box, read-only with all it holds: walls config add path.parents "
                                   f"{parent} --global"))
-            out.append(_glibc_check(cfg, launch.image, launch.path_entries))
+            out.append(_glibc_check(cfg, launch.image, launch.path_entries, probe=own))
         from . import broker  # imported here: only this check needs it
-        out.append(broker.doctor_check(cfg, launch, app))
+        out.append(broker.doctor_check(cfg, launch, app if own else None))
     except LaunchError as exc:
         out.append((False, f"this folder: {exc}"))
     return out

@@ -650,7 +650,7 @@ The questions as they were asked:
   `PATH` and `<test folder>/tool/secret` not readable in the box, readable
   once `path.parents` names `<test folder>/tool`; pixi global tools and
   `pixi run` in the project still work.
-- **C24. No box without a keyring of its own** (D11). One function, "own
+- **C24. No box without a keyring of its own** (D11). *Built 2026-12-11 with a unit test per place (`test/test_keyring.py`); the real run is in B4.* One function, "own
   keyring or refuse", with a global-only setting `launch.allow_shared_keyring`
   to accept the shared one. Called wherever a box or a program from an
   image is started: the launch, `images.run` (pull, build), `run_in_box`.

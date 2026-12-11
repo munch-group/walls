@@ -111,6 +111,7 @@ Keys:
   path.mount_host_path, path.exclude
   path.parents             (global only)
   install.allow_writable   (global only)
+  launch.allow_shared_keyring   (global only)
   slurm.enabled, slurm.max_jobs, slurm.max_submissions_per_day,
   slurm.max_time, slurm.max_cpus, slurm.max_mem, slurm.max_array,
   slurm.partitions, slurm.account,

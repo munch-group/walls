@@ -87,6 +87,8 @@ class Launch:
     left_out: List[str] = field(default_factory=list)
     #: The setting ``install.allow_writable`` (see `walls.selfcheck`).
     allow_writable_install: bool = False
+    #: The setting ``launch.allow_shared_keyring``.
+    allow_shared_keyring: bool = False
 
     def env(self) -> Dict[str, str]:
         """The environment to start Apptainer with."""
@@ -690,6 +692,7 @@ def build_command(
         environ=box_env,
         left_out=left_out,
         allow_writable_install=bool(cfg.get("install", {}).get("allow_writable", False)),
+        allow_shared_keyring=bool(cfg.get("launch", {}).get("allow_shared_keyring", False)),
     )
 
 
@@ -762,22 +765,62 @@ KEYRING_WARNING = (
 )
 
 
+#: Said when a box is not started because it would share the keyring.
+KEYRING_REFUSAL = (
+    "could not give the box a session keyring of its own (this machine or its kernel refuses the "
+    "call). The box would share the session keyring of this shell and could read the keys in it, "
+    "a Kerberos ticket kept there for example, so it is not started. To start boxes with the "
+    "shared keyring anyway: 'walls config set launch.allow_shared_keyring true --global'."
+)
+
 _keyring_done: Optional[bool] = None
+_keyring_warned = False
 
 
-def own_keyring() -> bool:
-    """Give this process a new session keyring, once, and warn if that fails.
+def own_keyring(allow_shared: bool = False) -> bool:
+    """Give this process a new session keyring, once, or refuse to go on.
 
     Called before the first program from an image runs (the probes that ask
     an image for its glibc or perl run before the box is prepared), and
     again harmlessly when the box is.  Everything walls starts afterwards,
     the host's ``bash -ic`` included, has the empty keyring too.
+
+    Parameters
+    ----------
+    allow_shared
+        The setting ``launch.allow_shared_keyring``: when the keyring cannot
+        be replaced, warn once and go on.
+
+    Returns
+    -------
+    :
+        True if this process has a keyring of its own.
+
+    Raises
+    ------
+    LaunchError
+        If the keyring could not be replaced and *allow_shared* is false.
+    """
+    global _keyring_warned
+    if keyring_is_our_own():
+        return True
+    if not allow_shared:
+        raise LaunchError(KEYRING_REFUSAL)
+    if not _keyring_warned:
+        _keyring_warned = True
+        print(f"walls: warning: {KEYRING_WARNING}", file=sys.stderr)
+    return False
+
+
+def keyring_is_our_own() -> bool:
+    """Replace the session keyring if that was not tried yet, and say whether it worked.
+
+    Prints nothing and refuses nothing: for ``walls doctor``, which has to
+    go on and explain.
     """
     global _keyring_done
     if _keyring_done is None:
         _keyring_done = fresh_session_keyring()
-        if not _keyring_done:
-            print(f"walls: warning: {KEYRING_WARNING}", file=sys.stderr)
     return _keyring_done
 
 
@@ -867,7 +910,7 @@ def prepare(launch: Launch) -> None:
                 f"{walled.printable(part)} in the box's scratch folder is a link or not a folder. walls "
                 "made it as a plain folder; remove it (or the scratch folder) and start again.")
     write_plain(launch.rcfile, launch.rcfile_text)
-    own_keyring()
+    own_keyring(launch.allow_shared_keyring)
 
 
 def write_plain(path: os.PathLike | str, text: str) -> None:
