@@ -712,7 +712,7 @@ The questions as they were asked:
 
 Under the rules of S. B5 first.
 
-**B1. Limits**
+**B1. Limits** *Run 2026-12-11 (`test/cluster/limits.py`, `TESTED.md`), with one fix: a job folder that cannot be written is a refusal. Not run: a job id that cannot be recorded, a claim that can be neither made nor read, a job without `TMPDIR`, gwf with `--qos` and `--gres`. The box across midnight runs as a batch job.*
 - Two walled folders with different limits side by side.
 - The full lock wait of 7 minutes, with walls stopped (STOP) while holding
   the lock, held open by the late-answering `sbatch` stand-in.

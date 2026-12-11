@@ -2823,3 +2823,14 @@ def test_the_auth_socket_of_the_site_is_kept_out_of_the_box():
     assert B.auth_socket_folders(tools, lambda argv: (0, b"AuthInfo = (null)\n", b"")) == B.MUNGE_FOLDERS
     assert B.auth_socket_folders(tools, lambda argv: (1, b"", b"down")) == B.MUNGE_FOLDERS
     assert B.auth_socket_folders(tools, lambda argv: (0, b"AuthInfo = socket=/munge.sock\n", b"")) == B.MUNGE_FOLDERS
+
+
+def test_a_job_folder_that_cannot_be_made_is_a_refusal(broker, monkeypatch):
+    """Plan B1: seen for real as an "internal error"; it is a refusal, and Slurm gets nothing."""
+    def fail(self):
+        raise PermissionError(13, "Permission denied")
+    monkeypatch.setattr(B.Broker, "_new_job_dir", fail)
+    with pytest.raises(B.Refused) as info:
+        _sbatch(broker, ["job.sh"])
+    assert info.value.kind == "later" and "nothing was submitted" in str(info.value)
+    assert not broker.fake.of("sbatch")

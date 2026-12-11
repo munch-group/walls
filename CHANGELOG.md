@@ -19,6 +19,7 @@ Going back is limited: 0.3.4 refuses to start on a `~/.walls/config.toml` that h
 
 ### Hardening (see OPEN-ITEMS-PLAN.md, part C)
 
+- `sbatch` in a box: when the record of jobs cannot be written, the answer is a refusal (`later`, exit 75) and no longer "internal error in the Slurm broker". Nothing was submitted in either case.
 - A box no longer runs on when walls is killed with `kill -9` or by the out-of-memory killer: a guard process beside every box ends it then, as walls does on TERM. Seen on the front end and a compute node.
 - The check before Slurm access is given also covers the box and job launches that are then used (it looked at a first one built for the check), `/var/run/munge`, and the folder of `socket=` in the site's `AuthInfo`.
 - **Changed behaviour:** `walls push` refuses a git without the security fixes of May 2024 (older than 2.45.1 and not one of 2.39.4, 2.40.2, 2.41.1, 2.42.2, 2.43.4, 2.44.1; `push.allow_old_git` overrides), and a walled repository whose `.git` is a file or a link or has parts that lead out of the walled folder (a linked worktree, `commondir`, alternates, linked `objects` or `refs`). Before, a box could point `.git` at another repository of yours and offer its commits for pushing. git never fetches lazily for walls (`GIT_NO_LAZY_FETCH`). `walls doctor` lists the hooks and the settings in the walled repository that run programs.

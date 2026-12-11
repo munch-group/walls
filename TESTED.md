@@ -5,6 +5,38 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: the Slurm limits in real boxes (plan B1)
+
+`python test/cluster/limits.py DIR [CASE ...]` on compute nodes through
+`srun`, with stand-ins for the Slurm commands in `slurm.bin_dir` that call
+the real ones. Three runs: all cases; `mixed` in a ledger of its own;
+`folders nofolder longer` again after two corrections.
+
+| case | result |
+|---|---|
+| two walled folders, `max_jobs` 1 and 2, submitting at once | one and two jobs taken, the next refused (75) in each; `walls-limits` shows the folder's and the user's numbers |
+| the stored day ahead of the clock, 19 of 20 counted | the date and count are kept; one more taken, the next refused |
+| nine requests at once | eight answered, one "refused (later): too many Slurm requests at once" |
+| `sbatch` cannot be started | refused, no job folder left |
+| the job folder cannot be written | first run: "internal error in the Slurm broker", exit 1, nothing submitted. Now a refusal (75); run again |
+| Slurm gives a longer time limit (30 minutes for 5) | "refused (never) ... It was stopped before it ran"; no job left (12614086) |
+| `squeue` failing for two minutes under `sbatch --wait` | the wait went on and returned 0 |
+| a held heterogeneous job from outside any box | the box counted and submitted as usual |
+| walls killed after `sbatch` took the job, before the answer | the client exits 74 with "not known whether a job was submitted"; the job exists, and the next box counts it as live |
+| walls stopped (STOP) while its broker holds the lock | a second box waited 422 s, then "refused (later) ... locked by process N on HOST for over 420 seconds"; the first went on after CONT |
+| walls 0.3.4 and this version on one ledger at once, two submissions each | four jobs, ledger numbers 960001 to 960004, a count of 4; 0.3.4 does not write its folder into the per-folder counts |
+
+In the first run the stand-in put `--hold` and the longer time limit after
+walls' own script, where `sbatch` takes them as the script's arguments: the
+jobs of that run were not held, and the longer-limit case showed nothing.
+The stand-in now puts them in front; the three cases named above were run
+again with it, the others were not.
+
+Not run: a job id that cannot be recorded, a claim that can be neither made
+nor read, a job without `TMPDIR`, gwf targets with `--qos` and `--gres`.
+The box across midnight UTC is a batch job of its own; see the next record
+once it has ended.
+
 ## 2026-12-11: what plan steps C2 to C6 left untried (plan B9)
 
 `python test/cluster/untried.py DIR` on a compute node through `srun`, and

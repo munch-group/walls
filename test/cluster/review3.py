@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The fixes of the third Slurm review, from a box against a real broker (plan step B2).
 
-    srun -t 40 ... python test/cluster/review3.py DIR      # on a compute node
+    srun -t 60 ... python test/cluster/review3.py DIR [noflood]     # on a compute node
 
 DIR is a fresh folder made by ``setup.sh``.  Test jobs: one array of two
 tasks and two single jobs, a few seconds each; ledger numbers from 930000,
@@ -22,7 +22,7 @@ src = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 results = []
 
 
-def walls(*args, env=None, timeout=1500):
+def walls(*args, env=None, timeout=2700):
     r = subprocess.run([os.path.join(directory, "w"), *args], cwd=proj, env=env, stdin=subprocess.DEVNULL,
                        capture_output=True, text=True, errors="replace", timeout=timeout)
     return r.returncode, r.stdout.strip(), r.stderr.strip()
@@ -51,14 +51,15 @@ os.makedirs(ledger, exist_ok=True)
 with open(os.path.join(ledger, "last-job-number"), "w") as fh:
     fh.write("930000\n")
 try:
-    # 1. a flood of refused requests with long arguments
-    code, out, err = box("pad=$(head -c 900 /dev/zero | tr '\\0' x); "
-                         "for i in $(seq 8); do (for j in $(seq 350); do squeue --no-such-option-$pad "
-                         ">/dev/null 2>&1; done) & done; wait; echo flood-done")
-    sizes = {n: os.path.getsize(os.path.join(ledger, n)) for n in os.listdir(ledger) if n.startswith("broker.log")}
-    report("2800 refused requests with long arguments: broker.log stays bounded and is rotated",
-           "flood-done" in out and 0 < sizes.get("broker.log", 0) <= 1100000 and "broker.log.1" in sizes
-           and set(sizes) <= {"broker.log", "broker.log.1"}, f"{sizes} {err[-200:]}")
+    # 1. a flood of refused requests with long arguments (about a second each: 25 minutes; 'noflood' leaves it out)
+    if "noflood" not in sys.argv:
+        code, out, err = box("pad=$(head -c 900 /dev/zero | tr '\\0' x); "
+                             "for i in $(seq 8); do (for j in $(seq 190); do squeue --no-such-option-$pad "
+                             ">/dev/null 2>&1; done) & done; wait; echo flood-done")
+        sizes = {n: os.path.getsize(os.path.join(ledger, n)) for n in os.listdir(ledger) if n.startswith("broker.log")}
+        report("1520 refused requests with long arguments: broker.log stays bounded and is rotated",
+               "flood-done" in out and 0 < sizes.get("broker.log", 0) <= 1100000 and "broker.log.1" in sizes
+               and set(sizes) <= {"broker.log", "broker.log.1"}, f"{sizes} {err[-200:]}")
 
     # 2. control characters and a line break, from the box into the log and the job list
     code, out, err = box("squeue $'--bad\\e[31mred\\a' ; echo rc1=$?; "

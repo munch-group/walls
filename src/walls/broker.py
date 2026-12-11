@@ -1433,7 +1433,12 @@ class Broker:
         The job folder is removed again on every way out, unless Slurm took
         the job or the submission was given up through its claim.
         """
-        number, job_dir = self._new_job_dir()
+        try:
+            number, job_dir = self._new_job_dir()
+        except OSError as exc:
+            raise Refused(f"sbatch: the record of jobs from boxes could not be written "
+                          f"({exc.strerror or exc}), so nothing was submitted. This has to be looked at on "
+                          "the host.", kind="later") from exc
         keep = False
         job_id = ""
         try:
