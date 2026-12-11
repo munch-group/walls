@@ -5,6 +5,22 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: the read-back retries, then stops the job (plan C10)
+
+`python test/cluster/signals.py DIR readback-kill readback-stop
+readback-stop-all` on the front end, as in B3 below (a box that shares the
+host's processes, stand-ins for the Slurm commands, held test jobs with
+ledger numbers from 970000, cancelled by id).
+
+- KILL or STOP to the first `squeue` of the read-back: walls asked again,
+  and `sbatch` answered as usual.
+- Every try held up: `sbatch` answered "later" (exit 75) after about a
+  minute, "could not be checked against the limits ... stopped before it
+  ran"; the job was cancelled and its folder holds the claim.
+
+Not run for real: a job that has started when the read-back fails (unit
+test).
+
 ## 2026-12-11: signals, ending a box, and what a box reaches of the host (plan B3)
 
 Three scripts, each in a `WALLS_HOME` of its own. Before the runs no job

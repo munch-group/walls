@@ -85,6 +85,13 @@ LOCK_WAIT = 3 * COMMAND_TIMEOUT + 60.0
 #: Seconds during which a request is not submitted again after the same
 #: request ended without walls knowing whether a job exists.
 UNSETTLED_FOR = 600.0
+#: The read-back after a submission: how often squeue is asked, how long
+#: each try may take, and the pause between tries (seconds).
+READ_BACK_TRIES = 3
+READ_BACK_TIMEOUT = 20.0
+READ_BACK_PAUSE = 2.0
+#: What `Broker._read_back` returns when squeue did not answer.
+UNREAD = "\0unread"
 #: The file in a job folder that says, once and for all, whether the job may
 #: run its script, and the text of one that says it may not.
 CLAIM = "claim"
@@ -951,10 +958,10 @@ class Broker:
                 wait = (1 - self._tokens) / self._rate
             time.sleep(wait)
 
-    def _run_command(self, argv: List[str]) -> Tuple[int, bytes, bytes]:
+    def _run_command(self, argv: List[str], timeout: float = COMMAND_TIMEOUT) -> Tuple[int, bytes, bytes]:
         try:
             res = subprocess.run(argv, env=clean_env(), cwd=str(self.root), stdin=subprocess.DEVNULL,
-                                 capture_output=True, timeout=COMMAND_TIMEOUT)
+                                 capture_output=True, timeout=timeout)
         except subprocess.TimeoutExpired:
             return TIMED_OUT, b"", f"walls: {os.path.basename(argv[0])} did not answer in time\n".encode()
         except OSError as exc:  # such as a command line too long to start the command with
@@ -1154,7 +1161,9 @@ class Broker:
         finally:
             self._cancel_given_up(after)
         problem = self._read_back(job_id)
-        if problem:
+        if problem is UNREAD:
+            warnings += self._stop_unread(job_id, job_dir, digest)
+        elif problem:
             self._stop_over_limit(job_id, job_dir, digest, problem)
         hint = (f"walls: messages from Slurm about this job (time limit, memory) are not in its output "
                 f"file; see them with: walls-job-log {job_id}\n").encode()
@@ -1398,6 +1407,45 @@ class Broker:
         except Exception:
             pass
 
+    def _stop_unread(self, job_id: str, job_dir: Path, digest: str) -> bytes:
+        """Stop a submitted job that could not be read back, unless it has started.
+
+        The claim decides, as in `_stop_over_limit`.  With ``abandoned`` in,
+        the job's script never runs.
+
+        Returns
+        -------
+        :
+            A warning for the box, when the job had started already and so
+            goes on unchecked.
+
+        Raises
+        ------
+        Refused
+            ``later`` when the job was stopped before it ran, ``unknown``
+            when the claim could neither be made nor read.
+        """
+        try:
+            state = "abandoned" if create_claim(job_dir, ABANDONED) else claim_state(job_dir)[0]
+        except OSError:
+            state = "unreadable"
+        if state == "started":
+            return (f"walls: warning: job {job_id} could not be checked against the limits as Slurm has it "
+                    "(squeue failed), and it has started\n").encode()
+        cancelled = self._run([self.tools["scancel"], job_id])[0] == 0
+        if state == "abandoned":
+            raise Refused(
+                f"walls: sbatch: job {job_id} could not be checked against the limits as Slurm has it (squeue "
+                "failed), so it was stopped before it ran"
+                + ("" if cancelled else ", though Slurm did not cancel it yet: it will not run its script")
+                + ". It still counts as one of today's submissions. Submit it again later.", kind="later")
+        self._note_unsettled_locked(digest, job_id)
+        raise Refused(
+            f"walls: sbatch: job {job_id} could not be checked against the limits, and walls could not settle "
+            "whether it started. " + ("It was cancelled." if cancelled else
+                                      f"It could not be cancelled; cancel it with: scancel {job_id}"),
+            kind="unknown")
+
     def _stop_over_limit(self, job_id: str, job_dir: Path, digest: str, problem: str) -> None:
         """Stop a submitted job that Slurm holds with more than a limit allows; always raises.
 
@@ -1608,13 +1656,29 @@ class Broker:
         """Check a submitted job against the limits, as Slurm now has it.
 
         A site's submit filter on the controller can change a job after
-        walls checked it.  Returns what is over a limit, or None.  A job
-        that cannot be read (already finished, or squeue failed) passes.
+        walls checked it.  Returns what is over a limit, None, or `UNREAD`.
+
+        A job that Slurm no longer lists (it is over already) passes.  A
+        squeue that fails is another matter: a box that shares the host's
+        processes can make it fail.  It is asked `READ_BACK_TRIES` times,
+        each with a short time limit, and `UNREAD` says that none answered.
+        Not looked at: partition, account, QOS, generic resources, and
+        memory in a form walls does not read.
         """
-        code, out, _ = self._run([self.tools["squeue"], "--noheader", f"--jobs={job_id}",
-                                  "--format=%l|%C|%D|%m"])
-        if code != 0:
-            return None
+        argv = [self.tools["squeue"], "--noheader", f"--jobs={job_id}", "--format=%l|%C|%D|%m"]
+        for attempt in range(READ_BACK_TRIES):
+            if attempt:
+                time.sleep(READ_BACK_PAUSE)
+            if getattr(self._run, "__func__", None) is Broker._run_command:
+                code, out, err = self._run_command(argv, READ_BACK_TIMEOUT)
+            else:
+                code, out, err = self._run(argv)   # a stand-in, in tests
+            if code == 0:
+                break
+            if b"Invalid job id" in err:
+                return None   # Slurm knows no such job any more: it is over
+        else:
+            return UNREAD
         for line in out.decode("utf-8", "replace").splitlines():
             parts = line.strip().split("|")
             if len(parts) != 4:

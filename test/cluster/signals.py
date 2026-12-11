@@ -41,7 +41,7 @@ STAND_IN = r"""#!/bin/bash
 # Stand-in for {name}: the real command, with a stop at one moment when asked.
 ctl={ctl}
 pause() {{   # $1: the moment.  Taken once; waits without a child process.
-    mv "$ctl/pause-$1" "$ctl/taken-$1" 2>/dev/null || return 0
+    mv "$ctl/pause-$1" "$ctl/taken-$1" 2>/dev/null || [ -e "$ctl/always-$1" ] || return 0
     exec 3<>"$ctl/fifo"
     echo $$ > "$ctl/at.tmp" && mv "$ctl/at.tmp" "$ctl/at"
     read -t ${{PAUSE:-600}} -u 3
@@ -64,7 +64,7 @@ exec {real} "$@"
 IN_BOX = r"""
 sig=$1; target=$2; moment=$3; shift 3
 mkdir -p ctl; rm -f ctl/at
-[ "$moment" = none ] || touch ctl/pause-$moment
+case "$moment" in none) ;; always-*) touch ctl/$moment ;; *) touch ctl/pause-$moment ;; esac
 "$@" > cmd.out 2> cmd.err &
 client=$!
 if [ "$target" = walls ]; then
@@ -188,7 +188,7 @@ def clean_up() -> None:
     if ids:
         subprocess.run(["/usr/bin/scancel", *ids])
     for name in os.listdir(ctl):
-        if name.startswith(("pause-", "taken-", "at")):
+        if name.startswith(("pause-", "taken-", "at", "always-")):
             os.unlink(os.path.join(ctl, name))
     time.sleep(3)
 
@@ -214,6 +214,8 @@ CASES = {
     "sbatch-stop": ("STOP", "child", "sbatch-after", ["sbatch", "--parsable", "job.sh"]),
     "readback-kill": ("KILL", "child", "squeue-readback", ["sbatch", "--parsable", "job.sh"]),
     "readback-stop": ("STOP", "child", "squeue-readback", ["sbatch", "--parsable", "job.sh"]),
+    # every try of the read-back is held up, not the first alone
+    "readback-stop-all": ("STOP", "child", "always-squeue-readback", ["sbatch", "--parsable", "job.sh"]),
     "walls-kill-idle": ("KILL", "walls", "none", ["sleep", "20"]),
     "walls-kill-sbatch": ("KILL", "walls", "sbatch-after", ["sbatch", "--parsable", "job.sh"]),
 }

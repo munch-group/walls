@@ -893,7 +893,7 @@ installs or replaces your installed walls.
   pruning, and which jobs `scancel` may touch (C14 narrows that further).
   Jobs of other ledgers still count for the user cap. Check: two
   `WALLS_HOME`s for real, and one ledger reached through a link.
-- **C10. Read-back** (D2: retry, then stop). The runner gets a timeout
+- **C10. Read-back** (D2: retry, then stop). *Built 2026-12-11; run on the front end with a held-up `squeue` (`signals.py readback-stop-all`, `TESTED.md`). The runner did not get a timeout argument: the real runner takes one, test stand-ins are called as before.* The runner gets a timeout
   argument (its test stand-ins change with it). "Finished, or not known to
   Slurm" passes, as today, told apart from a failing `squeue` by its
   message. Only a failing `squeue` is retried. Stopped with the claim

@@ -191,6 +191,9 @@ Every site, with its kind:
 | `sbatch`: exception after Slurm returned a job id (3.0) | unknown (with the job id) |
 | `sbatch`: read-back over a limit, claim obtained as `abandoned`, so the script never runs (3.4) | never; the submission stays counted (I2) |
 | `sbatch`: read-back over a limit, claim already `started` | unknown ("job N started before it could be stopped and was cancelled") |
+| `sbatch`: the read-back's `squeue` fails three times (20 s each), claim obtained as `abandoned` | later ("could not be checked ... stopped before it ran"); the submission stays counted |
+| `sbatch`: the read-back's `squeue` fails three times, claim already `started` | the usual answer, with a warning on stderr that the limits could not be checked |
+| `sbatch`: the read-back's `squeue` says "Invalid job id", or lists nothing | the usual answer: the job is over |
 | `sbatch` client: connection closed without an exit line after the request was sent (perl client, `shim.py`) | unknown |
 | `walls-limits` with an argument other than `--help` | never |
 | `walls-limits`: `squeue` failed | later (fixed keys still printed) |

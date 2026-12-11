@@ -2388,3 +2388,75 @@ def test_a_start_with_slurm_access_measures_first(env, monkeypatch):
     source = inspect.getsource(B.open_session)
     assert source.index("pid_namespace_is_private(") < source.index("image_has_perl(apptainer, probe.image")
     assert source.index("check_safe(probe") < source.index("pid_namespace_is_private(")
+
+
+# --- the read-back when squeue does not answer (plan C10) ---------------------
+
+def _failing_read_back(broker, monkeypatch, err=b"slurm_load_jobs error: Unable to contact slurm controller\n",
+                       then=None):
+    """Make the read-back's squeue fail; *then* runs at its first call."""
+    fake = broker.fake
+    asked = []
+    monkeypatch.setattr(B, "READ_BACK_PAUSE", 0.0)
+
+    def runner(argv):
+        if argv[0].endswith("squeue") and "--format=%l|%C|%D|%m" in argv:
+            if not asked and then:
+                then()
+            asked.append(argv)
+            return 1, b"", err
+        return fake(argv)
+
+    broker._run = runner
+    return asked
+
+
+def test_a_job_that_cannot_be_read_back_is_stopped_before_it_runs(broker, monkeypatch):
+    asked = _failing_read_back(broker, monkeypatch)
+    code, out, err = _answer_sbatch(broker, ["--wrap", "true"])
+    assert (code, _kind(err)) == (75, "later") and "job 501" in err and "stopped before it ran" in err and not out
+    assert len(asked) == B.READ_BACK_TRIES
+    d = broker.root / "jobs" / "1"
+    assert B.claim_state(d) == ("abandoned", "") and B.may_start(str(d), _job_environ(501)) is False
+    assert broker.fake.of("scancel")[0][1:] == ["501"]
+    assert json.loads((broker.root / "submissions.json").read_text())["count"] == 1     # it stays counted
+
+
+def test_a_started_job_that_cannot_be_read_back_goes_on_with_a_warning(broker, monkeypatch):
+    _failing_read_back(broker, monkeypatch,
+                       then=lambda: B.create_claim(broker.root / "jobs" / "1", "started 501"))
+    code, out, err = _answer_sbatch(broker, ["--parsable", "--wrap", "true"])
+    assert code == 0 and out == "501\n" and "could not be checked against the limits" in err
+    assert not broker.fake.of("scancel")
+
+
+def test_a_job_that_is_over_already_passes_the_read_back(broker, monkeypatch):
+    asked = _failing_read_back(broker, monkeypatch, err=b"slurm_load_jobs error: Invalid job id specified\n")
+    code, out, err = _answer_sbatch(broker, ["--parsable", "--wrap", "true"])
+    assert code == 0 and out == "501\n" and "could not be checked" not in err and len(asked) == 1
+
+
+def test_the_read_back_asks_again_when_squeue_fails_once(broker, monkeypatch):
+    fake = broker.fake
+    fake.readback = "7-00:00:00|1|1|1G"
+    monkeypatch.setattr(B, "READ_BACK_PAUSE", 0.0)
+    asked = []
+
+    def runner(argv):
+        if argv[0].endswith("squeue") and "--format=%l|%C|%D|%m" in argv:
+            asked.append(argv)
+            if len(asked) == 1:
+                return -9, b"", b""          # killed, as a box that shares the host's processes can do
+        return fake(argv)
+
+    broker._run = runner
+    code, _out, err = _answer_sbatch(broker, ["--wrap", "true"])
+    assert (code, _kind(err)) == (77, "never") and "over a limit" in err and len(asked) == 2
+
+
+def test_the_real_runner_takes_the_time_limit_of_the_read_back(broker, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(B.subprocess, "run", lambda argv, **kw: seen.update(kw) or
+                        B.subprocess.CompletedProcess(argv, 0, b"15:00|1|1|1G\n", b""))
+    broker._run = broker._run_command
+    assert broker._read_back("501") is None and seen["timeout"] == B.READ_BACK_TIMEOUT
