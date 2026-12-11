@@ -866,7 +866,7 @@ installs or replaces your installed walls.
 
 ## C, second part
 
-- **C7. A bound on the ELF reader** (`walls doctor` reads programs from
+- **C7. A bound on the ELF reader** *(built 2026-12-11, unit test; also found: a pipe in a `PATH` folder made the reader wait for ever)* (`walls doctor` reads programs from
   `PATH` folders, also box-written ones; the section table and each section
   are read without a limit). Small; before C20 widens its use.
 - **C8. The Slurm enable check, the rest.** Besides the fixed socket folders

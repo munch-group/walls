@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import struct
 import subprocess
 from pathlib import Path
@@ -32,6 +33,12 @@ _SHT_GNU_VERNEED = 0x6FFFFFFE
 
 #: Largest string table read from one program (they are a few KB in practice).
 _MAX_STRTAB = 16 << 20
+#: Bounds on the section table: the size of one entry (64 in a real file)
+#: and of the whole table.  The largest programs have a few thousand sections.
+_MAX_SHENTSIZE = 256
+_MAX_SECTION_TABLE = 4 << 20
+#: How many files of one ``PATH`` folder are looked at.
+MAX_PROGRAMS_PER_FOLDER = 20000
 
 
 def parse_version(text: str) -> Optional[Version]:
@@ -72,7 +79,13 @@ def required_glibc(path: os.PathLike | str) -> Optional[Version]:
         linked against another C library).
     """
     try:
-        with open(path, "rb") as fh:
+        # A folder on the PATH may be written by a box.  A pipe there would
+        # make a plain open wait for ever, so: do not wait, and read only a
+        # regular file.
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0))
+        with os.fdopen(fd, "rb") as fh:
+            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                return None
             strtab = _verneed_strings(fh)
     except (OSError, struct.error, ValueError):
         return None
@@ -96,6 +109,8 @@ def _verneed_strings(fh) -> bytes:
     shoff, shentsize, shnum = header[5], header[10], header[11]
     if not shoff or not shnum or shentsize < struct.calcsize(sec_fmt):
         return b""
+    if shentsize > _MAX_SHENTSIZE or shentsize * shnum > _MAX_SECTION_TABLE:
+        return b""      # no real program has such a table; the header is a box's to write
     fh.seek(shoff)
     table = fh.read(shentsize * shnum)
     size = struct.calcsize(sec_fmt)
@@ -111,7 +126,9 @@ def _verneed_strings(fh) -> bytes:
             continue
         _, offset, length, _ = (sections[link][i] for i in idx)
         fh.seek(offset)
-        out += fh.read(min(length, _MAX_STRTAB))
+        out += fh.read(min(length, _MAX_STRTAB - len(out)))
+        if len(out) >= _MAX_STRTAB:
+            break
     return out
 
 
@@ -143,7 +160,7 @@ def programs_needing_newer(
             names = sorted(os.listdir(d))
         except OSError:
             continue
-        for name in names:
+        for name in names[:MAX_PROGRAMS_PER_FOLDER]:
             full = os.path.join(d, name)
             real = os.path.realpath(full)
             if real in seen or not os.path.isfile(real) or not os.access(real, os.X_OK):

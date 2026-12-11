@@ -1241,3 +1241,46 @@ def test_the_time_zone_of_the_host_goes_into_the_box(env, tmp_path):
 
 def test_the_ubuntu_image_is_a_fixed_release():
     assert C.DEFAULTS["image"]["source"].endswith("/base:ubuntu26.04")
+
+
+def test_the_elf_reader_is_bounded(tmp_path):
+    """A box writes the files in a PATH folder of its own: a pipe, or a header that asks for gigabytes (plan C7)."""
+    import struct as st
+    import threading
+
+    from walls import glibc as G
+
+    fifo = tmp_path / "pipe"
+    os.mkfifo(fifo)
+    done = []
+    t = threading.Thread(target=lambda: done.append(G.required_glibc(fifo)), daemon=True)
+    t.start()
+    t.join(5)
+    assert done == [None]                       # it did not wait for a writer
+
+    def elf(shentsize: int, shnum: int) -> bytes:
+        ident = b"\x7fELF" + bytes([2, 1, 1]) + bytes(9)
+        return ident + st.pack("<HHIQQQIHHHHHH", 2, 62, 1, 0, 0, 64, 0, 64, 0, 0, shentsize, shnum, 0)
+
+    reads = []
+
+    class Watched:
+        def __init__(self, data): self.data, self.at = data, 0
+        def read(self, n=-1):
+            reads.append(n)
+            out = self.data[self.at:self.at + n]
+            self.at += len(out)
+            return out
+        def seek(self, at): self.at = at
+
+    assert G._verneed_strings(Watched(elf(65535, 65535))) == b""    # an entry size no real file has
+    assert G._verneed_strings(Watched(elf(256, 65535))) == b""      # a table of 16 MiB: over the bound
+    assert max(reads) <= 48                                          # nothing but the header was read
+    G._verneed_strings(Watched(elf(64, 2000)))                       # an ordinary table is read
+    assert max(reads) == 64 * 2000
+    assert G._MAX_SECTION_TABLE == 4 << 20 and G.MAX_PROGRAMS_PER_FOLDER == 20000
+    # a real program is still read
+    for cand in ("/usr/bin/ls", "/bin/ls"):
+        if os.path.exists(cand):
+            assert G.required_glibc(cand) is not None
+            break
