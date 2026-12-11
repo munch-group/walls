@@ -140,6 +140,7 @@ below means whatever that list shows.
 | D11 | Refuse to start without a setting (step C24). |
 | D12 | A parent of a `PATH` `bin` folder is mounted only for folders named in a setting (default `~/.pixi`). Not the recommendation; it changes what C3 built, as step C23. No environment is recognised by itself: that would mount parents nobody named. |
 | D13 | B6 and B7 may list and connect, both (S7). Up to 8 live test jobs for the runs S6 names. Author: Kasper Munch, with email. Version 0.4.0. Still yours: an interactive Claude session in a box, Claude Code through a relay, a real ssh session dropping, `walls push` to GitHub, the conda channel, the release itself. |
+| D14 | Both allowed on 2026-12-11 (the owner wrote "D12a and b"; taken as D14, the only open question in two parts). (a) Test runs may use the configured proxy as a shell does: `curl` to `api.anthropic.com`, `walls image pull`, the Claude installer. (b) B7 may send one `CONNECT` request each for `github.com:443` and `github.com:22`, nothing else. S7's rule to unset the proxy variables no longer applies to (a). |
 
 
 Open after the eighth review, for you:
