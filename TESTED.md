@@ -5,6 +5,40 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: what plan steps C2 to C6 left untried (plan B9)
+
+`python test/cluster/untried.py DIR` on a compute node through `srun`, and
+its part `srunpty` from the front end. Four short test jobs and one
+interactive job.
+
+- `walls -- cmd &` from a script on a pseudo-terminal ran to its end and
+  was not stopped.
+- A box with Slurm access started from a pseudo-terminal: `sbatch` and
+  `squeue` answered at the prompt, `exit` ended it with 0.
+- `srun --pty walls` from the front end (job 12613947): prompt, a typed
+  command, `exit`. `tty` in the box says `/dev/console`.
+- A read-only mount turned into a link to another folder between `sbatch`
+  and the job's start (the job held by a dependency): the job failed
+  without running, its output file stayed empty, and `walls-job-log` has
+  "was a folder when the job was submitted and is now a link or gone".
+- `APPTAINER_BIND` and an `APPTAINERENV_` variable set where walls was
+  started: nothing of them in the box or in its job.
+- `shell.env_pass` with the value `one,two=three:/four five`: arrived whole.
+- `walls image build` of a two-line definition (`docker://ubuntu:22.04`)
+  outside every wall: built in 7 seconds, and a box of it ran.
+- `--allow-box-file` through a pseudo-terminal for a definition inside the
+  walled folder: shown, asked, built to its end.
+
+Two first tries failed for reasons outside walls and were changed: a build
+on top of the 3 GB test image was killed for memory at 12 GB, and an
+`alpine` base cannot run Apptainer's fakeroot program.
+
+Not run, and listed in `OPEN-ITEMS.md`: the record written from two hosts
+at once; the image as a link to a folder; a home reached through a link;
+`walls push` with a planted `git` and `ssh`, a credential helper and a
+signing program; `walls config edit` without `EDITOR`; walls installed
+with `pip --user` or into a virtual environment in a walled folder.
+
 ## 2026-12-11: a job submitted by one version and started by another (plans B10, B1)
 
 `python test/cluster/upgrade.py DIR OLD_SRC NEW_SRC` on a compute node, in

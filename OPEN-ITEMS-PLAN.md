@@ -815,7 +815,7 @@ after D14(b), and then exactly the two requests named there. Ends with D6b put t
 submodules, a linked worktree, a `.git` that is a file or a link. Each
 works or is refused saying why. Old git is not made to work, see C11.
 
-**B9. What C1 to C6 left untried.** Each with a script in `test/cluster`,
+**B9. What C1 to C6 left untried.** *Run 2026-12-11 in part (`test/cluster/untried.py`, `TESTED.md`); the rest is moved by name to `OPEN-ITEMS.md`.* Each with a script in `test/cluster`,
 or moved by name to "stays open".
 - C1: the record written from two hosts at once (front end and a compute
   node, one `WALLS_HOME` on NFS).
