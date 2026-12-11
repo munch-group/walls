@@ -20,6 +20,8 @@ written. They run walls from this checkout's `src` with `python -P`.
     python test/cluster/perfolder.py DIR        # C14: scancel, scontrol and the job log per walled folder; squeue and sacct fields (compute node, one test job)
     python test/cluster/listeners.py DIR [pid]    # B6: the user's own listeners, and whether a box connects (nothing is sent; see the skip list in the script)
     python test/cluster/pushkinds.py DIR        # B8: walls push with LFS, a submodule, a linked worktree, a linked .git (local remotes, own HOME; no box)
+    python test/cluster/images.py DIR [PART ...]   # B4: setup from nothing, pulls, an interactive shell, an older image, the keyring refusal (compute node, 100 minutes allowed, downloads)
+    python test/cluster/review3.py DIR            # B2: the fixes of the third Slurm review from a box (compute node, four short test jobs)
     python test/cluster/proxyjob.py DIR       # a job from a box has the proxy variables of its box (compute node, one test job, fresh DIR)
     python test/cluster/proxy.py DIR          # proxy variables and what reaches the internet, host and box
     python test/cluster/requeue.py DIR        # a job from a box is not requeued into a second run (one test job)

@@ -5,6 +5,43 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-11: setup from nothing, pulls, an interactive shell, an older image, the keyring (plan B4)
+
+`python test/cluster/images.py DIR` on a compute node through `srun`, in a
+`WALLS_HOME` that did not exist, with Apptainer's cache in the job's
+`TMPDIR` and downloads through the site's proxy. No folder of an older
+walls existed under the real `HOME`. One test job (12612817).
+
+- `walls setup --yes` from nothing took 49 seconds: folders, the default
+  image (297 MiB, the pinned `ubuntu26.04` tag exists) and Claude Code.
+  `walls claude update` ran.
+- In a box of that image: `claude --version` answered, the release was
+  26.04, the zone CET, and `pixi` from the host `PATH` ran.
+- `walls doctor` had one FAIL line: `~/.local/bin` on the host `PATH` is
+  skipped, because it would hide the box home's own `.local/bin`. That is a
+  line a user with the usual setup gets; it is in `OPEN-ITEMS.md` now.
+- An interactive shell on a pseudo-terminal, in the default image and in
+  the universal-linux image: the prompt came, a typed command ran, `exit`
+  ended it with 0.
+- A job from a box of the default image ran to its end (`sbatch --wait`).
+  The image's perl has `MIME::Base64`, other than the plan assumed.
+- `walls image pull docker://ubuntu:20.04 --name old`: a box of it started
+  (glibc 2.31 against the host's 2.34) with the general glibc warning.
+  `walls doctor` then found all 185 host programs able to run with 2.31,
+  and the next launch had no glibc warning (plan C20).
+- With a stand-in that refuses only the keyring call (an `LD_PRELOAD`
+  library for walls' own process): no box started; with
+  `launch.allow_shared_keyring` it started with the warning.
+- From a box with a keyring of its own: the session keyring listed 0 keys
+  (1 on the host), the user keyring 0 (0 on the host too).
+- Under a `HOME` of the script's own, `walls setup --no-image --no-claude`
+  moved `~/.config/walls`, `~/claude-home`, `~/claude-work` and the old
+  images folder into `~/.walls`, and the moved configuration was in use.
+
+Three of the script's checks printed FAIL because they expected what the
+plan assumed (no `MIME::Base64`, programs that need a newer glibc, no FAIL
+line in doctor). The script was corrected afterwards and not run again.
+
 ## 2026-12-11: the guard ends a box whose walls was killed (plan C12)
 
 `python test/cluster/ending.py DIR` on the front end and, with `pid`, on a

@@ -766,7 +766,7 @@ unreadable `submissions.json`; `walls-job-log 12_1` against task 10.
   over; walls killed with KILL.
 - Ends with D10 put to you, with what was left behind in each case.
 
-**B4. Boxes and images** (S1)
+**B4. Boxes and images** (S1) *Run 2026-12-11 on a compute node (`test/cluster/images.py`, `TESTED.md`). Not run: a pull of the universal-linux image (a copy was used), the move across file systems or with a box running, a deep path outside the home, a job on an image without `MIME::Base64`, and the front end.*
 - `walls setup` from nothing, a plain `walls image pull`, an interactive
   shell (prompt, aliases, mirrored host prompt) through a pseudo-terminal,
   on `universal-linux` and on `ubuntu`.
