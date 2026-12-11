@@ -333,9 +333,11 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
   shell.import_aliases, shell.import_color_aliases, shell.prompt,
   shell.prompt_prefix, shell.env_pass
   path.mount_host_path, path.exclude
+  install.allow_writable   (global only)
   slurm.enabled, slurm.max_jobs, slurm.max_submissions_per_day,
   slurm.max_time, slurm.max_cpus, slurm.max_mem, slurm.max_array,
   slurm.partitions, slurm.account,
+  slurm.user_max_jobs, slurm.user_max_submissions_per_day,
   slurm.bin_dir, slurm.keep_days   (global only)</code></pre>
 <p>Changes apply to the current folder only (--folder DIR for another one); add --global to make them apply to all folders. Folder settings are stored in the global file, never in the folder itself. Lists from both levels are combined.</p>
 <table class="caption-top table">
@@ -381,6 +383,10 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <tr class="odd">
 <td><a href="#walls-config-unset"><code>walls config unset</code></a></td>
 <td>Remove KEY, so the inherited value applies again.</td>
+</tr>
+<tr class="even">
+<td><a href="#walls-config-walled"><code>walls config walled</code></a></td>
+<td>List what walls has let boxes write: walled folders and read-write mounts.</td>
 </tr>
 </tbody>
 </table>
@@ -584,6 +590,31 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 </tbody>
 </table>
 </section>
+<section id="walls-config-walled" class="level4">
+<h4 class="anchored" data-anchor-id="walls-config-walled"><code>walls config walled</code></h4>
+<pre class="console"><code>walls config walled [OPTIONS]</code></pre>
+<p>List what walls has let boxes write: walled folders and read-write mounts.</p>
+<p>walls records every folder it walls and every read-write mount it gives. A program, a PATH folder or a mount in one of these places is treated as something a box may have prepared, also when walls is started somewhere else: all boxes share one box home, so what runs in one can run in all.</p>
+<p>Drop an entry only for a folder no box was ever let into by mistake, or whose content you have looked through: its files are trusted again afterwards.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Option</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>--drop DIR</code></td>
+<td>Take DIR out of the record (it is not put back unless it is walled again).</td>
+</tr>
+</tbody>
+</table>
+</section>
 </section>
 <section id="walls-doctor" class="level3">
 <h3 class="anchored" data-anchor-id="walls-doctor"><code>walls doctor</code></h3>
@@ -628,8 +659,13 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <h4 class="anchored" data-anchor-id="walls-image-build"><code>walls image build</code></h4>
 <pre class="console"><code>walls image build [OPTIONS] DEFFILE</code></pre>
 <p>Build an image from an Apptainer definition file.</p>
+<p>Building a definition file runs it on this machine, as you. A file that lies where a box can write is refused unless you pass --allow-box-file; walls then shows it and asks, and still refuses the parts that run on or copy from the host directly (%setup, %pre, %files, %appfiles, a bootstrap other than docker, oras or library).</p>
 <p>Takes <code>DEFFILE</code>.</p>
 <table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
 <thead>
 <tr class="header">
 <th>Option</th>
@@ -648,6 +684,14 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <tr class="odd">
 <td><code>--force</code></td>
 <td>Overwrite an existing image.</td>
+</tr>
+<tr class="even">
+<td><code>--allow-box-file</code></td>
+<td>Build a definition file that lies where a box can write, after showing it and asking.</td>
+</tr>
+<tr class="odd">
+<td><code>--allow-box-sources</code></td>
+<td>Let the definition copy host files that lie where a box can write.</td>
 </tr>
 </tbody>
 </table>
@@ -805,7 +849,7 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 </tr>
 <tr class="odd">
 <td><code>--image TEXT</code></td>
-<td>Image name or .sif path (default: image.default).</td>
+<td>Image name or .sif path (default: image.default). The file must lie outside every folder a box can write; keep images in the images folder.</td>
 </tr>
 <tr class="even">
 <td><code>--aliases / --no-aliases</code></td>

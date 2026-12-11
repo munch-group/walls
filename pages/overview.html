@@ -193,7 +193,13 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#settings" id="toc-settings" class="nav-link" data-scroll-target="#settings">Settings</a></li>
   <li><a href="#shell-in-a-box" id="toc-shell-in-a-box" class="nav-link" data-scroll-target="#shell-in-a-box">Shell in a box</a></li>
   <li><a href="#walled-git-repos" id="toc-walled-git-repos" class="nav-link" data-scroll-target="#walled-git-repos">Walled git repos</a></li>
-  <li><a href="#slurm-access" id="toc-slurm-access" class="nav-link" data-scroll-target="#slurm-access">Slurm access</a></li>
+  <li><a href="#slurm-access" id="toc-slurm-access" class="nav-link" data-scroll-target="#slurm-access">Slurm access</a>
+  <ul class="collapse">
+  <li><a href="#what-a-box-can-find-out" id="toc-what-a-box-can-find-out" class="nav-link" data-scroll-target="#what-a-box-can-find-out">What a box can find out</a></li>
+  <li><a href="#when-a-submission-is-refused" id="toc-when-a-submission-is-refused" class="nav-link" data-scroll-target="#when-a-submission-is-refused">When a submission is refused</a></li>
+  <li><a href="#submitting-jobs-that-belong-together" id="toc-submitting-jobs-that-belong-together" class="nav-link" data-scroll-target="#submitting-jobs-that-belong-together">Submitting jobs that belong together</a></li>
+  <li><a href="#what-else-differs-from-plain-slurm" id="toc-what-else-differs-from-plain-slurm" class="nav-link" data-scroll-target="#what-else-differs-from-plain-slurm">What else differs from plain Slurm</a></li>
+  </ul></li>
   </ul>
 </nav>
     </div>
@@ -315,12 +321,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <tr class="odd">
 <td><code>slurm.max_jobs</code></td>
 <td>4</td>
-<td>pending and running jobs from boxes, array tasks counted</td>
+<td>pending and running jobs from this folder’s boxes, array tasks counted</td>
 </tr>
 <tr class="even">
 <td><code>slurm.max_submissions_per_day</code></td>
 <td>20</td>
-<td>submissions a day</td>
+<td><code>sbatch</code> calls a day from this folder’s boxes (an array is one)</td>
 </tr>
 <tr class="odd">
 <td><code>slurm.max_time</code></td>
@@ -356,7 +362,190 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </table>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.max_time 04:00:00</span>
 <span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.max_mem 16G</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>The limits count for you as a user, not per folder. Jobs are single-node batch jobs: there is no <code>srun</code> or <code>salloc</code> and no GPUs. <code>sbatch --wait --wrap 'command'</code> runs one command as a job and returns its exit code. <code>squeue</code> and <code>sacct</code> show all your jobs; <code>scancel</code> and <code>scontrol show job</code> work only on jobs submitted from a box. Messages from Slurm about a job, such as a time limit reached, are shown by <code>walls-job-log JOBID</code> in the box.</p>
+<p>A box keeps the limits it was started with: a changed setting applies to boxes started after the change.</p>
+<p><code>slurm.max_jobs</code> and <code>slurm.max_submissions_per_day</code> count what the boxes of one folder have submitted, so a folder with small limits is not held up by the jobs of another. Two settings cap all your folders together, and can only be set globally:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Default</th>
+<th>Limits</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>slurm.user_max_jobs</code></td>
+<td><code>auto</code></td>
+<td>pending and running jobs from the boxes of all folders</td>
+</tr>
+<tr class="even">
+<td><code>slurm.user_max_submissions_per_day</code></td>
+<td><code>auto</code></td>
+<td><code>sbatch</code> calls a day from the boxes of all folders</td>
+</tr>
+</tbody>
+</table>
+<p><code>auto</code> is the largest value the folder setting has anywhere in your configuration (globally, or in any folder), so raising a limit for one folder raises the cap for all of them to at least that. Set a number to fix the cap: <code>walls config set slurm.user_max_jobs 32 --global</code>. <code>walls config show --global</code> and <code>walls doctor</code> show the caps in force and where an <code>auto</code> value comes from. The day of the daily counts is the day in UTC.</p>
+<p>The limits of a folder keep order between your own folders; they are not a wall between boxes. All boxes of a user share one home folder, so a program in one box can leave something behind that runs in a box of another folder and submits from there. What bounds everything a box can do in Slurm is the pair of caps for all folders. Settings of a folder apply to exactly that folder: a box started in a folder inside it has the global limits.</p>
+<section id="what-a-box-can-find-out" class="level3">
+<h3 class="anchored" data-anchor-id="what-a-box-can-find-out">What a box can find out</h3>
+<p>In a box, <code>walls-limits</code> prints what may be submitted and how much is left, one <code>key=value</code> per line:</p>
+<pre><code>format=1
+max_jobs=16
+live_jobs=3
+user_max_jobs=16
+user_live_jobs=5
+jobs_left=11
+max_submissions_per_day=60
+submissions_today=22
+user_max_submissions_per_day=60
+user_submissions_today=22
+submissions_left=38
+max_tasks_per_submission=16
+max_array=16
+max_time_s=900
+default_time_s=900
+max_cpus=1
+max_mem_mb=1024
+default_mem_mb_per_cpu=1024
+account=myproject
+partitions=
+day_ends_s=32020
+day_ends=2026-12-11T00:00:00+00:00</code></pre>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Key</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>format</code></td>
+<td><code>1</code>. Later versions only add keys; none is renamed, removed or given another meaning. Read the keys by name and skip those you do not know.</td>
+</tr>
+<tr class="even">
+<td><code>max_jobs</code>, <code>live_jobs</code></td>
+<td>the folder’s limit on pending and running jobs (each array task counts), and how many there are</td>
+</tr>
+<tr class="odd">
+<td><code>user_max_jobs</code>, <code>user_live_jobs</code></td>
+<td>the same for all your folders together</td>
+</tr>
+<tr class="even">
+<td><code>jobs_left</code></td>
+<td>how many jobs can be added now: the smaller of the two remainders</td>
+</tr>
+<tr class="odd">
+<td><code>max_submissions_per_day</code>, <code>submissions_today</code></td>
+<td>the folder’s limit on <code>sbatch</code> calls a day, and how many were made today</td>
+</tr>
+<tr class="even">
+<td><code>user_max_submissions_per_day</code>, <code>user_submissions_today</code></td>
+<td>the same for all your folders together</td>
+</tr>
+<tr class="odd">
+<td><code>submissions_left</code></td>
+<td>how many more can be made today</td>
+</tr>
+<tr class="even">
+<td><code>max_tasks_per_submission</code></td>
+<td>the most tasks one <code>sbatch</code> call can ever submit (the smallest of <code>max_array</code>, <code>max_jobs</code> and <code>user_max_jobs</code>)</td>
+</tr>
+<tr class="odd">
+<td><code>max_array</code></td>
+<td>the most tasks in one array (a number of tasks, not an index)</td>
+</tr>
+<tr class="even">
+<td><code>max_time_s</code>, <code>default_time_s</code></td>
+<td>the longest time limit of a job, and the one a job gets that asks for none, in seconds</td>
+</tr>
+<tr class="odd">
+<td><code>max_cpus</code></td>
+<td>the most CPUs of a job (tasks times CPUs per task)</td>
+</tr>
+<tr class="even">
+<td><code>max_mem_mb</code>, <code>default_mem_mb_per_cpu</code></td>
+<td>the most memory of a job, and the memory per CPU of a job that asks for none (never more than <code>max_mem_mb</code> in all), in MiB</td>
+</tr>
+<tr class="odd">
+<td><code>account</code></td>
+<td>the account every job is charged to; empty when none is set</td>
+</tr>
+<tr class="even">
+<td><code>partitions</code></td>
+<td>the partitions a job may name, separated by commas; empty when it may name none</td>
+</tr>
+<tr class="odd">
+<td><code>day_ends_s</code>, <code>day_ends</code></td>
+<td>seconds until the daily counts start again, and that moment in UTC</td>
+</tr>
+</tbody>
+</table>
+<p>Counts are whole numbers. A value holds only letters, digits and <code>. _ + , : -</code>, so a shell can read the lines with <code>while IFS='=' read -r key value</code>. The limits are those the box was started with. When the jobs cannot be listed (Slurm does not answer), the six keys with counts are left out and the exit code is 75. <code>walls-limits --help</code> prints this list in the box. A job’s own box has no <code>walls-limits</code>, as it has no Slurm access.</p>
+</section>
+<section id="when-a-submission-is-refused" class="level3">
+<h3 class="anchored" data-anchor-id="when-a-submission-is-refused">When a submission is refused</h3>
+<p>When walls itself refuses an <code>sbatch</code>, or cannot tell what became of it, exactly one line of the command’s stderr starts in one of these ways:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Line starts with</th>
+<th>Exit code</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>walls: refused (later):</code></td>
+<td>75</td>
+<td>may work after waiting, with nothing changed on the host: a limit on live jobs is reached, or Slurm did not answer</td>
+</tr>
+<tr class="even">
+<td><code>walls: refused (tomorrow):</code></td>
+<td>76</td>
+<td>may work once the daily counts start again (<code>day_ends_s</code>)</td>
+</tr>
+<tr class="odd">
+<td><code>walls: refused (never):</code></td>
+<td>77</td>
+<td>will be refused again until the request or the settings on the host change: an option that is not allowed, a job over a limit, more tasks than can ever fit</td>
+</tr>
+<tr class="even">
+<td><code>walls: unknown:</code></td>
+<td>74</td>
+<td>walls cannot say whether a job exists; the line names the job id when it is known. Look with <code>squeue</code> or <code>sacct</code> before submitting again.</td>
+</tr>
+</tbody>
+</table>
+<p>Go by the line, not by the exit code: with <code>sbatch --wait</code> the exit code is the job’s own, and a job can exit with 75. A refusal from Slurm itself (an invalid account, a QOS limit) comes through with Slurm’s exit code and text and has no such line. The other commands (<code>squeue</code>, <code>scancel</code>, …) exit with 1 when refused, as before.</p>
+<p>A request that can never be accepted is always answered with <code>never</code>, also while the counts are used up. <code>sbatch --test-only</code> makes the same checks as a real submission, counts included, and submits and counts nothing.</p>
+<p>After an <code>unknown</code> answer, the same request from the same folder is answered <code>unknown</code> again for ten minutes instead of being submitted: programs such as gwf 1.x repeat a failed <code>sbatch</code> at once, which would otherwise run a job twice. Change the request, or wait, once you have looked.</p>
+<p>If Slurm does not answer an <code>sbatch</code> within two minutes, walls gives the submission up and says so with <code>later</code>: nothing of that job will run, even if Slurm took it, and it is safe to submit again. If the job had already started by then, the submission counts as made and <code>sbatch</code> reports its id as usual.</p>
+</section>
+<section id="submitting-jobs-that-belong-together" class="level3">
+<h3 class="anchored" data-anchor-id="submitting-jobs-that-belong-together">Submitting jobs that belong together</h3>
+<p>There is no way to submit several jobs as “all or none”. Where two runs must both be accepted or neither, such as a baseline and a candidate, submit them as one array and let the task number choose:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="ex">sbatch</span> <span class="at">--array</span><span class="op">=</span>0-1 <span class="at">--wrap</span> <span class="st">'if [ "$SLURM_ARRAY_TASK_ID" = 0 ]; then ./baseline.sh; else ./candidate.sh; fi'</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>An array is accepted or refused as a whole. What this costs: all tasks get the same time limit, memory and CPUs; the array must fit <code>max_tasks_per_submission</code> and <code>jobs_left</code>; and gwf cannot use it, as it submits one job per target.</p>
+</section>
+<section id="what-else-differs-from-plain-slurm" class="level3">
+<h3 class="anchored" data-anchor-id="what-else-differs-from-plain-slurm">What else differs from plain Slurm</h3>
+<p>Jobs are single-node batch jobs: there is no <code>srun</code> or <code>salloc</code> and no GPUs. <code>sbatch --wait --wrap 'command'</code> runs one command as a job and returns its exit code. <code>squeue</code> and <code>sacct</code> show all your jobs; <code>scancel</code> and <code>scontrol show job</code> work only on jobs submitted from a box. Messages from Slurm about a job, such as a time limit reached, are shown by <code>walls-job-log JOBID</code> in the box.</p>
 <p>On the host, <code>walls slurm jobs</code> lists what boxes have submitted, <code>walls slurm log</code> shows every request and why any was refused, and <code>walls doctor</code> tells whether Slurm access works for the current folder.</p>
 <div class="callout callout-style-default callout-note callout-titled">
 <div class="callout-header d-flex align-content-center">
@@ -373,6 +562,7 @@ Note
 </div>
 
 
+</section>
 </section>
 
 </main> <!-- /main -->
