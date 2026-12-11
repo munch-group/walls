@@ -1009,7 +1009,7 @@ installs or replaces your installed walls.
   and with the commit before (`test/cluster/proxyjob.py`, `TESTED.md`). The
   claim in D7's question that no job's box gets them was wrong. A login is
   not passed on either way: the box does not have it (C18a).*
-- **C19. Host `PATH` folders missing on the compute node.** C3's second
+- **C19. Host `PATH` folders missing on the compute node.** *Unit test added 2026-12-11 (`test_a_job_leaves_out_a_path_mount_that_is_missing_on_its_node`); the run on a node is in B9.* C3's second
   look already leaves out a `PATH` mount that is gone, with a line in the
   job's log; every other missing mount fails the job. One unit test for the
   job path, B9's compute-node run, then the entry closes.

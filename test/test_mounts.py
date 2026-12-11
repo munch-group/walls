@@ -497,3 +497,11 @@ def test_the_run_folder_is_not_made_where_a_box_can_write(env, monkeypatch):
         assert not list(other.iterdir())
     finally:
         other.rmdir()
+
+
+def test_a_job_leaves_out_a_path_mount_that_is_missing_on_its_node(stored):
+    """A host PATH folder that the compute node does not have (plan C19)."""
+    stored["tools"].rmdir()                   # gone, not replaced by a link
+    argv = _recheck(stored)
+    assert not any(str(stored["tools"]) in a for a in argv) and str(stored["data"]) in " ".join(argv)
+    assert any("not mounted in this job" in line for line in stored["lines"])
