@@ -1060,7 +1060,10 @@ class Broker:
         job_env = slurm.render_env_file(slurm.job_environment(plan.export, env))
         warnings = "".join(w + "\n" for w in plan.warnings).encode()
 
-        fixed = ["--export=NIL", "--nodes=1", f"--job-name={plan.job_name}"]
+        # --no-requeue: a job that Slurm starts again (after a node failure, or
+        # requeued by hand) would run its whole time limit a second time
+        # without being counted.  `started_before` is the other half.
+        fixed = ["--export=NIL", "--no-requeue", "--nodes=1", f"--job-name={plan.job_name}"]
         self._check_fits(plan)
         if plan.test_only:
             # The same checks as for a submission, on what Slurm and the ledger say right
@@ -2012,6 +2015,36 @@ def may_start(spec_dir: str, environ: Dict[str, str]) -> bool:
         return False
 
 
+#: What a job prints when it is started a second time.
+STARTED_BEFORE = ("walls: this job (or this task of the array) has started before and was started "
+                  "again by Slurm. A second run is not counted against the limits, so it is not "
+                  "made. Submit the job again.")
+
+
+def started_before(spec_dir: str, environ: Dict[str, str]) -> bool:
+    """Whether this job, or this task of its array, has been started already.
+
+    The claim (`may_start`) is one file for all tasks of an array, and a job
+    that starts again finds its own claim and may run.  So each start also
+    leaves a marker of its own, ``started.<task>``, made so that only the
+    first start can make it.  A start that finds the marker is a second run
+    of the same job (Slurm requeued it): it must not run.  A job that was
+    requeued before it ever started, after a failed prolog for one, has left
+    no marker and runs.
+
+    A marker that cannot be made counts as "started before": a job is not
+    run when this cannot be told.
+    """
+    task = environ.get("SLURM_ARRAY_TASK_ID") or ""
+    name = "started." + (task if re.fullmatch(r"\d{1,18}", task) else "job")
+    try:
+        fd = os.open(os.path.join(_job_folder(spec_dir), name), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except OSError:
+        return True
+    os.close(fd)
+    return False
+
+
 def recheck_mounts(argv: List[str], path_mounts: Optional[Sequence[str]],
                    log: Callable[[str], None]) -> List[str]:
     """Look again at every folder a job's stored command mounts.
@@ -2168,6 +2201,9 @@ def job_run(spec_dir: str) -> None:
     if not may_start(spec_dir, environ):
         print(GIVEN_UP, file=sys.stderr)
         sys.exit(1)
+    if started_before(spec_dir, environ):
+        print(STARTED_BEFORE, file=sys.stderr)
+        sys.exit(1)
     if not os.path.isdir(environ.get("TMPDIR") or ""):
         # no folder of the job's own: make one, so that no fixed name in /tmp is used
         environ["TMPDIR"] = tempfile.mkdtemp(prefix="walls-job-")
@@ -2254,6 +2290,8 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
     apptainer = shutil.which(probe.argv[0]) or probe.argv[0]
     apptainer = os.path.realpath(apptainer)
     check_safe(probe, tools, apptainer, cfg)
+    if not os.path.isfile(probe.image):
+        raise LaunchError(f"image not found: {probe.image}. Run 'walls image pull', or 'walls doctor'.")
     if not image_has_perl(apptainer, probe.image, env=probe.env()):
         raise LaunchError(
             f"Slurm access is on (slurm.enabled), but the image {probe.image} has no perl with the "

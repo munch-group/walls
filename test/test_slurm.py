@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import pathlib
 import shutil
 import subprocess
 import threading
@@ -367,7 +368,7 @@ def test_broker_sbatch_writes_job_and_fixed_arguments(broker):
     argv = broker.fake.of("sbatch")[0]
     job_dir = broker.root / "jobs" / "1"
     assert argv[0] == "/usr/bin/sbatch" and argv[-2:] == [str(broker.wrapper), str(job_dir)]
-    for fixed in ("--export=NIL", "--nodes=1", f"--chdir={job_dir}", "--output=wrapper-%j.log",
+    for fixed in ("--export=NIL", "--no-requeue", "--nodes=1", f"--chdir={job_dir}", "--output=wrapper-%j.log",
                   "--error=wrapper-%j.log", "--comment=walls:1", "--job-name=n1", "--time=15"):
         assert fixed in argv
     assert not any("job.sh" in a or "arg 1" in a or "/proj" in a for a in argv)  # nothing of the box's
@@ -1711,6 +1712,49 @@ def test_a_job_that_may_start_runs_its_box(broker, monkeypatch):
     assert ran == ["/usr/bin/apptainer"]
     assert not [k for k in envs[0] if k.startswith("APPTAINER")] and envs[0]["TMPDIR"] == str(broker.run_dir)
     assert (broker.root / "jobs" / "1" / "claim").read_text() == "started 501\n"
+
+
+def test_a_job_started_a_second_time_does_not_run(broker, monkeypatch, capsys):
+    """Slurm requeued it: a second run would not be counted (plan A10)."""
+    _sbatch(broker, ["--parsable", "job.sh"])
+    ran = []
+    monkeypatch.setattr(os, "execve", lambda path, argv, env: ran.append(path))
+    monkeypatch.setattr(B, "fresh_session_keyring", lambda: True)
+    monkeypatch.setenv("SLURM_JOB_ID", "501")
+    monkeypatch.setenv("TMPDIR", str(broker.run_dir))
+    folder = str(broker.root / "jobs" / "1")
+    B.job_run(folder)
+    monkeypatch.setenv("SLURM_RESTART_COUNT", "1")
+    with pytest.raises(SystemExit) as exit_:
+        B.job_run(folder)
+    assert exit_.value.code == 1 and B.STARTED_BEFORE in capsys.readouterr().err
+    assert ran == ["/usr/bin/apptainer"]
+
+
+def test_each_task_of_an_array_starts_once(broker):
+    _sbatch(broker, ["--parsable", "job.sh"])
+    folder = str(broker.root / "jobs" / "1")
+    env = {"SLURM_ARRAY_JOB_ID": "501", "SLURM_JOB_ID": "502"}
+    assert B.started_before(folder, {**env, "SLURM_ARRAY_TASK_ID": "1"}) is False
+    assert B.started_before(folder, {**env, "SLURM_ARRAY_TASK_ID": "2"}) is False   # another task
+    assert B.started_before(folder, {**env, "SLURM_ARRAY_TASK_ID": "1"}) is True    # the first again
+    assert B.started_before(folder, {**env, "SLURM_ARRAY_TASK_ID": "1; x"}) is False  # filed as "job"
+    assert sorted(p.name for p in pathlib.Path(folder).glob("started.*")) == ["started.1", "started.2", "started.job"]
+
+
+def test_a_start_that_cannot_leave_its_mark_does_not_run(broker, monkeypatch):
+    _sbatch(broker, ["--parsable", "job.sh"])
+    def refuse(*args, **kwargs):
+        raise PermissionError("read-only")
+    monkeypatch.setattr(os, "open", refuse)
+    assert B.started_before(str(broker.root / "jobs" / "1"), {"SLURM_JOB_ID": "501"}) is True
+
+
+def test_a_missing_image_is_said_to_be_missing(tmp_path, monkeypatch):
+    """Not reported as an image without perl (plan A7)."""
+    import inspect
+    source = inspect.getsource(B.open_session)
+    assert source.index("image not found") < source.index("image_has_perl(apptainer, probe.image")
 
 
 def test_read_back_over_a_limit_stops_the_job_through_its_claim(broker):

@@ -4,6 +4,8 @@
 
 ### Hardening (see OPEN-ITEMS-PLAN.md, part C)
 
+- Jobs from a box are submitted with `--no-requeue`, and a job that Slurm starts a second time refuses to run. Before, a job requeued after a node failure ran its whole time limit again without being counted against the limits.
+- With Slurm access on, a missing image file is reported as missing, not as an image without perl.
 - `walls push` lists every file a push changes, and prints the files. Before, for a branch that was new on the remote, the files and the warning for files that act by themselves came from a comparison with one commit chosen by its date, which a box sets; a history built for it hid a `.github/workflows` file. Now the list is the union over every commit the new ones start from and every new commit against each of its parents. For a branch that is new on the remote the warning looks at the whole branch. Names are compared without regard to case.
 - `walls push` checks every object it fetches from the walled repository (`fetch.fsckObjects`) and shows git's own reason when a fetch is refused.
 - walls records every folder it walls and every read-write mount it gives (`~/.walls/walled`, listed by `walls config walled`). What lies in such a place is treated as something a box may have prepared, also by a launch in another folder: all boxes share one box home. The record is filled once from what earlier versions left (folders with settings, the Slurm ledger, push clones, scratch folders). The first check to use it is the lookup of `apptainer`; a program is also passed over when a link on the way to it lies in such a place.
