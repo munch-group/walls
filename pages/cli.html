@@ -237,7 +237,7 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 </tr>
 <tr class="even">
 <td><a href="#walls-net"><code>walls net</code></a></td>
-<td>Look at what the network relay refused.</td>
+<td>Choose which hosts boxes reach, and see what they were refused.</td>
 </tr>
 <tr class="odd">
 <td><a href="#walls-push"><code>walls push</code></a></td>
@@ -249,7 +249,7 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 </tr>
 <tr class="odd">
 <td><a href="#walls-setup"><code>walls setup</code></a></td>
-<td>One-time setup: folders, config file, default image and Claude Code.</td>
+<td>One-time setup: folders, config file, network, default image and Claude Code.</td>
 </tr>
 <tr class="even">
 <td><a href="#walls-slurm"><code>walls slurm</code></a></td>
@@ -808,8 +808,8 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <section id="walls-net" class="level3">
 <h3 class="anchored" data-anchor-id="walls-net"><code>walls net</code></h3>
 <pre class="console"><code>walls net [OPTIONS] COMMAND [ARGS]...</code></pre>
-<p>Look at what the network relay refused.</p>
-<p>With apptainer.network = relay a box reaches only the hosts of network.allow. What a box asked for and did not get is recorded in ~/.walls/net/relay.log.</p>
+<p>Choose which hosts boxes reach, and see what they were refused.</p>
+<p>With apptainer.network = relay a box reaches only the hosts of the list network.allow. 'walls net allow python' adds a preset of hosts to it, 'walls net list' shows it, and 'walls net log --summary' shows what boxes asked for and did not get (recorded in ~/.walls/net/relay.log).</p>
 <table class="caption-top table">
 <thead>
 <tr class="header">
@@ -819,16 +819,70 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 </thead>
 <tbody>
 <tr class="odd">
+<td><a href="#walls-net-allow"><code>walls net allow</code></a></td>
+<td>Let boxes reach a preset of hosts, or a host.</td>
+</tr>
+<tr class="even">
+<td><a href="#walls-net-list"><code>walls net list</code></a></td>
+<td>Show what boxes reach: the list, by preset.</td>
+</tr>
+<tr class="odd">
 <td><a href="#walls-net-log"><code>walls net log</code></a></td>
 <td>Show what boxes asked the network relay for and did not get.</td>
 </tr>
+<tr class="even">
+<td><a href="#walls-net-remove"><code>walls net remove</code></a></td>
+<td>Take a preset of hosts, or a host, off the list boxes reach.</td>
+</tr>
 </tbody>
 </table>
+<section id="walls-net-allow" class="level4">
+<h4 class="anchored" data-anchor-id="walls-net-allow"><code>walls net allow</code></h4>
+<pre class="console"><code>walls net allow [OPTIONS] NAME|HOST...</code></pre>
+<p>Let boxes reach a preset of hosts, or a host.</p>
+<p>NAME is a preset: 'walls net list --presets' shows them and what each opens. HOST is a host name, reached over https (port 443). The entries are added to network.allow for all folders; they count when apptainer.network is relay.</p>
+<p>The relay cannot tell reading from writing: a box can send what it reads to any host on the list that takes it. walls asks before it adds a preset that says so, or a host it does not know.</p>
+<p>Takes <code>NAME|HOST...</code>.</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Option</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>-y, --yes</code></td>
+<td>Do not ask before allowing what data could be sent to.</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="walls-net-list" class="level4">
+<h4 class="anchored" data-anchor-id="walls-net-list"><code>walls net list</code></h4>
+<pre class="console"><code>walls net list [OPTIONS]</code></pre>
+<p>Show what boxes reach: the list, by preset.</p>
+<p>With --presets: the presets of this walls version, whether on the list or not.</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Option</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>--presets</code></td>
+<td>Show every preset, its hosts and what it opens.</td>
+</tr>
+</tbody>
+</table>
+</section>
 <section id="walls-net-log" class="level4">
 <h4 class="anchored" data-anchor-id="walls-net-log"><code>walls net log</code></h4>
 <pre class="console"><code>walls net log [OPTIONS]</code></pre>
 <p>Show what boxes asked the network relay for and did not get.</p>
-<p>One line per refusal: the time, the status answered, the target as host:port, the reason, and the walled folder of the box. A target is recorded once per box, and nothing of a connection that was made. To let boxes reach a target: walls config add network.allow HOST:PORT --global</p>
+<p>One line per refusal: the time, the status answered, the target as host:port, the reason, and the walled folder of the box. A target is recorded once per box, and nothing of a connection that was made. To let boxes reach more: walls net allow NAME|HOST ('walls net log --summary' says what walls knows about each target)</p>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 50%">
@@ -849,8 +903,19 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <td><code>--here</code></td>
 <td>Show only what boxes of the current folder were refused.</td>
 </tr>
+<tr class="odd">
+<td><code>--summary</code></td>
+<td>One line per target, with what walls knows about it.</td>
+</tr>
 </tbody>
 </table>
+</section>
+<section id="walls-net-remove" class="level4">
+<h4 class="anchored" data-anchor-id="walls-net-remove"><code>walls net remove</code></h4>
+<pre class="console"><code>walls net remove [OPTIONS] NAME|HOST...</code></pre>
+<p>Take a preset of hosts, or a host, off the list boxes reach.</p>
+<p>An entry that another preset on the list holds stays. A host can be given as it stands on the list (host:port).</p>
+<p>Takes <code>NAME|HOST...</code>.</p>
 </section>
 </section>
 <section id="walls-push" class="level3">
@@ -948,8 +1013,9 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <section id="walls-setup" class="level3">
 <h3 class="anchored" data-anchor-id="walls-setup"><code>walls setup</code></h3>
 <pre class="console"><code>walls setup [OPTIONS]</code></pre>
-<p>One-time setup: folders, config file, default image and Claude Code.</p>
+<p>One-time setup: folders, config file, network, default image and Claude Code.</p>
 <p>Everything is kept in ~/.walls (or $WALLS_HOME). If an earlier walls version left files elsewhere, setup offers to move them there.</p>
+<p>Setup asks how much of the network Claude may use, when that was never chosen. Without a terminal or with --yes, a new setup gets 'packages' and an earlier one is left as it is; --network says it outright. Change it later with 'walls net allow' and 'walls net remove'.</p>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 50%">
@@ -964,7 +1030,7 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <tbody>
 <tr class="odd">
 <td><code>-y, --yes</code></td>
-<td>Do not ask before moving old files, pulling the image or installing Claude Code.</td>
+<td>Do not ask before moving old files, pulling the image or installing Claude Code (also not before its installer reaches hosts the list lacks).</td>
 </tr>
 <tr class="even">
 <td><code>--no-image</code></td>
@@ -975,6 +1041,10 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <td>Skip installing Claude Code.</td>
 </tr>
 <tr class="even">
+<td><code>--network [own|packages|all]</code></td>
+<td>How much of the network boxes may use, without being asked: own (Claude's own service only), packages (also download Python and conda packages) or all (no limits).</td>
+</tr>
+<tr class="odd">
 <td><code>--private-pid / --no-private-pid</code></td>
 <td>Override apptainer.private_pid for the box this command runs in.</td>
 </tr>
