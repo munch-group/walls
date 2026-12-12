@@ -675,7 +675,8 @@ def net_log(count: int, here: bool, summary: bool) -> None:
     One line per refusal: the time, the status answered, the target as
     host:port, the reason, and the walled folder of the box.  A target is
     recorded once per box, and nothing of a connection that was made.  To
-    let boxes reach a target: walls config add network.allow HOST:PORT --global
+    let boxes reach more: walls net allow NAME|HOST ('walls net log --summary'
+    says what walls knows about each target)
     """
     from . import broker as B
     from . import relay as R
@@ -1517,11 +1518,11 @@ def config_set(key: str, values: Sequence[str], global_: bool, folder: Optional[
     if key == "apptainer.network" and value == "relay":
         allowed = _cfg().get("network", {}).get("allow", [])
         click.echo("From the next start on, a box has no network but the hosts in network.allow"
-                   + (f" ({', '.join(allowed)})" if allowed else " (empty now: 'walls config add network.allow "
-                      "HOST:PORT --global')")
+                   + (f" ({', '.join(allowed)})" if allowed else " (empty now: 'walls net allow claude' adds "
+                      "what Claude Code needs; 'walls net list --presets' shows the others)")
                    + ", and the box of a job it submits has none. A box that is running now keeps its "
-                     "network, and so does a job that is already submitted. 'walls net log' shows what boxes "
-                     "asked for and did not get.")
+                     "network, and so does a job that is already submitted. 'walls net log --summary' shows "
+                     "what boxes asked for and did not get.")
     if key == "apptainer.network" and value == "none":
         click.echo("From the next start on, a box and the jobs it submits have no network. A box that is "
                    "running now keeps its network, and so does a job that is already submitted: end those "

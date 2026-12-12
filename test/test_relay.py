@@ -550,7 +550,14 @@ def test_doctor_says_what_boxes_reach(env: dict, monkeypatch: pytest.MonkeyPatch
     assert ok is None and "empty list" in text
     cfg = C.effective({"apptainer": {"network": "relay"}, "network": {"allow": ["a.example:443"]}}, str(env["proj"]))
     ok, text = P._listener_check(cfg)
-    assert ok is True and "a.example:443" in text and "through the proxy" in text and "job has no network" in text
+    assert "a.example:443" in text and "through the proxy" in text and "job has no network" in text
+    # a list without what Claude Code needs to log in and update is said so, as a warning
+    assert ok is None and "the list lacks api.anthropic.com:443" in text and "walls net allow claude" in text
+    from walls import presets
+    whole = C.effective({"apptainer": {"network": "relay"},
+                         "network": {"allow": list(presets.PRESETS["claude"].entries)}}, str(env["proj"]))
+    ok, text = P._listener_check(whole)
+    assert ok is True and "walls net allow" not in text
     monkeypatch.setenv("https_proxy", "socks5://proxy:1080")
     assert P._listener_check(cfg)[0] is False
     cfg = C.effective({"apptainer": {"network": "relay", "private_pid": False}}, str(env["proj"]))

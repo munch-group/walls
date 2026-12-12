@@ -22,6 +22,7 @@ walls.launch.Launch(
     left_out=list(),
     allow_writable_install=False,
     allow_shared_keyring=False,
+    network='host',
     info_text='',
     info_dir=None,
     instructions=False,

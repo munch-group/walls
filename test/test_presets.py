@@ -247,3 +247,21 @@ def test_setup_installs_under_the_relay_and_says_where_to_go_on_a_front_end(env:
     assert set(PR.PRESETS["claude"].entries) <= set(started[0]) and "Let this one box" not in out.output
     assert "Claude Code is installed at" in out.output
 
+
+def test_every_subcommand_named_in_a_text_or_a_page_exists() -> None:
+    """'walls net allow', 'walls config add' and the like, wherever walls or its pages name them."""
+    import re
+
+    root = Path(__file__).parent.parent
+    files = [*sorted((root / "src/walls").glob("*.py")), root / "docs/pages/overview.qmd",
+             root / "docs/pages/technical.md", root / "README.md"]
+    groups = {name: set(command.commands) for name, command in walls.commands.items() if hasattr(command, "commands")}
+    assert {"net", "config", "slurm", "claude", "image"} <= set(groups)
+    seen = set()
+    for path in files:
+        for group, sub in re.findall(r"\bwalls (" + "|".join(groups) + r") ([a-z][a-z-]*)\b", path.read_text()):
+            seen.add((group, sub))
+            assert sub in groups[group], f"{path.name}: walls {group} {sub}"
+    assert {("net", "allow"), ("net", "remove"), ("net", "list"), ("net", "log"), ("config", "set"),
+            ("claude", "install")} <= seen
+

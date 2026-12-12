@@ -324,9 +324,11 @@ run them in a box too.
 
 ### What is open
 
-The network is not walled in by default. A box shares the network
-namespace of its host, so a program in it has the network reach you have
-there:
+A setup made by walls 0.4.7 or later limits the network with the relay
+(below). Without that (`apptainer.network = host`, which is what an
+earlier setup has until `walls setup` asks) the network is not walled in.
+A box then shares the network namespace of its host, so a program in it
+has the network reach you have there:
 
 - the internet, directly or through the site's proxy,
 - other machines of the site,
@@ -394,8 +396,11 @@ under `none`, and walls runs a relay for it on the host:
   entry of `network.allow`, compared as text: no wildcards, no other port
   of a listed host, no IP address in place of a listed name. Plain http
   is refused (405), everything not on the list gets the same 403. The
-  list is global and empty until you fill it; a box cannot change it, as
-  it cannot write the configuration.
+  list is global; a box cannot change it, as it cannot write the
+  configuration. `walls setup` fills it from presets (`walls.presets`),
+  and `walls net allow` adds to it; these are named lists of hosts that
+  the tools were seen to ask for, written into the list entry by entry,
+  so the list shows every host and nothing else is allowed.
 - **Onward through the site's proxy when the host has one**
   (`https_proxy`, else `all_proxy`), and never around it: if the proxy
   does not make the connection, the box gets a 502, not a direct
@@ -436,6 +441,39 @@ needs `none`. The relay also trusts the site's proxy to connect to the
 host it is asked for, and it carries https and other protocols that work
 through `CONNECT`; `git` and `ssh` over port 22 work only where the
 site's proxy passes that port and the program is told to use the proxy.
+
+### Who decides what goes on the list
+
+The relay passes a connection or refuses it; it cannot tell reading from
+writing. So what is on the list decides where data can go, and what puts
+entries there matters as much as the relay:
+
+- **Presets hold hosts that packages are downloaded from**, and no host
+  that is there to take uploads (`upload.pypi.org`, the upload side of
+  anaconda.org). `github` is the exception and says so: a box can send to
+  any GitHub account with a login it holds or was given, so it is asked
+  for by name, default no, and is not part of what setup chooses.
+- **`walls net allow` takes names on port 443 only.** An address on the
+  list is connected to as it stands, also `127.0.0.1` and the cluster's
+  own network, which is what the relay keeps a box away from. One refused
+  request for `127.0.0.1:8888` in the log must not be one "yes" away from
+  a box reaching your Jupyter server. `walls config add network.allow`
+  still takes an address, typed in full.
+- **What a box asked for is never offered for approval.** A box chooses
+  the names in the log, and can choose one that reads like a trusted one
+  (`api.anthropic.com.evil.example`). `walls net log --summary` sorts by
+  name, shows names whole, says what walls knows about each, and names a
+  command for presets only. `walls net allow` of a host in no preset says
+  "not known to walls: anything Claude can read could be sent there" and
+  asks, default no.
+- **The text a box is given** (`/walls/info/info.txt`) names presets and
+  `walls net allow HOST`, and tells the agent to say what the work needs
+  and not to ask for more. That is advice to the agent; the question on
+  the host is the control.
+- **Installing and updating Claude Code** run in a box under the relay
+  like any other. When the list lacks hosts the download needs, they are
+  named and asked for, for that one box: the box runs programs from the
+  shared box home, which an earlier box may have written.
 
 ### What a box is told about itself
 

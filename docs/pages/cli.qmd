@@ -50,10 +50,10 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 | [`walls doctor`](#walls-doctor) | Check the runtime, image, box home folder and the current folder. |
 | [`walls image`](#walls-image) | Download, build, list and select .sif images. |
 | [`walls job-run`](#walls-job-run) | Run a job submitted from a box (called by the job itself, not by hand). |
-| [`walls net`](#walls-net) | Look at what the network relay refused. |
+| [`walls net`](#walls-net) | Choose which hosts boxes reach, and see what they were refused. |
 | [`walls push`](#walls-push) | Push BRANCH of a walled repository without running git in it. |
 | [`walls run`](#walls-run) | Start a box in the current folder: `walls [DIRS...] [-- CMD...]`. |
-| [`walls setup`](#walls-setup) | One-time setup: folders, config file, default image and Claude Code. |
+| [`walls setup`](#walls-setup) | One-time setup: folders, config file, network, default image and Claude Code. |
 | [`walls slurm`](#walls-slurm) | Look at the jobs that boxes have submitted to Slurm. |
 
 ### `walls claude` {#walls-claude}
@@ -409,15 +409,58 @@ Takes `SPEC_DIR`.
 walls net [OPTIONS] COMMAND [ARGS]...
 ```
 
-Look at what the network relay refused.
+Choose which hosts boxes reach, and see what they were refused.
 
-With apptainer.network = relay a box reaches only the hosts of
-network.allow.  What a box asked for and did not get is recorded in
-\~/.walls/net/relay.log.
+With apptainer.network = relay a box reaches only the hosts of the
+list network.allow. 'walls net allow python' adds a preset of hosts
+to it, 'walls net list' shows it, and 'walls net log --summary' shows
+what boxes asked for and did not get (recorded in
+\~/.walls/net/relay.log).
 
 | Subcommand | |
 |---|---|
+| [`walls net allow`](#walls-net-allow) | Let boxes reach a preset of hosts, or a host. |
+| [`walls net list`](#walls-net-list) | Show what boxes reach: the list, by preset. |
 | [`walls net log`](#walls-net-log) | Show what boxes asked the network relay for and did not get. |
+| [`walls net remove`](#walls-net-remove) | Take a preset of hosts, or a host, off the list boxes reach. |
+
+#### `walls net allow` {#walls-net-allow}
+
+```console
+walls net allow [OPTIONS] NAME|HOST...
+```
+
+Let boxes reach a preset of hosts, or a host.
+
+NAME is a preset: 'walls net list --presets' shows them and what each
+opens. HOST is a host name, reached over https (port 443). The entries
+are added to network.allow for all folders; they count when
+apptainer.network is relay.
+
+The relay cannot tell reading from writing: a box can send what it
+reads to any host on the list that takes it. walls asks before it adds
+a preset that says so, or a host it does not know.
+
+Takes `NAME|HOST...`.
+
+| Option | |
+|---|---|
+| `-y, --yes` | Do not ask before allowing what data could be sent to. |
+
+#### `walls net list` {#walls-net-list}
+
+```console
+walls net list [OPTIONS]
+```
+
+Show what boxes reach: the list, by preset.
+
+With --presets: the presets of this walls version, whether on the list
+or not.
+
+| Option | |
+|---|---|
+| `--presets` | Show every preset, its hosts and what it opens. |
 
 #### `walls net log` {#walls-net-log}
 
@@ -430,12 +473,27 @@ Show what boxes asked the network relay for and did not get.
 One line per refusal: the time, the status answered, the target as
 host:port, the reason, and the walled folder of the box.  A target is
 recorded once per box, and nothing of a connection that was made.  To
-let boxes reach a target: walls config add network.allow HOST:PORT --global
+let boxes reach more: walls net allow NAME|HOST ('walls net log --summary'
+says what walls knows about each target)
 
 | Option | |
 |---|---|
 | `-n, --last INTEGER RANGE` | Show this many of the latest entries. \[default: 30; x>=1\] |
 | `--here` | Show only what boxes of the current folder were refused. |
+| `--summary` | One line per target, with what walls knows about it. |
+
+#### `walls net remove` {#walls-net-remove}
+
+```console
+walls net remove [OPTIONS] NAME|HOST...
+```
+
+Take a preset of hosts, or a host, off the list boxes reach.
+
+An entry that another preset on the list holds stays. A host can be
+given as it stands on the list (host:port).
+
+Takes `NAME|HOST...`.
 
 ### `walls push` {#walls-push}
 
@@ -497,16 +555,22 @@ Takes `[RO_DIRS]...`.
 walls setup [OPTIONS]
 ```
 
-One-time setup: folders, config file, default image and Claude Code.
+One-time setup: folders, config file, network, default image and Claude Code.
 
 Everything is kept in \~/.walls (or \$WALLS_HOME).  If an earlier walls
 version left files elsewhere, setup offers to move them there.
+
+Setup asks how much of the network Claude may use, when that was never
+chosen. Without a terminal or with --yes, a new setup gets 'packages'
+and an earlier one is left as it is; --network says it outright.
+Change it later with 'walls net allow' and 'walls net remove'.
 
 | Option | |
 |---|---|
 | `-y, --yes` | Do not ask before moving old files, pulling the image or installing Claude Code. |
 | `--no-image` | Skip pulling an image. |
 | `--no-claude` | Skip installing Claude Code. |
+| <code>--network [own&#124;packages&#124;all]</code> | How much of the network boxes may use, without being asked: own (Claude's own service only), packages (also download Python and conda packages) or all (no limits). |
 | `--private-pid / --no-private-pid` | Override apptainer.private_pid for the box this command runs in. |
 
 ### `walls slurm` {#walls-slurm}

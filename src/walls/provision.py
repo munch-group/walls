@@ -326,9 +326,20 @@ def _listener_check(cfg: C.Config) -> Tuple[Optional[bool], str]:
             return False, f"network: apptainer.network is 'relay', but {exc}"
         if not allowed:
             return None, ("network: boxes have none but a relay with an empty list (apptainer.network is "
-                          "'relay'): 'walls config add network.allow HOST:PORT --global'")
-        return True, (f"network: boxes reach only {', '.join(allowed)}, {via}; the box "
-                      "of a job has no network (apptainer.network is 'relay')")
+                          "'relay'): 'walls net allow claude' adds what Claude Code needs")
+        from . import presets as PR
+
+        notes = ""
+        if PR.state("claude", allowed) != "all":
+            lacking = [e for e in PR.PRESETS["claude"].entries if e not in allowed]
+            notes += (f". Claude Code may not log in or update: the list lacks {', '.join(lacking)} "
+                      "('walls net allow claude')")
+        for entry, preset, version, why in PR.retired(allowed):
+            notes += (f". {entry} is no longer in the preset '{preset}' (since {version}: {why}); "
+                      f"'walls net remove {entry}' takes it off")
+        return (None if notes else True), (
+            f"network: boxes reach only {', '.join(allowed)}, {via}; the box "
+            "of a job has no network (apptainer.network is 'relay')" + notes)
     found = own_listeners()
     if found is None:
         return None, ("network: a box has the network of this host; could not list your own listening "

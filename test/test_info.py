@@ -89,7 +89,11 @@ def test_the_text_for_each_setting() -> None:
     relay = I.render(facts(network="relay", allow=["api.anthropic.com:443", "github.com:443"], slurm=True))
     net = section(relay, "NETWORK")
     assert '    "api.anthropic.com:443"\n    "github.com:443"' in net and "403" in net and "405" in net
-    assert "walls net log" in net and "walls config add network.allow HOST:PORT --global" in net
+    assert "walls net log --summary" in net and "walls net allow HOST" in net and "claude --continue" in net
+    assert "presets" not in net
+    with_presets = section(I.render(facts(network="relay", presets=[("python", "Python packages (PyPI)")])), "NETWORK")
+    assert "    walls net allow python    Python packages (PyPI)" in with_presets
+    assert "cannot tell reading from writing" in with_presets
     slurm = section(relay, "SLURM")
     assert "walls-limits" in slurm and "sbatch --group FILE" in slurm and slurm.rstrip().endswith("and\nno network.")
     assert "no Slurm access." in section(I.render(facts(slurm=True)), "SLURM")
@@ -142,12 +146,15 @@ def test_every_host_command_in_the_text_exists() -> None:
         seen_keys.update(k for k in re.findall(r"\(or (mounts\.ro)\)", text))
         for command in re.findall(r"'walls ([a-z]+(?: [a-z]+)?)", text):
             seen_commands.add(command)
-    assert {"mounts.rw", "mounts.ro", "network.allow", "apptainer.network", "slurm.enabled"} <= seen_keys
+        for command in re.findall(r"^ +walls (net [a-z]+)", text, re.M):
+            seen_commands.add(command)
+    assert {"mounts.rw", "mounts.ro", "apptainer.network", "slurm.enabled"} <= seen_keys
     assert all(k in keys for k in seen_keys)
     assert "network.allow" in C.GLOBAL_ONLY_KEYS and "apptainer.network" in C.GLOBAL_ONLY_KEYS
     assert "mounts.rw" not in C.GLOBAL_ONLY_KEYS and "slurm.enabled" not in C.GLOBAL_ONLY_KEYS
-    assert {"net log", "push"} <= seen_commands
-    assert "log" in walls.commands["net"].commands and "push" in walls.commands
+    assert {"net log", "net allow", "push"} <= seen_commands
+    assert {"log", "allow"} <= set(walls.commands["net"].commands) and "push" in walls.commands
+    assert "--summary" in {o for p in walls.commands["net"].commands["log"].params for o in p.opts}
     options = {o for c in walls.commands.values() for p in c.params for o in p.opts + p.secondary_opts}
     assert {"--rw", "--ro", "--slurm"} <= options
     for verb in ("set", "add"):

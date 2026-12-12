@@ -95,6 +95,9 @@ class Facts:
     network: str = "host"
     #: With ``relay``: the entries of ``network.allow``.
     allow: List[str] = field(default_factory=list)
+    #: With ``relay``: the presets of `walls.presets` that are not on the
+    #: list, as ``(name, label)``: walls' own words, nothing a box chose.
+    presets: List[tuple] = field(default_factory=list)
     #: The proxy variables that were left out because their value holds a
     #: login (names of `walls.hostenv.PROXY`, never values).
     proxies_left_out: List[str] = field(default_factory=list)
@@ -227,10 +230,20 @@ def render(facts: Facts) -> str:
         add("http answers 405, and what does not use the proxy (ssh, git@ remotes,")
         add("ping, a name lookup) finds no network. Use https URLs and https remotes.")
         add("A server you start is reachable inside this box only.")
-        add("What boxes asked for and did not get, the user sees with 'walls net log'.")
-        add("To let boxes reach another host the user runs:")
-        add("    " + _config("add network.allow HOST:PORT", global_only=True))
-        add("--global means every box of every folder can reach it afterwards.")
+        add("What boxes asked for and did not get, the user sees with")
+        add("'walls net log --summary'.")
+        if f.presets:
+            add("Hosts for common work come in presets. Not on the list now:")
+            for name, label in f.presets:
+                add(f"    walls net allow {name:<8}  {label}")
+        add("For a single host the user runs:")
+        add("    walls net allow HOST")
+        add("Either counts for every box of every folder afterwards, and the relay")
+        add("cannot tell reading from writing: data can be sent to a host that is")
+        add("allowed. Say which preset or host the work needs and why; do not ask for")
+        add("more than that.")
+        add("After the change the user leaves Claude, starts it again in a new box,")
+        add("and goes on with 'claude --continue'.")
     else:
         if f.job:
             add("None. The box of a job has no network when the box that submitted it")

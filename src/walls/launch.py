@@ -734,7 +734,10 @@ def build_command(
     # WALLS_HOME that are named by their content and never rewritten.
     from . import __version__
 
+    from . import presets as PRESETS
+
     logins = sorted(name for name, value in environ.items() if hostenv.holds_login(name, value))
+    listed = [str(e) for e in cfg.get("network", {}).get("allow", [])]
     facts = INFO.Facts(
         folder=str(cwd), folder_in_box=work_at,
         rw=[p for p, mode in modes.items() if mode == "rw" and (p != str(cwd) or work_at != str(cwd))],
@@ -744,7 +747,9 @@ def build_command(
         ro=[p for p, mode in modes.items() if mode == "ro"],
         home_in_box=box_home,
         network="none" if job and no_network else network,
-        allow=[str(e) for e in cfg.get("network", {}).get("allow", [])] if network == "relay" and not job else [],
+        allow=listed if network == "relay" and not job else [],
+        presets=[(name, preset.label) for name, preset in PRESETS.PRESETS.items()
+                 if PRESETS.state(name, listed) != "all"] if network == "relay" and not job else [],
         slurm=bool(slurm_bin) and not job, job=job,
         private_pid=bool(cfg["apptainer"]["private_pid"]),
         image=img.name, version=__version__, path_alone=[str(entry) for entry, _parent in alone])

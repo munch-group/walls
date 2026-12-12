@@ -4,6 +4,13 @@ Written by hand: add the notes of a change here with the change.
 
 ## 0.4.7 (not yet released)
 
+- **A new setup limits the network.** `walls setup` asks how much of the network Claude may use: only its own service, or also downloading Python and conda packages (the default). Boxes then reach only the hosts on the list (`apptainer.network = relay`). Without a terminal or with `--yes` a new setup gets "packages"; `--network own|packages|all` says it outright. A setup made by an earlier version is not changed: it is asked (default: keep as it is) when you run `walls setup` at a terminal, and every start says in one line that the network was never chosen.
+- **Presets of hosts**, so nobody has to know host names: `walls net allow python` (or `conda`, `github`, `claude`, or a host name), `walls net remove`, `walls net list` (`--presets` shows what each opens). They take host names on port 443 only. `github` and a host walls does not know are asked for first, because data could be sent there.
+- `walls net log --summary`: one line per refused host with what walls knows about it. It names a command for presets only, never for a host a box chose.
+- Claude Code is installed and updated under the relay (`walls setup`, `walls claude install`, `walls claude update`), without `--with-network`. Hosts the list lacks are named and asked for, for that one box.
+- The text a box is given and `walls doctor` name the new commands. `walls doctor` warns when the list lacks hosts Claude Code needs to log in and update.
+- The quick start is `srun --pty walls setup`: on a cluster front end setup now says to finish on a compute node.
+- Known limits: the `python` preset could not be tried to the end, because PyPI was unreachable from the cluster on the day (its hosts are the two PyPI serves from). The `claude` preset has `platform.claude.com` from Anthropic's documentation; logging in under the relay was not yet tried.
 - `walls setup` and `walls claude install` no longer say that Claude Code is installed when the installer's download failed (a refused or failed download ended as a success); they look for the program.
 - With `apptainer.network = relay`, the refusal on a host that gives a box no process list of its own (a cluster front end) names `srun --pty walls` and no longer the ways around it, and the relay's own refusal no longer suggests setting the network to `host`.
 
