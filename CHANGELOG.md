@@ -2,6 +2,10 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## 0.4.5 (not yet released)
+
+- Claude Code was run under `apptainer.network = relay` with `api.anthropic.com:443` as the only entry of `network.allow`: it starts and answers. This was listed as not yet run in 0.4.4; the overview says so now.
+
 ## 0.4.4 (2026-12-12)
 
 - New value `relay` for the global setting `apptainer.network`, and a new global list `network.allow`: a box without network that can connect to the `host:port` entries of the list and to nothing else. walls runs a relay on the host for each box and points the box's proxy variables at it. Not on the list means refused: other hosts, other ports of a listed host, IP addresses in place of names, plain http; there are no wildcards, and the list is empty until you fill it. On a host with a proxy the relay goes through it. The box of a job has no network. `relay` is refused with `--no-private-pid` and needs perl in the image. See "Network" in the overview and "The relay" in the technical page.

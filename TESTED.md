@@ -46,6 +46,14 @@ accepting that goes on, bytes of the target behind the proxy's answer) and
 with the setting on offer without a switch: the same seven results, no
 connection to the host's listener.
 
+Claude Code under the relay, by the owner with the installed 0.4.4
+(2026-12-12): with `api.anthropic.com:443` as the only entry of
+`network.allow`, `srun --pty walls -- claude` on a compute node started,
+answered a prompt normally and did not ask for a login; `curl` to
+`https://github.com` from inside it was refused ("CONNECT tunnel failed,
+response 403"). Not tried: `git` over https through the relay, and the
+direct path on a host without a proxy.
+
 ## 2026-12-12: `sbatch --group FILE` from a box (group-submission.md)
 
 `python test/cluster/group.py DIR` on a compute node through `srun`.

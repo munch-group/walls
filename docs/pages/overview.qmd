@@ -119,6 +119,8 @@ walls config set apptainer.network relay --global    # only the hosts on a list
 walls config add network.allow api.anthropic.com:443 --global
 ```
 
+The one entry above is what Claude Code needs to run and answer in a box under `relay`.
+
 With `none`, a box and the jobs it submits have no network at all. The Slurm commands in a box keep working.
 
 With `relay`, a box has no network either, but can make connections to the entries of `network.allow`, each a host and a port. walls runs a relay on the host for this and points the box's proxy variables at it, so programs that use an HTTP proxy, such as `curl`, `pip` and Claude Code, work without change. Everything else is refused: a host that is not on the list, another port of a listed host, an IP address in place of a name, and plain http. There are no wildcards, and the list is empty until you fill it. On a host with a proxy (`https_proxy`), the relay goes through it.
