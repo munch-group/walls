@@ -135,7 +135,8 @@ def test_the_summary_of_what_was_refused_offers_presets_only(env: dict) -> None:
             ("a" * 60 + ".example:443", 403, "/p")]
     with open(log, "w") as fh:
         for target, status, folder in rows:
-            fh.write(json.dumps({"time": "t", "folder": folder, "target": target, "status": status, "reason": "r"}) + "\n")
+            fh.write(json.dumps({"time": "t", "folder": folder, "target": target, "status": status,
+                                     "reason": R.NOT_LISTED if status == 403 else "r"}) + "\n")
         fh.write("not json\n")
     out = run("net", "log", "--summary").output
     lines = out.splitlines()
@@ -166,6 +167,7 @@ def no_box(monkeypatch):
     """Setup without an image or an installer: only what it writes is looked at."""
     from walls import cli
 
+    monkeypatch.setattr(cli, "private_pid_supported", lambda: True)
     return lambda *args, input=None, terminal=False: (
         monkeypatch.setattr(cli, "_at_terminal", lambda: terminal),
         run("setup", "--no-image", "--no-claude", *args, input=input))[1]
@@ -239,9 +241,15 @@ def test_setup_installs_under_the_relay_and_says_where_to_go_on_a_front_end(env:
     monkeypatch.setattr(P, "claude_installed", lambda cfg, user=None: bool(ran))
     monkeypatch.setattr(cli, "private_pid_supported", lambda: False)             # a front end
     out = run("setup", "--yes")
-    assert out.exit_code == 0 and "srun --pty walls setup" in out.output and not ran and not started
-    assert network()[0] == "relay" and "--no-private-pid" not in out.output and "'host'" not in out.output
+    # said before anything is asked or written, and the setup is still a new one afterwards
+    assert out.exit_code != 0 and "srun --pty walls setup" in out.output and not ran and not started
+    assert not C.config_path().exists() and "How much" not in out.output and "Pull" not in out.output
+    assert "walls setup --network all" in out.output
+    assert run("setup", "--network", "own").exit_code != 0 and not C.config_path().exists()
     monkeypatch.setattr(cli, "private_pid_supported", lambda: True)              # a compute node
+    flag = run("setup", "--yes", "--no-private-pid")
+    assert flag.exit_code != 0 and "would share the host's" in flag.output and "does not let" not in flag.output
+    assert not C.config_path().exists()
     out = run("setup", "--yes")
     assert out.exit_code == 0 and ran == [{"net_bin": "/n/bin", "net_run": "/n/run"}], out.output
     assert set(PR.PRESETS["claude"].entries) <= set(started[0]) and "Let this one box" not in out.output
@@ -264,4 +272,103 @@ def test_every_subcommand_named_in_a_text_or_a_page_exists() -> None:
             assert sub in groups[group], f"{path.name}: walls {group} {sub}"
     assert {("net", "allow"), ("net", "remove"), ("net", "list"), ("net", "log"), ("config", "set"),
             ("claude", "install")} <= seen
+
+
+def test_a_setup_left_at_the_question_is_still_new(env: dict, no_box, monkeypatch) -> None:
+    import click
+
+    def gone(*args, **kw):                                           # Ctrl-C, or the terminal is gone
+        raise click.Abort()
+
+    with monkeypatch.context() as m:
+        m.setattr(click, "prompt", gone)
+        out = no_box(terminal=True)
+    assert out.exit_code != 0 and "How much" in out.output and not C.config_path().exists()
+    again = no_box(input="\n\n", terminal=True)
+    assert "3." not in again.output.split("Choose")[0] and network()[0] == "relay"
+    assert C.load_raw()["image"]["default"]
+
+
+def test_an_earlier_setup_on_a_front_end_is_told_and_not_asked(env: dict, no_box, monkeypatch) -> None:
+    from walls import cli
+
+    assert run("config", "set", "mounts.workdir", "/work", "--global").exit_code == 0
+    monkeypatch.setattr(cli, "private_pid_supported", lambda: False)
+    out = no_box(terminal=True)
+    assert out.exit_code == 0 and "srun --pty walls setup" in out.output and "How much" not in out.output
+    assert network()[0] == "host" and "apptainer" not in C.load_raw()
+
+
+def test_a_single_host_that_takes_uploads_is_asked_for(env: dict) -> None:
+    out = run("net", "allow", "github.com", input="\n")
+    assert out.exit_code != 0 and "Allow it?" in out.output and network()[1] == []
+    assert run("net", "allow", "pypi.org").exit_code == 0 and network()[1] == ["pypi.org:443"]
+
+
+def test_names_that_are_no_full_host_names_are_not_taken() -> None:
+    for name in ("localhost", "login1", "0x7f.1", "0x7f000001", "10.example.1", "a.0x10.b"):
+        with pytest.raises(PR.PresetError):
+            PR.entry_for(name)
+    assert PR.entry_for("Example.ORG.") == "example.org:443"
+    assert PR.resolve([" python "]) == (["python"], [])
+
+
+def test_an_entry_typed_in_another_form_is_the_same_entry(env: dict) -> None:
+    for entry in ["GitHub.com:443", *PR.PRESETS["github"].entries[:2]]:
+        assert run("config", "add", "network.allow", entry, "--global").exit_code == 0
+    assert PR.normal(["GitHub.com:443", "github.com:443"]) == ["github.com:443"]
+    listed = run("net", "list").output
+    assert "github (" in listed and listed.count("github.com:443") >= 1
+    out = run("net", "remove", "github")
+    assert out.exit_code == 0 and network()[1] == [], out.output
+    assert run("config", "add", "network.allow", "PyPI.org:443", "--global").exit_code == 0
+    assert run("net", "remove", "pypi.org").exit_code == 0 and network()[1] == []
+
+
+def test_the_summary_is_about_the_list_only_and_the_installer_mark_about_known_hosts(env: dict) -> None:
+    import json
+
+    from walls import provision as P, relay as R
+
+    admin = C.folder_key(str(P.admin_dir(C.effective(C.load_raw(), None))))
+    log = R.log_path()
+    log.parent.mkdir(parents=True, exist_ok=True)
+    rows = [("registry.npmjs.org:443", R.NOT_LISTED, admin), ("planted.example:443", R.NOT_LISTED, admin),
+            ("other.example:443", R.NOT_LISTED, "/x/_walls-admin"),
+            ("inside.example:443", "the name leads to an address the relay does not connect to", "/x")]
+    log.write_text("".join(json.dumps({"time": "2026-12-12T10:00:00", "folder": f, "target": t, "status": 403,
+                                       "reason": r}) + "\n" for t, r, f in rows))
+    lines = {ln.split()[0]: ln for ln in run("net", "log", "--summary").output.splitlines() if ln.startswith("  ")}
+    assert "installing or updating" in lines["registry.npmjs.org:443"]
+    assert "installing or updating" not in lines["planted.example:443"]
+    assert "installing or updating" not in lines["other.example:443"]
+    assert "inside.example:443" not in lines
+    from walls import cli
+    assert cli._refused_since("2026-12-12T09:00:00", admin) == ["registry.npmjs.org:443", "planted.example:443"]
+    assert cli._refused_since("2026-12-12T11:00:00", admin) == []
+
+
+def test_every_option_named_with_a_command_exists() -> None:
+    """'walls net log --summary', 'walls setup --network packages' and the like."""
+    import re
+
+    root = Path(__file__).parent.parent
+    files = [*sorted((root / "src/walls").glob("*.py")), root / "docs/pages/overview.qmd",
+             root / "docs/pages/technical.md", root / "README.md"]
+    seen = set()
+    for path in files:
+        for words, option in re.findall(r"\bwalls ((?:[a-z][a-z-]* ){1,2})(?:[A-Z|.:a-z0-9]+ )?(--[a-z][a-z-]*)", path.read_text()):
+            command, path_taken = walls, []
+            for word in words.split():
+                sub = getattr(command, "commands", {}).get(word)
+                if sub is None:
+                    break
+                command, path_taken = sub, path_taken + [word]
+            if not path_taken or hasattr(command, "commands"):
+                continue                                             # prose, or a group: nothing to hold against
+            options = {o for p in command.params for o in [*p.opts, *p.secondary_opts]}
+            assert option in options, f"{path.name}: walls {' '.join(path_taken)} {option}"
+            seen.add((" ".join(path_taken), option))
+    assert {("net log", "--summary"), ("net list", "--presets"), ("setup", "--network"),
+            ("claude install", "--with-network")} <= seen, seen
 

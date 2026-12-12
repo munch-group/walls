@@ -1453,3 +1453,12 @@ on Enter, refused `127.0.0.1:8888`, and added the preset on a yes; the
 next box cloned; after `walls net remove github` the next box was
 refused again.
 
+After the code review of release A (same day): the fixes (a single
+GitHub host is asked for; a setup left at the question stays a new one;
+on a host without a private process list a new setup stops before it asks
+or writes; entries typed in another form count as the same entry; the
+summary lists only "not on the list" refusals) have unit tests, 854 pass
+on Python 3.13, 3.9 and 3.10 (one skipped on the older two), and
+`test/cluster/setupnet.py` holds again, 12 of 12, in a fresh folder.
+Not run for real: `walls setup` on a front end (stand-in for the probe).
+

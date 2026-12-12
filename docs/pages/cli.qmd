@@ -567,7 +567,7 @@ Change it later with 'walls net allow' and 'walls net remove'.
 
 | Option | |
 |---|---|
-| `-y, --yes` | Do not ask before moving old files, pulling the image or installing Claude Code. |
+| `-y, --yes` | Do not ask before moving old files, pulling the image or installing Claude Code (also not before its installer reaches hosts the list lacks). |
 | `--no-image` | Skip pulling an image. |
 | `--no-claude` | Skip installing Claude Code. |
 | <code>--network [own&#124;packages&#124;all]</code> | How much of the network boxes may use, without being asked: own (Claude's own service only), packages (also download Python and conda packages) or all (no limits). |

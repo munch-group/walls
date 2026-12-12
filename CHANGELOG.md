@@ -9,7 +9,8 @@ Written by hand: add the notes of a change here with the change.
 - `walls net log --summary`: one line per refused host with what walls knows about it. It names a command for presets only, never for a host a box chose.
 - Claude Code is installed and updated under the relay (`walls setup`, `walls claude install`, `walls claude update`), without `--with-network`. Hosts the list lacks are named and asked for, for that one box.
 - The text a box is given and `walls doctor` name the new commands. `walls doctor` warns when the list lacks hosts Claude Code needs to log in and update.
-- The quick start is `srun --pty walls setup`: on a cluster front end setup now says to finish on a compute node.
+- The quick start is `srun --pty walls setup`. On a cluster front end a new setup stops before it asks or writes anything and says to run it on a compute node, because a box with a limited network cannot start there.
+- `walls net allow` does not take a name of the local network or one that can be read as an address (`localhost`, `login1`, `0x7f.1`); `walls config add network.allow` still does.
 - Known limits: the `python` preset could not be tried to the end, because PyPI was unreachable from the cluster on the day (its hosts are the two PyPI serves from). The `claude` preset has `platform.claude.com` from Anthropic's documentation; logging in under the relay was not yet tried.
 - `walls setup` and `walls claude install` no longer say that Claude Code is installed when the installer's download failed (a refused or failed download ended as a success); they look for the program.
 - With `apptainer.network = relay`, the refusal on a host that gives a box no process list of its own (a cluster front end) names `srun --pty walls` and no longer the ways around it, and the relay's own refusal no longer suggests setting the network to `host`.

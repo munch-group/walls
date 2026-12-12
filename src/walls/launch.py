@@ -737,7 +737,7 @@ def build_command(
     from . import presets as PRESETS
 
     logins = sorted(name for name, value in environ.items() if hostenv.holds_login(name, value))
-    listed = [str(e) for e in cfg.get("network", {}).get("allow", [])]
+    listed = PRESETS.normal(cfg.get("network", {}).get("allow", []))
     facts = INFO.Facts(
         folder=str(cwd), folder_in_box=work_at,
         rw=[p for p, mode in modes.items() if mode == "rw" and (p != str(cwd) or work_at != str(cwd))],

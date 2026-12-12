@@ -30,7 +30,8 @@ from .launch import (
 INSTALL_SCRIPT = "curl -fsSL https://claude.ai/install.sh | bash"
 # pipefail: a download that fails gives bash nothing to run, which bash calls success.
 # What the installer printed is shown only when it failed, and its failure is kept.
-INSTALL_SCRIPT = f'set -o pipefail; f=`mktemp`; {INSTALL_SCRIPT} > "$f" 2>&1 || {{ rc=$?; cat "$f"; exit $rc; }}'
+INSTALL_SCRIPT = (f'set -o pipefail; f=`mktemp`; {INSTALL_SCRIPT} > "$f" 2>&1; rc=$?; '
+                  '[ $rc = 0 ] || cat "$f"; rm -f "$f"; exit $rc')
 
 BASHRC_STUB = """\
 # Shared by all walls boxes (this folder is $HOME inside every box).
@@ -330,6 +331,7 @@ def _listener_check(cfg: C.Config) -> Tuple[Optional[bool], str]:
         from . import presets as PR
 
         notes = ""
+        allowed = PR.normal(allowed)
         if PR.state("claude", allowed) != "all":
             lacking = [e for e in PR.PRESETS["claude"].entries if e not in allowed]
             notes += (f". Claude Code may not log in or update: the list lacks {', '.join(lacking)} "

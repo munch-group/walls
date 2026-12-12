@@ -16,3 +16,11 @@ def _walls_runs_from_the_repository(monkeypatch):
     an installation a box could change.  Tests of the check switch it on.
     """
     monkeypatch.setattr(selfcheck, "ENFORCED", False)
+
+
+@pytest.fixture(autouse=True)
+def _setup_does_not_probe_the_host(monkeypatch):
+    """`walls setup` asks the host whether a box can have its own process list; a test says so itself."""
+    from walls import cli
+
+    monkeypatch.setattr(cli, "private_pid_supported", lambda: True)

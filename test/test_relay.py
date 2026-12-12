@@ -595,11 +595,16 @@ def test_downloads_run_under_the_relay_and_hosts_the_list_lacks_are_asked_for(en
     # a failure under the relay says what was refused meanwhile, as data, and the two ways on
     log = R.log_path()
     log.parent.mkdir(parents=True, exist_ok=True)
-    real_update = lambda cfg, **kw: (open(log, "a").write(
-        '{"time": "t", "folder": "/x", "target": "moved.example:443", "status": 403, "reason": "r"}\n'), 3)[1]
+    import json, time
+    from walls import provision
+    row = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "target": "moved.example:443", "status": 403,
+           "folder": C.folder_key(str(provision.admin_dir(C.effective(C.load_raw(), None)))), "reason": R.NOT_LISTED}
+    other = dict(row, folder="/some/other/box", target="elsewhere.example:443")
+    real_update = lambda cfg, **kw: (open(log, "a").write(json.dumps(row) + "\n" + json.dumps(other) + "\n"), 3)[1]
     monkeypatch.setattr(P, "update_claude", real_update)
     failed = run(walls, ["claude", "update"])
     assert failed.exit_code == 3 and "not on the list: moved.example:443" in failed.output
+    assert "elsewhere.example" not in failed.output                           # another box's refusal meanwhile
     assert "upgrade walls, or run 'walls claude update --with-network'" in failed.output
     # the whole network for one box still takes the flag and a yes
     assert run(walls, ["claude", "install", "--with-network"], input="n\n").exit_code != 0

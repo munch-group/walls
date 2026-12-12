@@ -6,6 +6,7 @@ import os
 import shutil
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence
 
@@ -22,7 +23,7 @@ from . import images as I
 from . import provision as P
 from . import hostenv
 from . import walled as W
-from .launch import (NO_PRIVATE_PID, NO_PRIVATE_PID_RELAY, Launch, LaunchError, build_command, check_image, execute,
+from .launch import (NO_PRIVATE_PID, NO_PRIVATE_PID_RELAY, RELAY_SHARED_PID, Launch, LaunchError, build_command, check_image, execute,
                      mount_problem, own_keyring, private_pid_supported, seed_record)
 
 _FOLDER_HELP = "Apply to the folder DIR instead of the current folder."
@@ -290,7 +291,7 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
         warnings.append(writable)
     if _network_unset(_load_raw()) and not dry_run:
         click.echo("walls: note: the network of boxes was never chosen, so this box reaches everything you reach "
-                   "from this machine. 'walls setup' asks once (or 'walls setup --network packages').", err=True)
+                   "from this machine. 'walls setup' at a terminal asks (or: 'walls setup --network packages').", err=True)
     for w in warnings:
         click.echo(_shown(f"walls: warning: {w}"), err=True)
     if launch.path_alone and (dry_run or _first_time_told(launch)):
@@ -510,7 +511,16 @@ def _net_state() -> tuple:
     why = selfcheck.install_problem(hostenv.checker([]), [], allow=bool(cfg["install"]["allow_writable"]))
     if why:
         _fail(why)
-    return cfg["apptainer"].get("network", "host"), list(cfg["network"]["allow"])
+    from . import presets as PR
+
+    return cfg["apptainer"].get("network", "host"), PR.normal(cfg["network"]["allow"])
+
+
+def _as_written(entries: Sequence[str]) -> List[str]:
+    """The entries of the list in the configuration, as typed there, that are *entries* to the relay."""
+    from . import presets as PR
+
+    return [str(raw) for raw in _cfg()["network"]["allow"] if PR.normal([raw])[0] in entries]
 
 
 def _net_note(network: str) -> None:
@@ -564,7 +574,8 @@ def net_allow(names: Sequence[str], yes: bool) -> None:
         said, _preset = PR.describe(entry, allow)
         click.echo(f"{entry}: {said}")
         adding.append(entry)
-        ask = ask or not PR.presets_of(entry)
+        holders = PR.presets_of(entry)
+        ask = ask or not holders or any(PR.PRESETS[n].sends for n in holders)
     if not adding:
         click.echo("Nothing to add.")
         _net_note(network)
@@ -608,8 +619,9 @@ def net_remove(names: Sequence[str]) -> None:
             click.echo(f"{entry} is not on the list")
     if not removing:
         click.echo("Nothing to remove.")
+        _net_note(network)
         return
-    _edit(C.remove_values, None, "network.allow", removing)
+    _edit(C.remove_values, None, "network.allow", _as_written(removing))
     click.echo(f"removed from network.allow (global): {', '.join(removing)}")
     _net_note(network)
 
@@ -710,10 +722,10 @@ def _net_summary(entries: Sequence[dict]) -> None:
     from . import relay as R
 
     _network, allow = _net_state()
-    admin = os.sep + "_walls-admin"
+    admin = C.folder_key(str(P.admin_dir(_cfg())))
     targets: Dict[str, set] = {}
     for e in entries:
-        if e.get("status") != 403 or not isinstance(e.get("target"), str):
+        if e.get("reason") != R.NOT_LISTED or not isinstance(e.get("target"), str):
             continue        # only "not on the list": allowing anything else changes nothing
         try:
             target = R.check_entry(e["target"])
@@ -729,7 +741,9 @@ def _net_summary(entries: Sequence[dict]) -> None:
     for target in sorted(targets):
         said, preset = PR.describe(target, allow)
         where = targets[target]
-        by_install = all(f.endswith(admin) for f in where)
+        # the box that installs runs programs from the box home, which any box may have left there:
+        # only for a host walls knows does "the installer asked" say anything
+        by_install = where == {admin} and (preset or target in PR.NOT_NEEDED)
         click.echo(f"  {_shown(target)}  {said}"
                    + ("  [asked for while installing or updating Claude Code]" if by_install else ""))
         if preset and preset not in offered:
@@ -859,7 +873,7 @@ def _admin_cfg(private_pid: Optional[bool]) -> C.Config:
 def _fail_box(exc: LaunchError, command: str) -> None:
     """Fail with *exc*, naming *command* where the advice names plain ``walls``."""
     msg = str(exc)
-    if msg in (NO_PRIVATE_PID, NO_PRIVATE_PID_RELAY):
+    if msg in (NO_PRIVATE_PID, NO_PRIVATE_PID_RELAY, RELAY_SHARED_PID):
         msg = (msg.replace("'srun --pty walls'", f"'srun --pty {command}'")
                   .replace("'walls --no-private-pid'", f"'{command} --no-private-pid'"))
     _fail(msg)
@@ -912,7 +926,19 @@ def _network_unset(raw: C.Config) -> bool:
     return "network" not in raw.get("apptainer", {})
 
 
-def _setup_network(new: bool, flag: Optional[str], yes: bool) -> None:
+def _own_process_list(cfg: C.Config, private_pid: Optional[bool]) -> str:
+    """Why a box with a limited network cannot start here and where it can, or "" when it can."""
+    where = "A box with a limited network needs a process list of its own. "
+    if private_pid is False or not cfg["apptainer"]["private_pid"]:
+        return (where + "This one would share the host's (--no-private-pid, or apptainer.private_pid false).\n"
+                "Run it without that on a compute node:  srun --pty walls setup")
+    if private_pid_supported() is False:
+        return (where + "This host does not let a box have one (typical for a cluster front end).\n"
+                "Run setup on a compute node:  srun --pty walls setup")
+    return ""
+
+
+def _setup_network(new: bool, flag: Optional[str], yes: bool, ask: bool = True) -> None:
     """Choose how much of the network boxes may use, when that was never chosen (or *flag* says it).
 
     A new setup is limited by default.  One made by an earlier walls
@@ -927,7 +953,7 @@ def _setup_network(new: bool, flag: Optional[str], yes: bool) -> None:
     asked = False
     if choice is None and not unset:
         return
-    if choice is None and _at_terminal() and not yes:
+    if choice is None and _at_terminal() and not yes and ask:
         asked = True
         click.echo("\nHow much of the network may Claude use in a box?\n"
                    "  1. Only its own service. It cannot install packages or read web pages.\n"
@@ -942,22 +968,25 @@ def _setup_network(new: bool, flag: Optional[str], yes: bool) -> None:
         choice = "packages"
     if choice is None:
         click.echo("\nThe network of boxes was never chosen: Claude reaches everything you reach from this "
-                   "machine. Left as it is. To limit it: 'walls setup' at a terminal asks, or "
-                   "'walls setup --network packages'.")
+                   "machine. Left as it is."
+                   + (" To limit it: 'walls setup' at a terminal asks, or 'walls setup --network packages'."
+                      if ask else " To limit it, run setup on a compute node."))
         return
     wanted = _NETWORK_CHOICES[choice]
     if wanted is None:
         _edit(C.set_value, None, "apptainer.network", "host")
         click.echo("network: no limits (apptainer.network = host). To limit it later: walls setup --network packages")
         return
-    have = list(C.effective(raw)["network"]["allow"])
+    have = PR.normal(C.effective(raw)["network"]["allow"])
     adding = [e for name in wanted for e in PR.PRESETS[name].entries if e not in have]
     adding = list(dict.fromkeys(adding))
     _edit(C.set_value, None, "apptainer.network", "relay")
     if adding:
         _edit(C.add_values, None, "network.allow", adding)
+    others = [e for e in have if not any(e in PR.PRESETS[name].entries for name in wanted)]
     click.echo("network: boxes reach only these (apptainer.network = relay): "
                + ", ".join(f"{name} ({PR.PRESETS[name].label})" for name in wanted)
+               + (_shown(", and what was on the list before: " + ", ".join(others)) if others else "")
                + ".\n  'walls net list' shows the hosts, 'walls net allow NAME' adds more, "
                  "'walls net log --summary' shows what was refused."
                  "\n  The box of a Slurm job has no network.")
@@ -973,7 +1002,9 @@ def _setup_network(new: bool, flag: Optional[str], yes: bool) -> None:
 
 
 @walls.command()
-@click.option("--yes", "-y", is_flag=True, help="Do not ask before moving old files, pulling the image or installing Claude Code.")
+@click.option("--yes", "-y", is_flag=True,
+              help="Do not ask before moving old files, pulling the image or installing Claude Code "
+                   "(also not before its installer reaches hosts the list lacks).")
 @click.option("--no-image", is_flag=True, help="Skip pulling an image.")
 @click.option("--no-claude", is_flag=True, help="Skip installing Claude Code.")
 @click.option("--network", "network", type=click.Choice(list(_NETWORK_CHOICES)), default=None,
@@ -997,10 +1028,23 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], pr
     for p in P.ensure_dirs(cfg):
         click.echo(f"created {p}")
     new = not C.config_path().exists()
+    unset = _network_unset(raw)
+    limited = network in ("own", "packages") or (
+        network is None and (new or unset or cfg["apptainer"]["network"] == "relay"))
+    own_list = _own_process_list(cfg, private_pid)
+    if own_list and limited:
+        # said before anything is asked or written: with a limited network no box starts on this host
+        if new or network:
+            _fail(own_list + ("\nIf this machine is not part of a cluster: 'walls setup --network all' sets walls "
+                              "up without limits on the network." if new and not network else ""))
+        click.echo(own_list)
+    # the network first, the file after: a setup that is left at the question is still a new one next time
+    _setup_network(new, network, yes, ask=not own_list)
     if new:
-        C.save_raw({"image": {"default": cfg["image"]["default"]}})
+        raw = _load_raw()
+        raw.setdefault("image", {}).setdefault("default", cfg["image"]["default"])
+        C.save_raw(raw)
         click.echo(f"created {C.config_path()}")
-    _setup_network(new, network, yes)
     cfg = C.effective(_load_raw())
 
     if not no_image and not I.image_path(cfg, None).exists():
@@ -1023,12 +1067,8 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], pr
             return
         if private_pid is not None:
             cfg["apptainer"]["private_pid"] = private_pid
-        if chosen == "relay" and (not cfg["apptainer"]["private_pid"] or private_pid_supported() is False):
-            # said here, before the installer's question: on a front end the next step cannot work
-            click.echo("Claude Code was not installed: this host does not let a box have its own process list "
-                       "(typical for a cluster front end), and a box with a limited network needs one.\n"
-                       "Finish on a compute node:  srun --pty walls setup")
-            return
+        if chosen == "relay" and own_list:
+            _fail("Claude Code was not installed. " + own_list)
         if yes or click.confirm(f"Install Claude Code into the box home folder ({C.expand(cfg['paths']['home'])}) now?", default=True):
             try:
                 net = _network_for_download(cfg, False, "walls setup", yes=yes)
@@ -1056,10 +1096,10 @@ def _told_what_was_refused(run: Callable[[], int], relayed: bool, command: str) 
     """Run a download in a box; when it fails under the relay, say what the relay refused meanwhile."""
     from . import relay as R
 
-    mark = len(R.read_log()) if relayed else 0
+    since = time.strftime("%Y-%m-%dT%H:%M:%S")
     rc = run()
     if rc != 0 and relayed:
-        refused = _refused_since(mark)
+        refused = _refused_since(since, C.folder_key(str(P.admin_dir(_cfg()))))
         if refused:
             click.echo(_shown("It asked for hosts that are not on the list: " + ", ".join(refused)), err=True)
         click.echo("The hosts Claude Code is downloaded from may have changed since this version of walls: "
@@ -1181,7 +1221,7 @@ def _network_for_download(cfg: C.Config, with_network: bool, command: str, yes: 
 
         need = list(PR.PRESETS["claude"].entries)
         allow = list(cfg["network"]["allow"])
-        missing = [e for e in need if e not in allow]
+        missing = [e for e in need if e not in PR.normal(allow)]
         if missing:
             click.echo(f"'{command}' downloads Claude Code, and the list of hosts boxes reach lacks: "
                        f"{', '.join(missing)}.\nThe box of this command runs programs from the box home, which "
@@ -1209,14 +1249,15 @@ def _network_for_download(cfg: C.Config, with_network: bool, command: str, yes: 
     return {}
 
 
-def _refused_since(mark: int) -> List[str]:
-    """Targets the relay refused for not being on the list, from entry *mark* of its log on."""
+def _refused_since(since: str, folder: str) -> List[str]:
+    """Targets the relay refused the boxes of *folder* for not being on the list, from the time *since* on."""
     from . import relay as R
 
     found: List[str] = []
-    for e in R.read_log()[mark:]:
+    for e in R.read_log():
         target = e.get("target")
-        if e.get("status") == 403 and isinstance(target, str) and target and target not in found:
+        if (e.get("reason") == R.NOT_LISTED and e.get("folder") == folder and str(e.get("time", "")) >= since
+                and isinstance(target, str) and target and target not in found):
             found.append(target)
     return found
 

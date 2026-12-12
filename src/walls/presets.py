@@ -128,7 +128,32 @@ def entry_for(text: str) -> str:
         raise PresetError(
             f"{entry} is not port 443 (https). 'walls net allow' takes https hosts only. If you mean it: "
             f"walls config add network.allow {entry} --global")
+    labels = host.rstrip(".").split(".")
+    if len(labels) < 2 or host == "localhost" or any(
+            label.isdigit() or label.lower().startswith("0x") for label in labels):
+        # names a resolver may read as an address, or that mean a machine of this site
+        raise PresetError(
+            f"{entry} is not a full host name (such as example.org). 'walls net allow' does not take a "
+            "name of the local network or one that can be read as an address. If you mean it: "
+            f"walls config add network.allow {entry} --global")
     return entry
+
+
+def normal(allow: Iterable[object]) -> List[str]:
+    """The list as the relay reads it: every entry in its one written form.
+
+    The configuration keeps an entry as it was typed (``GitHub.com:443``).
+    An entry the relay would not take stays as it is.
+    """
+    out: List[str] = []
+    for item in allow:
+        try:
+            entry = relay.check_entry(str(item))
+        except ValueError:
+            entry = str(item)
+        if entry not in out:
+            out.append(entry)
+    return out
 
 
 def resolve(names: Sequence[str]) -> Tuple[List[str], List[str]]:
@@ -142,6 +167,7 @@ def resolve(names: Sequence[str]) -> Tuple[List[str], List[str]]:
     presets: List[str] = []
     hosts: List[str] = []
     for name in names:
+        name = name.strip()
         if name in PRESETS:
             if name not in presets:
                 presets.append(name)

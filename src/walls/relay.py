@@ -302,6 +302,10 @@ def log_path() -> Path:
     return walls_home() / "net" / "relay.log"
 
 
+#: The reason of the refusal that allowing a target would end (the others are not about the list).
+NOT_LISTED = "not on the list (network.allow)"
+
+
 class Log:
     """What a relay did not carry out, written to a file on the host for the owner to read.
 
@@ -495,7 +499,7 @@ class Relay:
         literal = ":" in host or re.fullmatch(r"[0-9.]+", host) is not None
         entry = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
         if entry not in self.allow:
-            raise Refused(403, "not on the list (network.allow)")
+            raise Refused(403, NOT_LISTED)
         if self.proxy is not None and not bypasses_proxy(host, self.no_proxy):
             return self._through_proxy(entry)
         return self._direct(host, port, literal), b""
