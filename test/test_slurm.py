@@ -312,7 +312,7 @@ class FakeSlurm:
         self.states = []          # answers to 'squeue --format=%T', one per call; then empty
         self.sacct = ""
         self.scontrol = ""
-        self.reason = "JobHeldUser"   # answer to 'squeue --format=%r'
+        self.priority = 0             # answer to 'squeue --format=%F|%Q': 0 is a held job
 
     def __call__(self, argv):
         self.calls.append(argv)
@@ -333,8 +333,9 @@ class FakeSlurm:
         if tool == "squeue":
             if any(a.startswith("--jobs=") for a in argv) and "--format=%l|%C|%D|%m" in argv:
                 return 0, (self.readback + "\n").encode(), b""
-            if "--format=%r" in argv:
-                return 0, (self.reason + "\n").encode(), b""
+            if "--format=%F|%Q" in argv:
+                asked = next(a for a in argv if a.startswith("--jobs="))[7:].split(",")
+                return 0, "".join(f"{i}|{self.priority}\n" for i in asked).encode(), b""
             if "--format=%T" in argv:
                 return 0, (self.states.pop(0) if self.states else "").encode(), b""
             if self.squeue_fails:
@@ -3165,8 +3166,9 @@ def test_a_stand_in_id_written_by_the_box_is_refused(broker):
             code, out, err = group(broker, text, args=args, files=files, answer=True)
             assert code == 77 and "is not a job id" in err, (text, err)
     assert not broker.fake.of("sbatch") and folders(broker) == []
-    code, out, err = _answer_sbatch(broker, ["-d", f"afterok:{one}", "--wrap", "true"])    # and outside a group
-    assert code == 77 and not broker.fake.of("sbatch")
+    # outside a group the digits are a job id like any other: not one of the user's jobs
+    code, out, err = _answer_sbatch(broker, ["-d", f"afterok:{one}", "--wrap", "true"])
+    assert code == 77 and f"{one} in --dependency" in err and not broker.fake.of("sbatch")
 
 
 def test_a_group_too_large_is_refused(broker, monkeypatch):
@@ -3271,14 +3273,90 @@ def test_marks_are_kept_fresh_and_an_old_mark_on_a_released_job_is_only_removed(
     for d in (first, second, third):
         os.utime(d / B.GROUP_HELD, (old, old))
     fake.queue = "501|PENDING|walls:1\n"
-    fake.reason = "Priority"                        # Slurm released it: it waits its turn like any job
+    fake.priority = 52834                           # Slurm released it: it waits its turn like any job
     usage = broker._usage(broker.live_jobs())
     assert usage.live == 1 and usage.ghosts == [] and B.claim_state(first)[0] == "none"
     assert not (first / B.GROUP_HELD).exists() and (second / B.GROUP_HELD).exists()
     fake.queue = "502|PENDING|walls:2\n"
     # Slurm does not say: nothing is given up
-    broker._run = lambda argv: (1, b"", b"") if "--format=%r" in argv else fake(argv)
+    fake.priority = 0
+    broker._run = lambda argv: (1, b"", b"") if "--format=%F|%Q" in argv else fake(argv)
     assert broker._usage(broker.live_jobs()).live == 1 and B.claim_state(second)[0] == "none"
+    assert (second / B.GROUP_HELD).exists()         # and the mark stays, for a count that gets an answer
+    # one question for all the marked jobs, and a held job with a dependency is held like any other
+    asked = []
+    broker._run = lambda argv: (asked.append(argv) if "--format=%F|%Q" in argv else None) or fake(argv)
+    fake.queue = "502|PENDING|walls:2\n503|PENDING|walls:3\n"
+    usage = broker._usage(broker.live_jobs())
+    assert len(asked) == 1 and "--jobs=502,503" in asked[0] and usage.ghosts == ["502", "503"]
+
+
+def test_a_mark_made_new_while_slurm_is_asked_saves_the_job(broker):
+    """The group's broker was only slow: it touches the mark while another count waits for squeue."""
+    fake = broker.fake
+
+    def dies(argv):
+        if "release" in argv:
+            raise KeyboardInterrupt
+        return fake(argv)
+
+    broker._run = dies
+    with pytest.raises(KeyboardInterrupt):
+        group(broker, "--wrap a\n")
+    (only,) = folders(broker)
+    old = time.time() - B.GROUP_HELD_FOR - 5
+    os.utime(only / B.GROUP_HELD, (old, old))
+
+    def slow(argv):
+        if "--format=%F|%Q" in argv:
+            os.utime(only / B.GROUP_HELD)
+        return fake(argv)
+
+    broker._run = slow
+    fake.queue = "501|PENDING|walls:1\n"
+    usage = broker._usage(broker.live_jobs())
+    assert usage.live == 1 and usage.ghosts == [] and B.claim_state(only)[0] == "none"
+
+
+def test_the_marks_are_made_new_before_each_line(broker):
+    fake, ages = broker.fake, []
+
+    def run(argv):
+        if os.path.basename(argv[0]) == "sbatch":
+            ages.append([time.time() - (d / B.GROUP_HELD).stat().st_mtime for d in folders(broker)
+                         if (d / B.GROUP_HELD).exists() and (d / "jobid").exists()])
+            for d in folders(broker):
+                if (d / B.GROUP_HELD).exists():
+                    old = time.time() - 1000
+                    os.utime(d / B.GROUP_HELD, (old, old))
+        return fake(argv)
+
+    broker._run = run
+    code, out, err = group(broker, "--wrap one\n--wrap two\n--wrap three\n")
+    assert code == 0 and [len(a) for a in ages] == [0, 1, 2] and all(age < 60 for a in ages for age in a), ages
+
+
+def test_the_size_of_a_group_is_counted_in_bytes(broker, monkeypatch):
+    monkeypatch.setattr(S, "MAX_GROUP_BYTES", 2000)
+    wide = "#!/bin/sh\n# " + "\U0001F600" * 300 + "\n"          # 300 characters, 1200 bytes
+    code, out, err = group(broker, "a.sh\nb.sh\n", files={"a.sh": wide, "b.sh": wide}, answer=True)
+    assert code == 77 and "larger together" in err and not broker.fake.of("sbatch")
+
+
+def test_slow_checks_stop_a_group_before_its_first_line(broker, monkeypatch):
+    """The lock was held long by the checks alone: nothing is submitted, and nothing counted."""
+    fake, clock = broker.fake, [1000.0]
+    monkeypatch.setattr(B.time, "monotonic", lambda: clock[0])
+
+    def slow(argv):
+        if os.path.basename(argv[0]) == "squeue":
+            clock[0] += 250.0
+        return fake(argv)
+
+    broker._run = slow
+    code, out, err = group(broker, "--wrap a\n--wrap b\n", answer=True)
+    assert code == 75 and kind_of(err) == "later" and "line 1 of the group" in err and "too slowly" in err, err
+    assert not fake.of("sbatch") and counts(broker) == 0 and folders(broker) == []
 
 
 def test_a_group_does_not_hold_the_lock_longer_than_others_wait(broker, monkeypatch):

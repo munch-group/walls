@@ -1486,7 +1486,7 @@ class Broker:
 
         text = fetch(cmd.options["group"] or "", "the group file")
         lines = slurm.parse_group(text)
-        size = len(text)
+        size = len(text.encode("utf-8", "surrogateescape"))
         fixed_all: List[List[str]] = []
         plans: List[slurm.SbatchPlan] = []
         envs: List[str] = []
@@ -1502,7 +1502,7 @@ class Broker:
                 if one.source == "stdin":
                     raise slurm.PolicyError("walls: sbatch: the line names neither a script nor --wrap")
                 script = fetch(one.script_path, "the script") if one.source == "file" else None
-                size += len(script or "")
+                size += len((script or "").encode("utf-8", "surrogateescape"))
                 if size > slurm.MAX_GROUP_BYTES:
                     raise slurm.PolicyError("walls: sbatch: the group file and the scripts of its lines are "
                                             f"larger together than a group may be ({slurm.MAX_GROUP_BYTES >> 20} MiB)")
@@ -1557,11 +1557,11 @@ class Broker:
                 self._check_unsettled(digest)
                 check(self.live_jobs(), after["ghosts"])  # type: ignore[arg-type]
                 for n, (plan, fixed, job_env) in enumerate(zip(plans, fixed_all, envs), 1):
-                    if n > 1 and time.monotonic() - locked_at + COMMAND_TIMEOUT > GROUP_LOCK_FOR:
+                    if time.monotonic() - locked_at + COMMAND_TIMEOUT > GROUP_LOCK_FOR:
                         # other boxes wait for the lock: a group does not keep it longer than they wait
                         failure = (n, b"", Refused(
                             "Slurm answers too slowly for the whole group to be submitted in one go "
-                            f"({time.monotonic() - locked_at:.0f} seconds for the first {n - 1} line(s))",
+                            f"({time.monotonic() - locked_at:.0f} seconds for the checks and {n - 1} line(s))",
                             kind="later"))
                         break
                     ids = {stand_in: done[line - 1][0] for stand_in, line in stand_ins.items() if line <= len(done)}
@@ -1692,7 +1692,8 @@ class Broker:
             else:
                 self._note_unsettled_locked(digest, done[0][0] if done else "")
             said += f" Jobs of the group that may exist: {ids}. Look with squeue before submitting it again."
-        return Refused(f"walls: sbatch: {reason}. Nothing of the group runs. {said}".rstrip(), kind=kind or "never")
+        whole = "The group is given up." if kind == "unknown" else "Nothing of the group runs."
+        return Refused(f"walls: sbatch: {reason}. {whole} {said}".rstrip(), kind=kind or "never")
 
     def _check_now(self, plan: slurm.SbatchPlan, live: List[slurm.LiveJob],
                    ghosts: Optional[List[str]] = None) -> None:
@@ -1870,6 +1871,9 @@ class Broker:
         """
         usage = Usage()
         jobs = self.root / "jobs"
+        marked = sorted({job.job_id.split("_")[0] for job in live if job.number is not None and job.ours
+                         and _group_mark_is_old(jobs / str(job.number))})
+        held = self._held_now(marked) if marked else {}
         for job in live:
             if job.number is None:
                 continue
@@ -1879,7 +1883,7 @@ class Broker:
                 usage.user_live += job.tasks
                 continue
             job_dir = jobs / str(job.number)
-            if claim_state(job_dir)[0] == "abandoned" or self._left_held(job.job_id, job_dir):
+            if claim_state(job_dir)[0] == "abandoned" or self._left_held(job.job_id, job_dir, held):
                 usage.ghosts.append(job.job_id)
                 continue
             usage.user_live += job.tasks
@@ -1889,30 +1893,52 @@ class Broker:
         usage.today = folders.get(self.box_folder, 0)
         return usage
 
-    def _left_held(self, job_id: str, job_dir: Path) -> bool:
+    def _held_now(self, job_ids: Sequence[str]) -> Dict[str, bool]:
+        """Ask Slurm, in one call, which of *job_ids* are held; ids it says nothing of are left out.
+
+        A held job has priority 0, whatever reason Slurm shows for it (a
+        held job with a dependency is shown differently by some versions);
+        a job that was released has a priority above 0.  An array counts as
+        held when all its tasks are.
+        """
+        try:
+            code, out, _err = self._run([self.tools["squeue"], "--noheader", f"--jobs={','.join(job_ids)}",
+                                         "--format=%F|%Q"])
+        except OSError:
+            return {}
+        if code != 0:
+            return {}
+        held: Dict[str, bool] = {}
+        for line in out.decode("utf-8", "replace").splitlines():
+            job_id, _, priority = line.strip().partition("|")
+            if job_id in job_ids and priority.strip().isdigit():
+                held[job_id] = held.get(job_id, True) and int(priority) == 0
+        return held
+
+    def _left_held(self, job_id: str, job_dir: Path, held: Dict[str, bool]) -> bool:
         """Give up a job of a group that was never released; True if it was given up now.
 
         Only a job with an old mark (`_group_mark_is_old`) that Slurm still
-        holds for the user is given up: its broker died between submitting
-        and releasing, and nobody will release it.  A job with an old mark
-        that is not held was released, and the mark was only not removed:
-        it is removed now and the job is left alone.  When Slurm does not
-        say, nothing is done.
+        holds (*held*, from `_held_now`) is given up: its broker died
+        between submitting and releasing, and nobody will release it.  A
+        job with an old mark that is not held was released, and the mark was
+        only not removed: it is removed now and the job is left alone.  When
+        Slurm did not say, nothing is done.  The mark is looked at again
+        before the job is given up: a broker that was only slow has made it
+        new meanwhile.
         """
         if not _group_mark_is_old(job_dir):
             return False
-        try:
-            code, out, _err = self._run([self.tools["squeue"], "--noheader", f"--jobs={job_id}", "--format=%r"])
-        except OSError:
+        state = held.get(job_id.split("_")[0])
+        if state is None:
             return False
-        reasons = {line.strip() for line in out.decode("utf-8", "replace").splitlines() if line.strip()}
-        if code != 0 or not reasons:
-            return False
-        if reasons != {"JobHeldUser"}:
+        if not state:
             try:
                 (job_dir / GROUP_HELD).unlink()
             except OSError:
                 pass
+            return False
+        if not _group_mark_is_old(job_dir):
             return False
         try:
             return create_claim(job_dir, ABANDONED) or claim_state(job_dir)[0] == "abandoned"

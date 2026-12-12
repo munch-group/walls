@@ -38,6 +38,17 @@ stand-in id typed by the box, walls failing on a later line, a job that
 exists but is not recorded, a job that cannot be read back, a count
 running during a group, and an old mark on a released job.
 
+Second review, same day. `python test/cluster/held.py` on the front end
+(jobs 12670754, 12670755): a held job, and a held job with
+`--dependency=afterok:` on it, both show reason `JobHeldUser` and
+priority 0 at once, after 5 and after 90 seconds; `scontrol release` by
+their owner releases both, after which the priority is 52834 and the
+reasons are `None` and `Dependency`. walls asks for the priority (0 is
+held), in one `squeue` call for all jobs with an old mark.
+`test/cluster/group.py` run again after these fixes (12671467, 12671468):
+the same five results. Not run for real: a group whose walls ends between
+submitting and releasing, which takes the 30 minutes of the mark.
+
 ## 2026-12-12: a box across midnight UTC (plan B1)
 
 `python test/cluster/limits.py DIR midnight` as a batch job of its own
