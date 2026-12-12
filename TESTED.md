@@ -1392,6 +1392,14 @@ holds, 10 of 10, now also with the walled folder at its own path ("the
 folders above the walled folder are empty" in the text) and exactly six
 folders in `WALLS_HOME/info`.
 
+Claude Code with a login, by the owner with the installed 0.4.5 (same
+day), prompt "fetch https://github.com" in a box. With the host's network:
+it read the info file, said that the network is not limited in this box,
+and fetched the page. With `apptainer.network = relay` and
+`api.anthropic.com:443` as the only list entry, in a new box: it named
+the limit and stopped. Not tried: a small task inside the folder (it
+should read nothing), and a question about what the box allows.
+
 Before the design, same day: a box can write under `/etc`, `/opt` and `/`
 (lost when the box ends); `/tmp` outlives the box and is shared by the
 boxes of one folder; a write beside the walled folder answers "Read-only

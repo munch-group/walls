@@ -2,6 +2,11 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## 0.4.6 (not yet released)
+
+- Claude Code with a login was run in a box with the instructions file of 0.4.5: asked to fetch a host that is not on the relay's list, it read `/walls/info/info.txt`, named the limit and stopped; with the host's network it fetched the page. This was listed as not yet tried in 0.4.5.
+- Documentation: the overview showed `walls config get network.allow --global`; `get` takes no `--global`.
+
 ## 0.4.5 (2026-12-12)
 
 - Claude Code in a box is told that it is in one. A short, fixed file at `/etc/claude-code/CLAUDE.md` in the box (where Claude Code reads instructions for every session) points to `/walls/info/info.txt`, which says what this box allows under the settings it was started with: folders, network, Slurm, git, and the command you would run on the host to allow more. `walls-info` prints it in a box, and `walls --dry-run` shows it on the host. The box of a job has a text of its own. Turn the instructions file off with `claude.instructions = false`. Every box has `WALLS_BOX=1`.
