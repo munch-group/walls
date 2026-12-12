@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.2 (not yet released)
+## 0.4.2
 
 - `sbatch --group FILE` in a box submits several jobs together or none of them. FILE holds one `sbatch` command line per line. Every line and the sum of all lines are checked against the limits first; the lines are then submitted held and released together when Slurm has taken them all. If a line is refused on the way, the lines before it are stopped before they run. `--dependency=afterok:%1` on a line names the job of line 1. `--test-only --group FILE` checks without submitting. `%N` is read on the line, not in a `#SBATCH` line of a script. Beside `--group` only `--parsable` and `--test-only` may stand, and a line may not use `--wait`. A group has at most 32 lines, and its file and scripts together at most 8 MiB. When Slurm answers so slowly that the lines cannot all be submitted within six minutes, the group is refused (later). How it is done is in the technical page of the documentation.
 - `walls doctor` shows a folder of the host `PATH` that is left out of a box (on most hosts `~/.local/bin`) as a note, not as FAIL.

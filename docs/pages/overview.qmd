@@ -36,8 +36,6 @@ pixi add walls
 
 :::
 
-`walls` is not yet on PyPI or the munch-group conda channel, so for now install it from GitHub with `pip`.
-
 ## Quick start
 
 The one-time setup command creates the `~/.walls` folder, pulls the default linux image, makes a dedicated install of Claude Code for use with `walls`:
@@ -65,10 +63,6 @@ alias claude='srun -t 7-00:00:00 --mem-per-cpu 8G -J claude-$(date +"%F-%H:%M:%S
 ```
 
 Replace `claude` with `pixi run claude` to run `claude` in a pixi environment defined in the folder. To run your walled claude under a particular Slurm account, you run `SLURM_ACCOUNT=account-name claude`, or add `export SLURM_ACCOUNT=account-name` to your `~/.bashrc`.
-
-
-## Inside the walls
-
 
 ## Settings
 
