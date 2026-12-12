@@ -713,8 +713,10 @@ def net_log(count: int, here: bool, summary: bool) -> None:
     click.echo("What these are and what to do: walls net log --summary")
 
 
-def _net_summary(entries: Sequence[dict]) -> None:
+def _net_summary(entries: Sequence[dict]) -> List[str]:
     """One line per refused target, by name, with what walls knows about it.
+
+    Returns the presets that would open something that was refused.
 
     The targets were chosen in a box.  They are sorted by name, shown whole,
     and a command is named for a preset only, never for a host: a box cannot
@@ -736,7 +738,7 @@ def _net_summary(entries: Sequence[dict]) -> None:
         targets.setdefault(target, set()).add(str(e.get("folder", "")))
     if not targets:
         click.echo("Nothing was refused for not being on the list.")
-        return
+        return []
     click.echo("Refused because it is not on the list. Claude can be misled by text it reads (a web page, a "
                "README, a package): before you allow a site it asks for, check that you know the site and "
                "why the work needs it.")
@@ -763,6 +765,21 @@ def _net_summary(entries: Sequence[dict]) -> None:
                    "Claude again and look here two or three times.\n"
                    "R packages need no new host: they install with conda (r-NAME, bioconductor-NAME).")
     click.echo("Run 'walls net ...' in a terminal outside the box.")
+    return offered
+
+
+@walls.command("menu")
+def menu_command() -> None:
+    """Change the common settings by answering numbered questions.
+
+    Network, folders, Slurm jobs, what a box is allowed and what it was
+    refused, each as a short list to choose from. Every change is made by
+    the walls command that does it, which is shown, so it can be typed
+    again later. A change that weakens the wall takes the word 'yes'.
+    """
+    from . import menu
+
+    menu.main()
 
 
 @slurm_group.command("prune")

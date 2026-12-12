@@ -2,7 +2,13 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## 0.4.7 (not yet released)
+## 0.4.8 (not yet released)
+
+- **`walls menu`**: the common settings as numbered questions, for people who do not want to learn the commands. Network (limit it, allow and remove presets and hosts), folders a box can read or write, Slurm jobs and their limits, what a box started here is allowed, what was refused, the installation check, Claude Code, and every setting by group. A number and Enter chooses; Enter alone goes back. Each change is made by the `walls` command that does it, which is shown first, so the menu teaches the commands. A change that weakens the wall is written only after the word `yes` is typed. Settings that switch a check of walls off are shown with their command and are not changed in the menu.
+- `walls config --help` lists every setting with a few words on what it is, by group, and the documentation has a page of all settings. Both come from one table in the program.
+- Not yet tried: the menu by someone new to walls.
+
+## 0.4.7 (2026-12-12)
 
 If you set walls up before: nothing changes until you run `srun --pty walls setup` and choose 1 or 2. After that, boxes start on compute nodes only, and Claude cannot reach GitHub or other sites until you allow them.
 

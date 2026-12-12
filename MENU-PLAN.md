@@ -1,6 +1,6 @@
 # Plan: walls for people who do not configure it
 
-Status: release A is built and run on a compute node (2026-12-12, `TESTED.md`); B and C are not built. Reviewed twice (security; use and correctness), 2026-12-12. Both said: build with changes. The section "After the reviews" is what is built, in the order given there; where it differs from the text after it, it wins.
+Status: release A is built and run on a compute node (2026-12-12, `TESTED.md`); B (`walls.settings`) and C (`walls menu`, numbered prompts as the owner chose) are built and unit-tested (2026-12-12); the menu was not yet used by someone new to walls. Reviewed twice (security; use and correctness), 2026-12-12. Both said: build with changes. The section "After the reviews" is what is built, in the order given there; where it differs from the text after it, it wins.
 
 ## After the reviews
 

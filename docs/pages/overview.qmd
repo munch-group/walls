@@ -125,6 +125,29 @@ walls push my-branch 00570163                       # only if the branch is at t
 
 walls copies the branch into a clone of its own under `~/.walls/push`, which no box can write, and pushes from there. It lists the commits, and names changed files that GitHub, an editor or a tool acts on by itself, such as `.github/workflows`. The box needs no credentials.
 
+## The menu
+
+`walls menu` asks numbered questions instead of taking commands and settings:
+
+```
+walls
+-----
+What Claude can do in a box. A number and Enter chooses; Enter alone goes back.
+
+   1. Network      limited to: claude, python, conda
+   2. Folders      the folder a box is started in, and 0 more
+   3. Slurm jobs   off
+   4. What a box started here is allowed now
+   5. What was refused
+   6. Check the installation (walls doctor)
+   7. Claude Code
+   8. All settings
+   0. Quit
+Choose:
+```
+
+Run it in a terminal outside the box. Everything it changes is changed by a `walls` command, which it shows before it runs it, so you can type the same later or put it in a script. A change that weakens the wall (no limits on the network, a folder a box can write, Slurm jobs on, a higher limit) is made only after you type the word `yes`. The sections below say what each setting means; [Settings](settings.html) lists them all.
+
 ## Network
 
 `walls setup` asks how much of the network Claude may use in a box, and limits it for a new setup:

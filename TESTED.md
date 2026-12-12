@@ -1486,3 +1486,20 @@ the home folder, showed the refusal "the Python that runs walls is in
 /home/..., a folder a box can write to" (fixed: the folder a command is
 typed in no longer counts when the box gets another).
 
+## The settings table and `walls menu` (2026-12-12)
+
+Unit tests: every setting has an entry in the table and a screen in the
+menu; each screen with typed answers; a weakening change is written only
+after the word `yes` (not after Enter, `y` or `no`); the scope question
+in a walled folder; refusals are the command's own; what was refused
+offers presets only; values with escape sequences; the menu in a box.
+875 pass on Python 3.13, 874 and one skipped on 3.9 and 3.10.
+
+On a pseudo-terminal (a settings folder of its own, no box started): the
+menu ran with typed answers, limited the network and lifted the limit
+again. A `yes` sent together with the number, before the question was
+shown, was discarded; the `yes` typed at the question was taken.
+
+Not tried: the menu by someone new to walls; the menu through
+`srun --pty`; its Claude Code screen installing for real.
+
