@@ -24,20 +24,17 @@ Taken by the owner on 2026-12-12, except R4.
 
 ## Steps that block a release
 
-2. **Changelog: one check left.** The sections are in place ("0.4.2 (not
-   yet released)" with the group and the technical page; "0.4.1" for what
-   went out). Left: read `git log v0.3.4..HEAD` against the changelog
-   once, and date the 0.4.2 section at the release.
+2. **Changelog: the date.** `git log v0.3.4..HEAD` was read against the
+   changelog on 2026-12-12; one line was missing (the check of
+   `slurm.partitions`) and is added. Left: date the 0.4.2 section at the
+   release.
 
-3. **Published documentation.**
-   - The documentation site is what a user reads (R3). It must describe
-     Slurm access as it now is, including the group: today only the
-     technical page does. Read `docs/pages/cli.qmd` and `overview.qmd`
-     for what is missing and for statements this cycle made wrong (exit
-     codes, `walls config` keys, Slurm commands in a box), and move what
-     is needed over from `_README.md`.
-   - Render the whole site once with quarto and look at the technical
-     page; it was rendered alone before the last two edits, not since.
+3. **Published documentation: done 2026-12-12**, apart from two
+   statements of the owner's on the overview page that were left as they
+   are: that walls is not yet on PyPI or the conda channel, and the empty
+   section "Inside the walls". The overview describes the group; the
+   command line page is as the code has it; the API pages were
+   regenerated; the whole site renders.
 
 4. **The dead broker, for real (after R5).** A script in `test/cluster/`:
    a box submits a group and its walls is killed (by recorded pid) after
@@ -63,10 +60,6 @@ Taken by the owner on 2026-12-12, except R4.
    installed walls and `~/.walls` are not touched.
 
 ## Steps that do not block, but belong to this release
-
-7. **`walls doctor` prints FAIL for a skipped `~/.local/bin`** (open
-   item). It is a warning, not a failure; a new user sees FAIL on a
-   normal setup.
 
 8. **Go through `OPEN-ITEMS.md` once** and mark what the release notes
    should name as known limits: no relay, Slurm versions other than

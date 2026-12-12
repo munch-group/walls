@@ -6,6 +6,12 @@
 - `walls doctor` shows a folder of the host `PATH` that is left out of a box (on most hosts `~/.local/bin`) as a note, not as FAIL.
 - The documentation has a technical page: how walls confines a box, route by route, and what stays open.
 
+### Known limits
+
+- A box with the host's network can reach what your account can reach (`apptainer.network = none` closes that, and leaves a box without network). A setting that lets a box reach a list of hosts only is not part of this release.
+- Slurm access was run for real on Slurm 25.11 only.
+- Of `sbatch --group`, the cases that need a Slurm that misbehaves (a release that fails, a line that is not answered) are covered by unit tests only.
+
 ## 0.4.1
 
 Released as 0.4.1; there was no release 0.4.0.
@@ -82,3 +88,4 @@ Going back is limited: 0.3.4 refuses to start on a `~/.walls/config.toml` that h
 - A job that Slurm accepted was reported as an internal error, and its record lost, when walls could not write the record.
 - A script file that could not be opened was reported with text supplied by the box.
 - The Slurm commands in a box died without a message when the broker was serving as many requests as it can and the request was large.
+- `slurm.partitions` accepts plain partition names only; an entry with other characters is refused when it is set.
