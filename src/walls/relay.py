@@ -24,6 +24,7 @@ on the list.  See ``RELAY-PLAN.md`` for the design and its limits.
 from __future__ import annotations
 
 import base64
+import errno
 import ipaddress
 import json
 import os
@@ -99,8 +100,10 @@ def parse_target(text: str) -> Tuple[str, int]:
     ValueError
         If the text is anything else.
     """
-    if not text.isascii():
-        raise ValueError("not plain ASCII")
+    if not text.isascii() or re.search(r"[^!-~]", text):
+        raise ValueError("not plain ASCII without spaces")
+    if "%" in text:
+        raise ValueError("an address with a zone (%) is not taken")
     if text.startswith("["):
         end = text.find("]:")
         if end < 0:
@@ -201,6 +204,7 @@ def parse_proxy(url: str) -> Proxy:
 
 def bypasses_proxy(host: str, no_proxy: str) -> bool:
     """Whether *host* is covered by a ``no_proxy`` value (names and name endings, ``*`` for all)."""
+    literal = ":" in host or re.fullmatch(r"[0-9.]+", host) is not None
     for entry in (e.strip().lower() for e in no_proxy.split(",")):
         if not entry:
             continue
@@ -208,14 +212,22 @@ def bypasses_proxy(host: str, no_proxy: str) -> bool:
             return True
         entry = entry.split(":", 1)[0] if entry.count(":") == 1 else entry
         bare = entry.lstrip(".")
-        if host == bare or host.endswith("." + bare):
+        if literal:
+            if host == entry.strip("[]"):       # an address is not a name: no ending of it is one
+                return True
+        elif host == bare or host.endswith("." + bare):
             return True
     return False
 
 
 def host_proxy(environ: Dict[str, str]) -> Tuple[Optional[str], str]:
-    """The https proxy and the ``no_proxy`` value of *environ*, as other programs read them."""
-    proxy = environ.get("https_proxy") or environ.get("HTTPS_PROXY") or None
+    """The proxy for https and the ``no_proxy`` value of *environ*, as other programs read them.
+
+    ``https_proxy`` first, then ``all_proxy``; ``http_proxy`` is for plain
+    http, which the relay does not carry.
+    """
+    proxy = (environ.get("https_proxy") or environ.get("HTTPS_PROXY") or environ.get("all_proxy")
+             or environ.get("ALL_PROXY") or None)
     return proxy, environ.get("no_proxy") or environ.get("NO_PROXY") or ""
 
 
@@ -228,7 +240,31 @@ def own_addresses() -> List[str]:
                 found.add(info[4][0].split("%")[0])
         except OSError:
             pass
+    # the address this host sends from (no packet is sent by a connect of a datagram socket)
+    for family, far in ((socket.AF_INET, "192.0.2.1"), (socket.AF_INET6, "2001:db8::1")):
+        try:
+            with socket.socket(family, socket.SOCK_DGRAM) as probe:
+                probe.connect((far, 9))
+                found.add(probe.getsockname()[0].split("%")[0])
+        except OSError:
+            pass
+    try:                                    # and the IPv6 addresses of all its interfaces
+        with open("/proc/net/if_inet6") as fh:
+            for line in fh:
+                digits = line.split()[0]
+                found.add(str(ipaddress.IPv6Address(":".join(digits[i:i + 4] for i in range(0, 32, 4)))))
+    except (OSError, ValueError, IndexError):
+        pass
     return sorted(found)
+
+
+def _carried(ip: "ipaddress.IPv6Address") -> List["ipaddress.IPv4Address"]:
+    """The IPv4 addresses an IPv6 address stands for (mapped, NAT64, 6to4, Teredo, compatible)."""
+    carried = [ip.ipv4_mapped, ip.sixtofour, *(ip.teredo or ())]
+    number = int(ip)
+    if ip in ipaddress.IPv6Network("64:ff9b::/96") or (number >> 32 == 0 and number > 1):
+        carried.append(ipaddress.IPv4Address(number & 0xFFFFFFFF))
+    return [c for c in carried if c is not None]
 
 
 def address_refusal(address: str, own: Sequence[str] = ()) -> Optional[str]:
@@ -242,12 +278,16 @@ def address_refusal(address: str, own: Sequence[str] = ()) -> Optional[str]:
         ip = ipaddress.ip_address(address.split("%")[0])
     except ValueError:
         return "not an address"
+    inner = _carried(ip) if isinstance(ip, ipaddress.IPv6Address) else []
+    for one in (ip, *inner):
+        if str(one) in own:
+            return "an address of this host"
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
-    if str(ip) in own:
-        return "an address of this host"
-    if not ip.is_global or ip.is_multicast:
-        return "not an address on the public internet"
+        ip = ip.ipv4_mapped                 # the mapped form is the IPv4 address itself
+        inner = []
+    for one in (ip, *inner):
+        if not one.is_global or one.is_multicast or getattr(one, "is_site_local", False):
+            return "not an address on the public internet"
     return None
 
 
@@ -286,17 +326,32 @@ class Relay:
         while True:
             try:
                 conn, _ = listener.accept()
-            except OSError:
+            except OSError as exc:
+                if exc.errno in (errno.EMFILE, errno.ENFILE, errno.ENOBUFS, errno.ENOMEM, errno.EINTR,
+                                 errno.ECONNABORTED):
+                    time.sleep(0.2)         # out of something for now: the relay does not end over it
+                    continue
                 return
             if not self._slots.acquire(blocking=False):
                 # Said in a thread of its own, so that a box that leaves refused connections open
                 # does not hold up the accepting; when too many are being told, the rest are closed.
                 if self._refusals.acquire(blocking=False):
-                    threading.Thread(target=self._turn_away, args=(conn,), daemon=True).start()
+                    self._start(self._turn_away, conn, self._refusals)
                 else:
                     conn.close()
                 continue
-            threading.Thread(target=self._handle, args=(conn,), daemon=True).start()
+            self._start(self._handle, conn, self._slots)
+
+    def _start(self, target, conn: socket.socket, place: threading.BoundedSemaphore) -> None:
+        """Serve *conn* in a thread; when none can be started, close it and give the place back."""
+        try:
+            threading.Thread(target=target, args=(conn,), daemon=True).start()
+        except RuntimeError:                # no thread to be had (a limit on processes): this one is dropped
+            try:
+                conn.close()
+            except OSError:
+                pass
+            place.release()
 
     def _turn_away(self, conn: socket.socket) -> None:
         """Tell one connection that there are too many, and close it."""
@@ -311,8 +366,8 @@ class Relay:
         try:
             header, rest = _read_header(conn, HEADER_DEADLINE)
             host, port = parse_connect(header)
-            onward = self.open(host, port)
-            conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+            onward, first = self.open(host, port)
+            conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n" + first)
             if rest:
                 onward.sendall(rest)        # held back until the onward connection stands
             _join(conn, onward)
@@ -329,8 +384,14 @@ class Relay:
                         pass
             self._slots.release()
 
-    def open(self, host: str, port: int) -> socket.socket:
+    def open(self, host: str, port: int) -> Tuple[socket.socket, bytes]:
         """Connect onward to a target of a box, if the list has it.
+
+        Returns
+        -------
+        :
+            The connection, and what the target has sent already (a server
+            that speaks first, through the site's proxy).
 
         Raises
         ------
@@ -344,9 +405,9 @@ class Relay:
             raise Refused(403, "not on the list (network.allow)")
         if self.proxy is not None and not bypasses_proxy(host, self.no_proxy):
             return self._through_proxy(entry)
-        return self._direct(host, port, literal)
+        return self._direct(host, port, literal), b""
 
-    def _through_proxy(self, entry: str) -> socket.socket:
+    def _through_proxy(self, entry: str) -> Tuple[socket.socket, bytes]:
         assert self.proxy is not None
         try:
             sock = socket.create_connection((self.proxy.host, self.proxy.port), timeout=CONNECT_TIMEOUT)
@@ -358,11 +419,11 @@ class Relay:
                 request += f"Proxy-Authorization: {self.proxy.authorization}\r\n"
             sock.sendall((request + "\r\n").encode("ascii"))
             header, rest = _read_header(sock, HEADER_DEADLINE)
-            if rest or not re.match(rb"HTTP/1\.[01] 200( |\r|\Z)", header):
+            if not re.match(rb"HTTP/1\.[01] 200( |\r|\Z)", header):
                 # the proxy's own text (a 407 with a realm, an error page) is not for the box
                 raise Refused(502, "the site's proxy did not make the connection")
             sock.settimeout(None)
-            return sock
+            return sock, rest               # after a 200, what follows is the target's
         except (OSError, Refused) as exc:
             sock.close()
             if isinstance(exc, Refused):
@@ -386,6 +447,9 @@ class Relay:
         for family, address in addresses:
             try:
                 sock = socket.socket(family, socket.SOCK_STREAM)
+            except OSError:
+                continue                    # a kind of address this host does not have
+            try:
                 sock.settimeout(CONNECT_TIMEOUT)
                 sock.connect((address, port))       # the address that was checked, not the name again
                 sock.settimeout(None)
@@ -614,7 +678,8 @@ def start(allow: Sequence[str], environ: Dict[str, str], avoid: Sequence[str] = 
         parse_proxy(proxy)                  # refuse here, with the reason, what the relay could not use
     folder = make_folder(avoid)
     read_end, write_end = os.pipe()
-    code = ("import sys; sys.path.insert(0, sys.argv[1]); "
+    # appended: nothing beside walls in that folder comes before the standard library
+    code = ("import sys; sys.path.append(sys.argv[1]); "
             "from walls.relay import main; main(int(sys.argv[2]))")
     parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     try:

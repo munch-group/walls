@@ -2,6 +2,17 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## 0.4.4 (not yet released)
+
+- New value `relay` for the global setting `apptainer.network`, and a new global list `network.allow`: a box without network that can connect to the `host:port` entries of the list and to nothing else. walls runs a relay on the host for each box and points the box's proxy variables at it. Not on the list means refused: other hosts, other ports of a listed host, IP addresses in place of names, plain http; there are no wildcards, and the list is empty until you fill it. On a host with a proxy the relay goes through it. The box of a job has no network. `relay` is refused with `--no-private-pid` and needs perl in the image. See "Network" in the overview and "The relay" in the technical page.
+- A job is no longer handed proxy variables that point at its box's relay.
+
+### Known limits
+
+- A box under `relay` can still send what it reads to any host on the list that takes uploads; `none` is the setting for a box that must send nothing.
+- The relay was run for real on compute nodes that reach the internet through a site proxy. Its direct path (a host without a proxy) is covered by unit tests only, and so is a listed name that resolves to an address of the host.
+- Claude Code itself was not yet run under the relay.
+
 ## 0.4.3 (2026-12-12)
 
 The same as 0.4.2. Version 0.4.2 reached PyPI only: its conda package was not built, because the release workflow had an error, which this release corrects.

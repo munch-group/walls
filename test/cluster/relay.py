@@ -25,7 +25,6 @@ import sys
 import threading
 import time
 
-os.environ["WALLS_UNFINISHED_RELAY"] = "1"       # the setting is refused without it until the relay is released
 directory = os.path.realpath(sys.argv[1])
 home = os.path.join(directory, "wallshome")
 proj = os.path.join(directory, "proj")

@@ -1,6 +1,6 @@
 # A network relay for boxes without network (plan C22)
 
-Status: being built since 2026-12-13. The owner decided R1 to R8 that day
+Status: built, reviewed and run for real on 2026-12-12; the setting is on offer from the release after 0.4.3. What was not run is in `OPEN-ITEMS.md`; step 3 fell away with decision R5. Earlier status: being built since 2026-12-13 (a date written a day ahead). The owner decided R1 to R8 that day
 (table at the end). One hostile review was made of the first draft
 (2026-12-11); its twelve findings are worked in. Where a section below
 differs from the decisions (jobs, R5), the decisions hold.

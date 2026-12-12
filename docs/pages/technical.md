@@ -365,12 +365,70 @@ needs an API over the network, Claude Code included, cannot run in such a
 box. `walls claude install --with-network` runs that one download with
 network, after a question.
 
-So today a box has all of the network or none. That is the remaining
-vulnerability: to run an agent you must choose all.
+- **`apptainer.network = relay`** (global) is the setting in between: a
+  box without network that can reach the hosts you list in
+  `network.allow`, and nothing else. How it works is in the next section.
 
-### How it can be covered
+### The relay
 
-**Without new code:**
+With `apptainer.network = relay` a box is started with no network, as
+under `none`, and walls runs a relay for it on the host:
+
+- **A process of its own, beside the box.** walls starts the relay before
+  the box and it ends with walls: it holds a pipe from walls and ends
+  when the pipe closes, however walls went. It runs walls' own code with
+  Python's standard library only.
+- **A socket file is the only way to it.** The relay listens on a unix
+  socket in a fresh folder of its own (mode 0700, in the temporary
+  folder). The folder is made outside everything the box gets mounted and
+  outside what any box can write. Two parts of it are mounted read-only in
+  the box: `/walls/net/run` with the socket and nothing else, and
+  `/walls/net/bin` with `walls-net`.
+- **In the box, an ordinary proxy.** `walls-net`, a small perl program,
+  listens on the box's own `127.0.0.1:3128` and passes each connection to
+  the socket. The box's proxy variables point there, so programs that use
+  an HTTP proxy work unchanged. `walls-net` holds no rule; a box that
+  talks to the socket itself gains nothing.
+- **The rule is on the host.** The relay takes one kind of request,
+  `CONNECT host:port`, and carries it out only when `host:port` is an
+  entry of `network.allow`, compared as text: no wildcards, no other port
+  of a listed host, no IP address in place of a listed name. Plain http
+  is refused (405), everything not on the list gets the same 403. The
+  list is global and empty until you fill it; a box cannot change it, as
+  it cannot write the configuration.
+- **Onward through the site's proxy when the host has one**
+  (`https_proxy`, else `all_proxy`), and never around it: if the proxy
+  does not make the connection, the box gets a 502, not a direct
+  connection. The proxy's own text does not reach the box, and a login in
+  the proxy address stays with the relay: it is given to the relay over a
+  pipe, so it is in no command line and no environment, and the box's
+  variables hold no login.
+- **Directly otherwise.** The relay resolves the name itself, refuses it
+  when any of its addresses is loopback, private, link-local, an address
+  of the host, or an IPv6 form that carries such an address, and connects
+  to the address it checked, not to the name again. An IP address that
+  you put on the list yourself is connected to as it stands.
+- **Bounds.** 64 connections at once; a request must be complete within
+  30 seconds; a connection that stands may stay open for long, as an API
+  connection does.
+- **Jobs.** The box of a job that a relay box submits has no network and
+  no relay, as under `none`, and is not handed the box's proxy variables.
+- **Refused** in a box that shares the host's processes
+  (`--no-private-pid`), where the box could reach the relay process
+  itself, when the image has no perl, and when the host's proxy is not an
+  `http://` one. `apptainer.extra_args` may not name a network option.
+
+**What the relay covers and what it does not.** It closes the first
+problem: a box can no longer reach your own services or the site's
+machines. It narrows the second and does not close it. Any allowed host
+that takes uploads is a place to send files, and an API host is one, under
+somebody else's key too. A box that must not be able to send anything away
+needs `none`. The relay also trusts the site's proxy to connect to the
+host it is asked for, and it carries https and other protocols that work
+through `CONNECT`; `git` and `ssh` over port 22 work only where the
+site's proxy passes that port and the program is told to use the proxy.
+
+### Without a setting
 
 - Do not run services that act without a token on a host where a box is
   running. Check with `walls doctor`.
@@ -379,31 +437,3 @@ vulnerability: to run an agent you must choose all.
   holds fewer of your long-running services.
 - Use `apptainer.network = none` for work that needs no network, such as
   computation and jobs.
-
-**With a relay.** The planned cover is a box without network that can
-reach only the hosts you list. The design is in `RELAY-PLAN.md` in the
-repository. It is reviewed and not built. In short:
-
-- The box is started with no network, as under `none`.
-- walls starts a relay process on the host, beside the box. It listens on
-  a unix socket in a folder of its own, mounted read-only in the box. A
-  socket file works across the network wall, as the Slurm broker's does.
-- In the box a small program listens on `127.0.0.1` and passes
-  connections to the socket. The box's proxy variables point to it, so
-  programs use it as an ordinary HTTP proxy.
-- The relay accepts only `CONNECT host:port` for entries on a list in the
-  global configuration, such as `api.anthropic.com:443`. Everything else
-  is refused. The rule is on the host, where the box cannot change it.
-- Onward, the relay connects directly, refusing loopback and private
-  addresses, or through the site's proxy. A proxy login stays with the
-  relay and never reaches the box.
-
-Both parts were measured to work on one cluster without root: a box with
-no network, and a relay through a socket file in a mounted folder.
-
-**What the relay would and would not cover.** It closes the first
-problem: a box could no longer reach your own services or the site's
-machines. It narrows the second and does not close it. Any allowed host
-that takes uploads is a place to send files, and an API host is one, under
-somebody else's key too. A box that must not be able to send anything away
-needs `none`.

@@ -19,11 +19,6 @@ from walls.cli import walls
 from walls.launch import LaunchError, build_command
 
 
-@pytest.fixture(autouse=True)
-def unfinished_relay(monkeypatch):
-    """The relay is not released yet: the setting is accepted only with this switch."""
-    monkeypatch.setenv(C.RELAY_SWITCH, "1")
-
 
 # --- reading targets and requests ------------------------------------------
 
@@ -74,7 +69,12 @@ def test_proxy_address_and_no_proxy() -> None:
     assert R.bypasses_proxy("site.example", "site.example:8080") and R.bypasses_proxy("x.y", "*")
     assert not R.bypasses_proxy("notsite.example", "site.example") and not R.bypasses_proxy("a.b", "")
     assert R.host_proxy({"HTTPS_PROXY": "http://p:1", "no_proxy": "x"}) == ("http://p:1", "x")
-    assert R.host_proxy({"http_proxy": "http://p:1"}) == (None, "")     # only the https proxy counts
+    assert R.host_proxy({"http_proxy": "http://p:1"}) == (None, "")     # the proxy for plain http does not count
+    assert R.host_proxy({"ALL_PROXY": "http://a:1"}) == ("http://a:1", "")
+    assert R.host_proxy({"all_proxy": "http://a:1", "https_proxy": "http://p:1"})[0] == "http://p:1"
+    # an address is matched whole: no ending of it is a name
+    assert not R.bypasses_proxy("93.184.216.34", "34,.34,216.34") and R.bypasses_proxy("93.184.216.34", "93.184.216.34")
+    assert R.bypasses_proxy("2001:db8::1", "[2001:db8::1]") and not R.bypasses_proxy("2001:db8::1", "1")
 
 
 @pytest.mark.parametrize("address,refused", [
@@ -228,11 +228,13 @@ def test_what_the_proxy_says_does_not_reach_the_box(tmp_path: Path) -> None:
     path = served(R.Relay(["allowed.example:443"], R.Proxy("127.0.0.1", refusing.port)), tmp_path)
     got = ask(path, b"CONNECT allowed.example:443 HTTP/1.1\r\n\r\n")
     assert got.startswith(b"HTTP/1.1 502 walls relay") and b"realm" not in got and b"site's own" not in got
-    # an answer that goes on after its header is not trusted either
-    chatty = FakeProxy(b"HTTP/1.1 200 OK\r\n\r\nextra bytes of the proxy")
+    # after a 200 the connection stands: what follows is the target's (a server that speaks first),
+    # and the box gets walls' own status line, not the proxy's
+    chatty = FakeProxy(b"HTTP/1.1 200 OK\r\nVia: the-site-proxy\r\n\r\nfirst bytes of the target")
     (tmp_path / "b").mkdir()
     path = served(R.Relay(["allowed.example:443"], R.Proxy("127.0.0.1", chatty.port)), tmp_path / "b")
-    assert ask(path, b"CONNECT allowed.example:443 HTTP/1.1\r\n\r\n").startswith(b"HTTP/1.1 502")
+    got = ask(path, b"CONNECT allowed.example:443 HTTP/1.1\r\n\r\n")
+    assert got.startswith(b"HTTP/1.1 200 Connection established\r\n\r\nfirst bytes of the target") and b"Via" not in got
     # a proxy that is not there: no fallback to a direct connection
     gone = socket.socket()
     gone.bind(("127.0.0.1", 0))
@@ -346,6 +348,91 @@ def test_refused_connections_left_open_do_not_hold_up_the_relay(tmp_path: Path, 
     assert answer == b"" or answer.startswith(b"HTTP/1.1 503")
     for s in stuck:
         s.close()
+    answer, until = b"", time.monotonic() + 10        # and it serves again when they are gone
+    while not answer.startswith(b"HTTP/1.1 403") and time.monotonic() < until:
+        time.sleep(0.05)
+        try:
+            answer = ask(path, b"CONNECT other.example:443 HTTP/1.1\r\n\r\n")
+        except OSError:
+            answer = b""
+    assert answer.startswith(b"HTTP/1.1 403")
+
+
+# --- what the review of the relay found (2026-12-12) -------------------------
+
+def test_entries_with_a_zone_or_other_characters_are_refused() -> None:
+    for bad in ("[fe80::1%eth0]:443", "[fe80::1%x\r\nX: y]:443", "a b.example:443", "a.example:443\n", "a.example :443"):
+        with pytest.raises(ValueError):
+            R.check_entry(bad)
+
+
+def test_addresses_that_carry_another_are_checked_as_that_one() -> None:
+    for inner in ("64:ff9b::7f00:1", "64:ff9b::a00:1", "::10.0.0.1", "::127.0.0.1", "fec0::1", "2002:7f00:1::1",
+                  "2002:c0a8:101::1", "::ffff:10.1.2.3"):
+        assert R.address_refusal(inner), inner
+    assert R.address_refusal("64:ff9b::5db8:d822", own=["93.184.216.34"]) == "an address of this host"
+    for public in ("93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946", "::ffff:93.184.216.34"):
+        assert R.address_refusal(public) is None, public
+    assert all(":" in a or a.count(".") == 3 for a in R.own_addresses())
+
+
+def test_the_relay_goes_on_when_no_thread_can_be_started(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    relay = R.Relay(["allowed.example:443"])
+    path = served(relay, tmp_path)
+    real, failed = threading.Thread.start, []
+
+    def start(self):
+        if self._target == relay._handle and not failed:
+            failed.append(1)
+            raise RuntimeError("can't start new thread")
+        return real(self)
+
+    monkeypatch.setattr(threading.Thread, "start", start)
+    try:
+        first = ask(path, b"CONNECT other.example:443 HTTP/1.1\r\n\r\n")
+    except OSError:
+        first = b""
+    assert failed and first == b""                  # that one was dropped
+    assert ask(path, b"CONNECT other.example:443 HTTP/1.1\r\n\r\n").startswith(b"HTTP/1.1 403")
+    until = time.monotonic() + 5                    # and its place was given back
+    while relay._slots._value != R.MAX_CONNECTIONS and time.monotonic() < until:
+        time.sleep(0.05)
+    assert relay._slots._value == R.MAX_CONNECTIONS
+
+
+def test_an_address_family_the_host_lacks_is_passed_over(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    echo = Echo()
+    infos = [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2606:4700::1111", echo.port, 0, 0)),
+             (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", echo.port))]
+    relay = R.Relay([f"127.0.0.1:{echo.port}"], resolve=lambda *a, **kw: infos)
+    real = socket.socket
+
+    def no_v6(family=socket.AF_INET, *args, **kw):
+        if family == socket.AF_INET6:
+            raise OSError(97, "Address family not supported by protocol")
+        return real(family, *args, **kw)
+
+    monkeypatch.setattr(R.socket, "socket", no_v6)
+    sock, first = relay._direct("127.0.0.1", echo.port, True), b""
+    sock.close()
+
+
+def test_what_the_target_says_right_after_the_proxy_s_answer_reaches_the_box(tmp_path: Path) -> None:
+    """A server that speaks first (ssh): its first bytes can come in one piece with the proxy's 200."""
+    proxy = socket.socket()
+    proxy.bind(("127.0.0.1", 0))
+    proxy.listen(1)
+
+    def serve() -> None:
+        conn, _ = proxy.accept()
+        conn.recv(4096)
+        conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\nSSH-2.0-banner\r\n")
+        conn.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    relay = R.Relay(["git.example:22"], R.Proxy("127.0.0.1", proxy.getsockname()[1]))
+    got = ask(served(relay, tmp_path), b"CONNECT git.example:22 HTTP/1.1\r\n\r\n")
+    assert got == b"HTTP/1.1 200 Connection established\r\n\r\nSSH-2.0-banner\r\n"
 
 
 # --- the relay as a process -------------------------------------------------
@@ -438,8 +525,8 @@ def test_a_box_with_the_relay(env: dict) -> None:
     assert "secret" not in " ".join(box.argv) + " ".join(box.env().values())
     assert not any("login" in w for w in box.warnings)                           # the relay uses it; nothing is lost
     interactive = launch(env, raw, host, net_bin="/t/n/bin", net_run="/t/n/run")
-    assert interactive.argv[-5:] == ["perl", f"{R.BIN_IN_BOX}/walls-net", "bash", "--rcfile", interactive.argv[-2]] \
-        or interactive.argv[-6:-4] == ["perl", f"{R.BIN_IN_BOX}/walls-net"]
+    at = interactive.argv.index(str(interactive.image))
+    assert interactive.argv[at + 1:at + 4] == ["perl", f"{R.BIN_IN_BOX}/walls-net", "bash"]
 
 
 def test_without_a_relay_such_a_box_has_no_network(env: dict) -> None:
@@ -480,15 +567,44 @@ def test_downloads_need_the_flag(env: dict) -> None:
     assert said.exit_code != 0 and "--with-network" in said.output and "'relay'" in said.output
 
 
-def test_the_setting_is_refused_in_a_release(tmp_path, monkeypatch):
-    """Without the switch: not by 'config set', not from a configuration file."""
-    monkeypatch.delenv(C.RELAY_SWITCH)
-    monkeypatch.setenv("WALLS_HOME", str(tmp_path / "home"))
-    result = CliRunner().invoke(walls, ["config", "set", "apptainer.network", "relay", "--global"])
-    assert result.exit_code != 0 and "not available in this release" in result.output
-    written = tmp_path / "config.toml"                  # written by hand, or by an earlier walls
-    written.write_text('[apptainer]\nnetwork = "relay"\n')
-    with pytest.raises(C.ConfigError, match="not available in this release"):
-        C.load_raw(written)
-    result = CliRunner().invoke(walls, ["config", "set", "apptainer.network", "none", "--global"])
-    assert result.exit_code == 0, result.output
+
+def test_the_relay_s_folder_is_kept_out_of_everything_the_box_gets_mounted(env: dict, monkeypatch: pytest.MonkeyPatch,
+                                                                            tmp_path: Path) -> None:
+    """Mounts of the configuration and read-only ones count, not only the walled folder: a box (or a
+    job's box, which has the same mounts and no network) must not find the socket."""
+    from walls import broker as B
+    from walls import cli
+
+    data, ref = tmp_path / "data", tmp_path / "ref"
+    data.mkdir()
+    ref.mkdir()
+    cfg = C.effective({"mounts": {"workdir": "/work", "rw": [str(data)], "ro": [str(ref)]},
+                       "apptainer": {"network": "relay"}, "network": {"allow": ["a.example:443"]}}, str(env["proj"]))
+    seen = {}
+
+    def start(allow, environ, avoid=()):
+        seen["avoid"] = list(avoid)
+        raise R.RelayError("stopped here by the test")
+
+    def build(**kw):
+        kw.pop("relay", None)
+        return build_command(cfg, env["proj"], apptainer="apptainer",
+                             environ={"HOME": str(env["home"]), "PATH": "/usr/bin"}, **kw)
+
+    monkeypatch.setattr(R, "start", start)
+    monkeypatch.setattr(B, "image_has_perl", lambda *a, **kw: True)
+    with pytest.raises(LaunchError, match="stopped here"):
+        cli._start_relay(cfg, str(env["proj"]), build, False)
+    assert {str(data), str(ref), str(env["proj"])} <= set(seen["avoid"])
+    # and with a temporary folder inside a mount, no folder is made there
+    monkeypatch.undo()
+    monkeypatch.setenv("TMPDIR", str(ref / "tmp"))
+    (ref / "tmp").mkdir()
+    made = R.make_folder([str(ref)])
+    assert not str(made).startswith(str(ref))
+    import shutil
+    shutil.rmtree(made)
+    # an image without perl: said before anything is started
+    monkeypatch.setattr(B, "image_has_perl", lambda *a, **kw: False)
+    with pytest.raises(LaunchError, match="has no perl"):
+        cli._start_relay(cfg, str(env["proj"]), build, False)

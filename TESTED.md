@@ -40,6 +40,12 @@ process namespace of its own, which the front end here does not give),
 and a name on the list that resolves to an address of the host (unit tests
 only).
 
+Run again the same day after the fixes of the hostile review of the relay
+(the folder outside every mount, addresses that carry another, the
+accepting that goes on, bytes of the target behind the proxy's answer) and
+with the setting on offer without a switch: the same seven results, no
+connection to the host's listener.
+
 ## 2026-12-12: `sbatch --group FILE` from a box (group-submission.md)
 
 `python test/cluster/group.py DIR` on a compute node through `srun`.

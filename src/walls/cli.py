@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import os
+import shutil
 import re
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Callable, Dict, List, Optional, Sequence
 
 from . import selfcheck
 
@@ -266,7 +267,7 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
             # before the probes run a program from the image
             own_keyring(cfg["launch"]["allow_shared_keyring"])
         if cfg["apptainer"].get("network", "host") == "relay":
-            net.update(_start_relay(cfg, cwd, rw, dry_run))
+            net.update(_start_relay(cfg, cwd, build, dry_run))
         if cfg["slurm"]["enabled"]:
             from . import broker as B  # only needed for a box with Slurm access
 
@@ -733,16 +734,22 @@ _WITH_NETWORK_OPTION = click.option(
     help="With apptainer.network = none: run this one box with network. It runs programs from the box home.")
 
 
-def _start_relay(cfg: C.Config, cwd: str, rw: Sequence[str], dry_run: bool) -> Dict[str, str]:
+def _start_relay(cfg: C.Config, cwd: str, build: Callable[..., Launch], dry_run: bool) -> Dict[str, str]:
     """Start the network relay for a box about to be started; return its folders for the launch.
 
     The relay is a process of its own that ends when walls does (see
-    `walls.relay`); its folder is removed when walls exits.
+    `walls.relay`); its folder is removed when walls exits.  The folder is
+    made outside everything the box gets mounted (the walled folder, the
+    mounts of the configuration and of the command line, the folders of the
+    host ``PATH``) and outside what any box can write: a box that could
+    write it could replace the socket, and a job's box, which has the same
+    mounts and no network, could find the socket in it.
 
     Raises
     ------
     LaunchError
-        If the box would share the host's processes, or the relay cannot be started.
+        If the box would share the host's processes, its image has no perl
+        for ``walls-net``, or the relay cannot be started.
     """
     import atexit
 
@@ -753,10 +760,18 @@ def _start_relay(cfg: C.Config, cwd: str, rw: Sequence[str], dry_run: bool) -> D
         raise LaunchError(RELAY_SHARED_PID)
     if dry_run:
         return {"net_bin": "<relay folder>/bin", "net_run": "<relay folder>/run"}
+    probe = build(relay=False, command=("true",), aliases=[], host_prompt="")     # what the box gets mounted
+    from . import broker as B
+    apptainer = shutil.which(probe.argv[0]) or probe.argv[0]
+    if not B.image_has_perl(apptainer, probe.image, env=probe.env()):
+        raise LaunchError(f"apptainer.network is 'relay', but the image {probe.image} has no perl with the module "
+                          "IO::Socket::UNIX, which the program that connects a box to the relay needs. Use an "
+                          "image that has it.")
     places = [e.path for e in W.entries()]
+    mounted = [str(probe.cwd), *probe.mounts, *probe.path_mounts]
     try:
         running = R.start(cfg.get("network", {}).get("allow", []), dict(os.environ),
-                          avoid=[os.path.realpath(cwd), *map(os.path.realpath, rw), *places])
+                          avoid=[os.path.realpath(cwd), *map(os.path.realpath, mounted), *places])
     except R.RelayError as exc:
         raise LaunchError(str(exc)) from None
     atexit.register(running.close)
@@ -982,7 +997,8 @@ def config() -> None:
       paths.home, paths.work, paths.images   (global only)
       image.default, image.source, image.source_name
       apptainer.binary, apptainer.private_pid, apptainer.extra_args
-      apptainer.network        (global only: host or none)
+      apptainer.network        (global only: host, none or relay)
+      network.allow            (global only: host:port a box may reach with apptainer.network relay)
       mounts.ro, mounts.rw, mounts.workdir
       shell.import_aliases, shell.import_color_aliases, shell.prompt,
       shell.prompt_prefix, shell.env_pass

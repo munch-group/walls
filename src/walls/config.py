@@ -235,21 +235,6 @@ def parse_value(key: str, values: List[str]) -> Any:
     return v
 
 
-#: Set to 1 in walls' own environment (on the host) to try the unfinished network relay.
-RELAY_SWITCH = "WALLS_UNFINISHED_RELAY"
-
-
-def relay_available() -> bool:
-    """Whether ``apptainer.network = relay`` is accepted.
-
-    The relay (`walls.relay`, RELAY-PLAN.md) is built but not finished: a
-    release refuses the setting.  The switch `RELAY_SWITCH` in the
-    environment of walls on the host turns it on for its tests; a box
-    cannot set it, as it does not write the configuration either.
-    """
-    return os.environ.get(RELAY_SWITCH) == "1"
-
-
 def _check_format(key: str, value: str) -> None:
     """Check the format of a string value (or one list item) of *key*.
 
@@ -378,12 +363,8 @@ def validate_table(table: Dict[str, Any], where: str, folder: bool = False) -> N
                     check_extra_args(value)
                 except ConfigError as exc:
                     raise ConfigError(f"{where}: {exc}") from exc
-            if key == "apptainer.network" and value == "relay" and not relay_available():
-                raise ConfigError(f"{where}: {key} = 'relay' is not available in this release of walls "
-                                  "(the relay is not finished); use 'host' or 'none'")
             if key == "apptainer.network" and value not in ("host", "none", "relay"):
-                raise ConfigError(f"{where}: {key} must be 'host' or 'none'" if not relay_available()
-                                  else f"{where}: {key} must be 'host', 'none' or 'relay'")
+                raise ConfigError(f"{where}: {key} must be 'host', 'none' or 'relay'")
             if key == "mounts.workdir" and value != "host" and not value.startswith("/"):
                 raise ConfigError(
                     f"{where}: {key} must be 'host' or an absolute path"
