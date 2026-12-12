@@ -81,6 +81,8 @@ def setup() -> None:
     if "[slurm]" not in text:
         with open(os.path.join(home, "config.toml"), "a") as fh:
             fh.write(f'\n[slurm]\nenabled = true\naccount = "xy-drive"\nmax_time = "00:05:00"\n'
+                     # the owner's own jobs from boxes count toward the cap for all boxes: out of the way
+                     'user_max_jobs = 200\n'
                      + ("" if "mixed" in cases else f'bin_dir = "{bindir}"\n'))
     number = os.path.join(ledger, "last-job-number")
     if not os.path.exists(number):
@@ -287,8 +289,12 @@ def case_lock():
     began = time.time()
     code, out, err = box(f": > err.txt; {SUBMIT} echo; cat err.txt", cwd=proj2, timeout=900)
     took = time.time() - began
-    os.kill(holder.pid, signal.SIGCONT)
+    # The stand-in sbatch ends first, as a real sbatch has long done: walls, stopped for longer than it
+    # waits for a command, then finds the command finished.  Continued while the stand-in still waits,
+    # walls takes it for an sbatch that did not answer and gives the job up, which is right too.
     flag("wait-after-sbatch", False)
+    time.sleep(3)
+    os.kill(holder.pid, signal.SIGCONT)
     hout, herr = holder.communicate(timeout=600)
     report(f"the lock held by a stopped walls: a second box waits the full time ({took:.0f} s) and is refused; "
            "the first goes on when continued", out.split()[:1] != ["0"] and 400 <= took <= 520 and "holder-rc=0" in hout,

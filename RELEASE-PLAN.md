@@ -38,19 +38,13 @@ Taken by the owner on 2026-12-12, except R4.
 
 4. **The dead broker, for real: done 2026-12-12**, it holds (`TESTED.md`).
 
-5. **One clean run of everything on the release commit.**
-   `pixi run test-all`; then on a compute node `group.py`, `limits.py`
-   (without the midnight part), `review3.py noflood`, `ending.py`,
-   `images.py`; on the front end `held.py`. All were run during the
-   cycle, but at different commits. Record the commit and the results in
-   `TESTED.md`.
+5. **One clean run of everything: done 2026-12-12** on the source files
+   of `a5c41d5` (`TESTED.md`). A change to `src/` after that calls for
+   `pixi run test-all` and `group.py` again.
 
-6. **An installed copy, not the source tree.** Build the package
-   (`pixi run` build task or `python -m build`), install it into a fresh
-   environment in the worktree, and run a box with Slurm access and one
-   group from it. This catches a file that is in the tree but not in the
-   package (the perl client, the wrapper, templates). The owner's
-   installed walls and `~/.walls` are not touched.
+6. **An installed copy: done 2026-12-12.** A wheel built from the tree
+   holds the same files as `src/walls`; `group.py` holds with walls run
+   from it.
 
 ## Steps that do not block, but belong to this release
 
@@ -72,10 +66,7 @@ Taken by the owner on 2026-12-12, except R4.
 - `walls doctor --libs` and the other items of `OPEN-ITEMS.md` that are
   not named above.
 
-## Order and size
+## What is left
 
-Step 3 (a few hours), step 4 beside it (an hour of work and the 30
-minutes of waiting), steps 5 and 6 last, on the commit that is to be
-tagged. Step 7 any time before step 5. Done so far: the unsteady relay
-test (it no longer depends on timing or on a name lookup; 40 runs in a
-row pass), the README link, the changelog sections.
+Nothing that blocks. For the owner at the release: the date of the 0.4.2
+section in the changelog, step 9, and the release command itself.

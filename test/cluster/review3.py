@@ -46,7 +46,8 @@ def test_ids():
 
 
 with open(os.path.join(home, "config.toml"), "a") as fh:
-    fh.write('\n[slurm]\nenabled = true\naccount = "xy-drive"\nmax_time = "00:05:00"\n')
+    # user_max_jobs: the owner's own jobs from boxes count toward the cap for all boxes: out of the way
+    fh.write('\n[slurm]\nenabled = true\naccount = "xy-drive"\nmax_time = "00:05:00"\nuser_max_jobs = 200\n')
 os.makedirs(ledger, exist_ok=True)
 with open(os.path.join(ledger, "last-job-number"), "w") as fh:
     fh.write("930000\n")

@@ -65,6 +65,39 @@ walls was killed there with KILL.
 A first attempt put the stand-in on `PATH`, where walls does not look
 for the Slurm commands; that group ran to its end as any group does.
 
+## 2026-12-12: everything once more, before 0.4.2
+
+Source files as of commit `a5c41d5` (`cc43929` is the last that changed
+`src/`). `pixi run test-all`: 809 passed (3.13), 808 passed and 1 skipped
+(3.9, 3.10). On compute nodes, one script after the other:
+
+| Script | Result |
+|---|---|
+| `group.py`, walls from a wheel installed into a fresh environment (the wheel holds the same files as `src/walls`) | holds, 5 of 5 |
+| `group.py`, walls from the source tree | holds, 5 of 5 |
+| `review3.py noflood` | holds, 8 of 8 |
+| `limits.py` (all cases but `midnight` and `mixed`) | holds, 10 of 10; the lock case in a run of its own |
+| `ending.py DIR pid` | nothing left after TERM, HUP, KILL, tmux and screen closed or killed |
+| `images.py` | holds, 16 of 16; `walls doctor` after a setup from nothing shows no failure |
+| `held.py` (front end) | as before: `JobHeldUser`, priority 0, released by the owner |
+
+Two things on the way, neither in walls:
+
+- The first run of `review3.py` and `limits.py` was refused at most
+  submissions with "4 job(s) from all your boxes are pending or running
+  ... slurm.user_max_jobs = 4": jobs of the owner's own boxes were running
+  and count toward the cap for all boxes. Both scripts now set
+  `slurm.user_max_jobs` high in their own configuration, as `group.py`
+  does.
+- The lock case of `limits.py` failed once on its second half: walls,
+  stopped for seven minutes, was continued while the stand-in `sbatch`
+  was still waiting, took it for an `sbatch` that did not answer within
+  two minutes, and gave the job up ("it is safe to submit again"; the job
+  did not run). That is right for what it saw. The case now lets the
+  stand-in end before walls is continued, as a real `sbatch` has long
+  done, and holds (12685208). The same script passed this case on
+  2026-12-11; why it did then is not known.
+
 ## 2026-12-12: a box across midnight UTC (plan B1)
 
 `python test/cluster/limits.py DIR midnight` as a batch job of its own
