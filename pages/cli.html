@@ -135,6 +135,7 @@ ul.task-list li input[type="checkbox"] {
   <li><a href="#walls-doctor" id="toc-walls-doctor" class="nav-link" data-scroll-target="#walls-doctor"><code>walls doctor</code></a></li>
   <li><a href="#walls-image" id="toc-walls-image" class="nav-link" data-scroll-target="#walls-image"><code>walls image</code></a></li>
   <li><a href="#walls-job-run" id="toc-walls-job-run" class="nav-link" data-scroll-target="#walls-job-run"><code>walls job-run</code></a></li>
+  <li><a href="#walls-menu" id="toc-walls-menu" class="nav-link" data-scroll-target="#walls-menu"><code>walls menu</code></a></li>
   <li><a href="#walls-net" id="toc-walls-net" class="nav-link" data-scroll-target="#walls-net"><code>walls net</code></a></li>
   <li><a href="#walls-push" id="toc-walls-push" class="nav-link" data-scroll-target="#walls-push"><code>walls push</code></a></li>
   <li><a href="#walls-run" id="toc-walls-run" class="nav-link" data-scroll-target="#walls-run"><code>walls run</code></a></li>
@@ -236,22 +237,26 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <td>Run a job submitted from a box (called by the job itself, not by hand).</td>
 </tr>
 <tr class="even">
+<td><a href="#walls-menu"><code>walls menu</code></a></td>
+<td>Change the common settings by answering numbered questions.</td>
+</tr>
+<tr class="odd">
 <td><a href="#walls-net"><code>walls net</code></a></td>
 <td>Choose which hosts boxes reach, and see what they were refused.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><a href="#walls-push"><code>walls push</code></a></td>
 <td>Push BRANCH of a walled repository without running git in it.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><a href="#walls-run"><code>walls run</code></a></td>
 <td>Start a box in the current folder: <code>walls [DIRS...] [-- CMD...]</code>.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><a href="#walls-setup"><code>walls setup</code></a></td>
 <td>One-time setup: folders, config file, network, default image and Claude Code.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><a href="#walls-slurm"><code>walls slurm</code></a></td>
 <td>Look at the jobs that boxes have submitted to Slurm.</td>
 </tr>
@@ -338,27 +343,53 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <h3 class="anchored" data-anchor-id="walls-config"><code>walls config</code></h3>
 <pre class="console"><code>walls config [OPTIONS] COMMAND [ARGS]...</code></pre>
 <p>Show and change settings in ~/.walls/config.toml.</p>
-<pre class="text"><code>Keys:
-  paths.home, paths.work, paths.images   (global only)
-  image.default, image.source, image.source_name
-  apptainer.binary, apptainer.private_pid, apptainer.extra_args
-  apptainer.network        (global only: host, none or relay)
-  network.allow            (global only: host:port a box may reach with apptainer.network relay)
-  mounts.ro, mounts.rw, mounts.workdir
-  shell.import_aliases, shell.import_color_aliases, shell.prompt,
-  shell.prompt_prefix, shell.env_pass
-  path.mount_host_path, path.exclude
-  path.parents             (global only)
-  install.allow_writable   (global only)
-  launch.allow_shared_keyring   (global only)
-  claude.instructions      (tell Claude Code in a box that it is in one; default true)
-  push.allow_old_git            (global only)
-  slurm.enabled, slurm.max_jobs, slurm.max_submissions_per_day,
-  slurm.max_time, slurm.max_cpus, slurm.max_mem, slurm.max_array,
-  slurm.partitions, slurm.account,
-  slurm.user_max_jobs, slurm.user_max_submissions_per_day,
-  slurm.bin_dir, slurm.keep_days, slurm.allow_shared_pid   (global only)</code></pre>
-<p>Changes apply to the current folder only (--folder DIR for another one); add --global to make them apply to all folders. Folder settings are stored in the global file, never in the folder itself. Lists from both levels are combined.</p>
+<pre class="text"><code>Network:
+  apptainer.network                   How much of the network a box has  (host or none or relay; global)
+  network.allow                       The hosts a box can reach  (global)
+Folders:
+  mounts.ro                           More folders a box can read
+  mounts.rw                           More folders a box can write
+  mounts.workdir                      Where the walled folder is in the box
+  path.mount_host_path                Programs of this machine in a box
+  path.exclude                        PATH folders that are left out
+  path.parents                        Whole folders around PATH folders  (global)
+Slurm jobs:
+  slurm.enabled                       Slurm jobs from a box
+  slurm.max_jobs                      Most jobs at once, per folder
+  slurm.max_submissions_per_day       Most submissions a day, per folder
+  slurm.user_max_jobs                 Most jobs at once, all folders  (global)
+  slurm.user_max_submissions_per_day  Most submissions a day, all folders  (global)
+  slurm.max_time                      Longest time of a job
+  slurm.max_cpus                      Most CPUs of a job
+  slurm.max_mem                       Most memory of a job
+  slurm.max_array                     Most tasks in an array job
+  slurm.partitions                    Partitions a job may name
+  slurm.account                       The account jobs are charged to
+  slurm.keep_days                     Days a finished job's record is kept  (global)
+  slurm.bin_dir                       Where Slurm's programs are  (global)
+The shell in a box:
+  shell.import_aliases                Your aliases in a box
+  shell.import_color_aliases          Your colour aliases in a box
+  shell.prompt                        The prompt in a box
+  shell.prompt_prefix                 What marks the prompt of a box
+  shell.env_pass                      Environment variables a box gets
+Image and Claude Code:
+  image.default                       The image boxes start from
+  image.source                        Where the first image comes from
+  image.source_name                   The name the first image is kept under
+  claude.instructions                 Tell Claude that it is in a box
+Checks of walls, and where it keeps its files:
+  slurm.allow_shared_pid              Slurm in a box that shares the machine's processes  (global)
+  apptainer.private_pid               A process list of its own for a box
+  apptainer.binary                    The apptainer program
+  apptainer.extra_args                More arguments for apptainer
+  paths.home                          The home folder of boxes  (global)
+  paths.work                          The scratch folders of boxes  (global)
+  paths.images                        Where images are kept  (global)
+  install.allow_writable              Run walls from a folder a box can write  (global)
+  launch.allow_shared_keyring         Start a box that shares your session keyring  (global)
+  push.allow_old_git                  walls push with an old git  (global)</code></pre>
+<p>Changes apply to the current folder only (--folder DIR for another one); add --global to make them apply to all folders. Folder settings are stored in the global file, never in the folder itself. Lists from both levels are combined. 'walls menu' changes the common settings with questions.</p>
 <table class="caption-top table">
 <thead>
 <tr class="header">
@@ -804,6 +835,12 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <pre class="console"><code>walls job-run [OPTIONS] SPEC_DIR</code></pre>
 <p>Run a job submitted from a box (called by the job itself, not by hand).</p>
 <p>Takes <code>SPEC_DIR</code>.</p>
+</section>
+<section id="walls-menu" class="level3">
+<h3 class="anchored" data-anchor-id="walls-menu"><code>walls menu</code></h3>
+<pre class="console"><code>walls menu [OPTIONS]</code></pre>
+<p>Change the common settings by answering numbered questions.</p>
+<p>Network, folders, Slurm jobs, what a box is allowed and what it was refused, each as a short list to choose from. Every change is made by the walls command that does it, which is shown, so it can be typed again later. A change that weakens the wall takes the word 'yes'.</p>
 </section>
 <section id="walls-net" class="level3">
 <h3 class="anchored" data-anchor-id="walls-net"><code>walls net</code></h3>
