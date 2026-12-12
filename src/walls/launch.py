@@ -1019,7 +1019,7 @@ def prepare(launch: Launch) -> None:
         be tested, the box is started and Apptainer decides.
     """
     rw_mounts = [m for m, mode in launch.mounts.items() if mode == "rw" and m != str(launch.cwd)]
-    why = selfcheck.install_problem(hostenv.checker([launch.cwd, *rw_mounts]), rw_mounts,
+    why = selfcheck.install_problem(hostenv.checker([launch.cwd, *rw_mounts], cwd=False), rw_mounts,
                                     allow=launch.allow_writable_install)
     if why:
         raise LaunchError(why)

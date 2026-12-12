@@ -101,6 +101,22 @@ def test_a_box_is_not_started_from_such_an_installation(env, monkeypatch):
         prepare(launch)
 
 
+
+def test_the_folder_a_command_is_typed_in_does_not_count_when_the_box_gets_another(env, monkeypatch):
+    """'walls setup' typed in the home folder, with walls installed there: its box gets a folder of walls' own."""
+    monkeypatch.chdir(Path(SRC).parent)                                 # the installation is under the current folder
+    cfg = C.effective({}, str(env["proj"]))
+    cfg["mounts"]["workdir"] = "/work"
+    kw = dict(apptainer="apptainer", aliases=[], host_prompt="", user="u",
+              environ={"HOME": str(env["home"]), "PATH": ""})
+    with pytest.raises(LaunchError, match="image .* not found"):        # the next check: this one passed
+        prepare(build_command(cfg, env["proj"], **kw))
+    from click.testing import CliRunner
+    from walls.cli import walls
+    out = CliRunner().invoke(walls, ["net", "list"])                    # reads the list only: no box at all
+    assert out.exit_code == 0 and "a folder a box can write to" not in out.output, out.output
+
+
 # --- at the start of the command ---------------------------------------------------
 
 def run_walls(env, args, cwd, python_args=(), pythonpath=SRC):

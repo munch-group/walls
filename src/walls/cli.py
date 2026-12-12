@@ -508,7 +508,7 @@ def _net_state() -> tuple:
     from . import hostenv, selfcheck
 
     cfg = _cfg()
-    why = selfcheck.install_problem(hostenv.checker([]), [], allow=bool(cfg["install"]["allow_writable"]))
+    why = selfcheck.install_problem(hostenv.checker(cwd=False), [], allow=bool(cfg["install"]["allow_writable"]))
     if why:
         _fail(why)
     from . import presets as PR
