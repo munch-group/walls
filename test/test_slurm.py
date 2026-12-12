@@ -3279,3 +3279,25 @@ def test_marks_are_kept_fresh_and_an_old_mark_on_a_released_job_is_only_removed(
     # Slurm does not say: nothing is given up
     broker._run = lambda argv: (1, b"", b"") if "--format=%r" in argv else fake(argv)
     assert broker._usage(broker.live_jobs()).live == 1 and B.claim_state(second)[0] == "none"
+
+
+def test_a_group_does_not_hold_the_lock_longer_than_others_wait(broker, monkeypatch):
+    """Slurm answers slowly: the group is given up before another box would be told the lock is stuck."""
+    assert B.GROUP_LOCK_FOR < B.LOCK_WAIT and B.GROUP_LOCK_FOR >= 2 * B.COMMAND_TIMEOUT
+    fake, clock = broker.fake, [1000.0]
+    monkeypatch.setattr(B.time, "monotonic", lambda: clock[0])
+
+    def slow(argv):
+        if os.path.basename(argv[0]) == "sbatch":
+            clock[0] += 130.0
+        return fake(argv)
+
+    broker._run = slow
+    code, out, err = group(broker, "--wrap a\n--wrap b\n--wrap c\n", answer=True)
+    assert code == 75 and kind_of(err) == "later" and "line 3 of the group" in err and "too slowly" in err, err
+    assert len(fake.of("sbatch")) == 2 and ["/usr/bin/scancel", "501", "502"] in fake.of("scancel")
+    assert all(B.claim_state(d)[0] == "abandoned" for d in folders(broker)) and len(folders(broker)) == 2
+    clock[0] = 5000.0                                # and a group that is fast enough is not stopped
+    broker._run = fake
+    code, out, err = group(broker, "--wrap a\n--wrap b\n", answer=True)
+    assert code == 0, err

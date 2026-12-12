@@ -110,6 +110,10 @@ ABANDONED = "abandoned"
 #: release: the next count gives it up.
 GROUP_HELD = "group-held"
 GROUP_HELD_FOR = 1800.0
+#: Longest a group may hold the ledger lock, in seconds: shorter than `LOCK_WAIT`, so that another
+#: box waiting for the lock gets it and is not told that the lock is stuck.  A line is submitted
+#: only when one more `sbatch` (at most `COMMAND_TIMEOUT`) still fits.
+GROUP_LOCK_FOR = LOCK_WAIT - 60.0
 #: Memory a job gets per CPU when it asks for none, in megabytes (see `walls.slurm.plan_sbatch`).
 DEFAULT_MEM_PER_CPU = 1024
 #: Where a refusal points for the numbers behind it.
@@ -1549,9 +1553,17 @@ class Broker:
         slurm_said = b""
         try:
             with self._locked():
+                locked_at = time.monotonic()
                 self._check_unsettled(digest)
                 check(self.live_jobs(), after["ghosts"])  # type: ignore[arg-type]
                 for n, (plan, fixed, job_env) in enumerate(zip(plans, fixed_all, envs), 1):
+                    if n > 1 and time.monotonic() - locked_at + COMMAND_TIMEOUT > GROUP_LOCK_FOR:
+                        # other boxes wait for the lock: a group does not keep it longer than they wait
+                        failure = (n, b"", Refused(
+                            "Slurm answers too slowly for the whole group to be submitted in one go "
+                            f"({time.monotonic() - locked_at:.0f} seconds for the first {n - 1} line(s))",
+                            kind="later"))
+                        break
                     ids = {stand_in: done[line - 1][0] for stand_in, line in stand_ins.items() if line <= len(done)}
                     real = dataclasses.replace(plan, options=[_with_ids(o, ids) for o in plan.options])
                     _touch_marks(done)
