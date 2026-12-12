@@ -371,3 +371,18 @@ def test_a_dry_run_with_slurm_and_the_relay_writes_nothing(env: dict) -> None:
     assert shown.exit_code == 0, shown.output
     assert '"a.example:443"' in shown.output and "walls-limits" in shown.output
     assert not (env["home"] / ".walls/info").exists()
+
+
+def test_the_commands_in_the_overview_take_the_options_they_are_shown_with() -> None:
+    """`walls config get KEY --global` was in the overview; `get` has no such option."""
+    page = (Path(__file__).parent.parent / "docs/pages/overview.qmd").read_text()
+    config = walls.commands["config"].commands
+    seen = 0
+    for verb, rest in re.findall(r"walls config (get|set|add|remove|unset|show|edit)\b([^\n`]*)", page):
+        assert verb in config, verb
+        options = {o for p in config[verb].params for o in p.opts}
+        for option in re.findall(r"(?<![\w-])--[a-z-]+", rest.split("#")[0]):
+            seen += 1
+            assert option in options, f"walls config {verb} ... {option}"
+    assert seen > 5
+
