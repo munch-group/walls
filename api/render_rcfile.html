@@ -289,9 +289,15 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 <section id="walls.shellenv.render_rcfile" class="level1">
 <h1>render_rcfile</h1>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>walls.shellenv.render_rcfile(box, prompt, path_append<span class="op">=</span>(), aliases<span class="op">=</span>())</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>walls.shellenv.render_rcfile(</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    box,</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    prompt,</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    path_append<span class="op">=</span>(),</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    aliases<span class="op">=</span>(),</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    path_prepend<span class="op">=</span>(),</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Return the bash rcfile used inside a box.</p>
-<p>It sources the box home’s own <code>~/.bashrc</code> first (shared by all boxes), then sets the prompt, appends host <code>PATH</code> entries after the container’s own and defines imported aliases.</p>
+<p>It sources the box home’s own <code>~/.bashrc</code> first (shared by all boxes), then sets the prompt, appends host <code>PATH</code> entries after the container’s own and defines imported aliases. Entries in <em>path_prepend</em> (the Slurm commands of a box with Slurm access) go before everything else.</p>
 
 
 </section>

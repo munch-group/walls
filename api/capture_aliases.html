@@ -292,7 +292,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h1>capture_aliases</h1>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>walls.shellenv.capture_aliases(timeout<span class="op">=</span><span class="fl">10.0</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Return the <code>alias</code> definitions of the user’s interactive bash.</p>
-<p>Runs <code>bash -ic 'alias -p'</code> on the host (so <code>~/.bashrc</code> is read) and keeps only well-formed <code>alias name='value'</code> lines. Returns an empty list if bash fails or times out.</p>
 
 
 </section>

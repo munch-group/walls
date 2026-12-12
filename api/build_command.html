@@ -306,8 +306,16 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    environ<span class="op">=</span><span class="va">None</span>,</span>
 <span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    user<span class="op">=</span><span class="va">None</span>,</span>
 <span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    aliases<span class="op">=</span><span class="va">None</span>,</span>
-<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>Build (without side effects) the command that starts a box in <em>cwd</em>.</p>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    host_prompt<span class="op">=</span><span class="va">None</span>,</span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>    slurm_bin<span class="op">=</span><span class="va">None</span>,</span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>    slurm_run<span class="op">=</span><span class="va">None</span>,</span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>    net_bin<span class="op">=</span><span class="va">None</span>,</span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>    net_run<span class="op">=</span><span class="va">None</span>,</span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>    pass_env<span class="op">=</span><span class="va">True</span>,</span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>    inside_walls_home<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Build the command that starts a box in <em>cwd</em>.</p>
+<p>Nothing is started and nothing of the box is written. The one side effect is that the record of what boxes can write is filled from earlier versions’ files the first time (see <code>walls.walled.seed</code>): the checks made here ask that record.</p>
 <section id="parameters" class="level2 doc-section doc-section-parameters">
 <h2 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters">Parameters</h2>
 <dl>
@@ -317,7 +325,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </dd>
 <dt><code><span class="parameter-name"><strong>cwd</strong></span> <span class="parameter-annotation-sep">:</span> <span class="parameter-annotation"><a href="https://docs.python.org/3/library/os.html#module-os">os</a>.<a href="https://docs.python.org/3/library/os.html#os.PathLike">PathLike</a> | <a href="https://docs.python.org/3/library/stdtypes.html#str">str</a></span></code></dt>
 <dd>
-<p>The folder to wall in. It is mounted read-write at <code>/work</code>.</p>
+<p>The folder to wall in. It is mounted read-write at its own host path by default (<code>mounts.workdir = host</code>, so absolute paths match inside and outside the box), or at the absolute path given by <code>mounts.workdir</code>. A folder that cannot be mounted at its own path is refused with a <code>LaunchError</code>; there is no fallback.</p>
 </dd>
 <dt><code><span class="parameter-name"><strong>extra_ro</strong></span> <span class="parameter-annotation-sep">:</span> <span class="parameter-annotation"><a href="https://docs.python.org/3/library/typing.html#typing.Sequence">Sequence</a>[<a href="https://docs.python.org/3/library/stdtypes.html#str">str</a>]</span> <span class="parameter-default-sep">=</span> <span class="parameter-default">()</span></code></dt>
 <dd>
@@ -337,19 +345,47 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </dd>
 <dt><code><span class="parameter-name"><strong>apptainer</strong></span> <span class="parameter-annotation-sep">:</span> <span class="parameter-annotation"><a href="https://docs.python.org/3/library/typing.html#typing.Optional">Optional</a>[<a href="https://docs.python.org/3/library/stdtypes.html#str">str</a>]</span> <span class="parameter-default-sep">=</span> <span class="parameter-default">None</span></code></dt>
 <dd>
-<p>Overrides for the executable, the host environment, the user name and the imported aliases (mainly for testing). If <em>aliases</em> is None and <code>shell.import_aliases</code> is on, they are read from the host bash.</p>
+<p>Overrides for the executable, the host environment, the user name and the imported aliases (mainly for testing). If <em>aliases</em> is None and <code>shell.import_aliases</code> or <code>shell.import_color_aliases</code> is on, they are read from the host bash; with only the latter, just the aliases that add a colour option are kept.</p>
 </dd>
 <dt><code><span class="parameter-name"><strong>environ</strong></span> <span class="parameter-annotation-sep">:</span> <span class="parameter-annotation"><a href="https://docs.python.org/3/library/typing.html#typing.Optional">Optional</a>[<a href="https://docs.python.org/3/library/stdtypes.html#str">str</a>]</span> <span class="parameter-default-sep">=</span> <span class="parameter-default">None</span></code></dt>
 <dd>
-<p>Overrides for the executable, the host environment, the user name and the imported aliases (mainly for testing). If <em>aliases</em> is None and <code>shell.import_aliases</code> is on, they are read from the host bash.</p>
+<p>Overrides for the executable, the host environment, the user name and the imported aliases (mainly for testing). If <em>aliases</em> is None and <code>shell.import_aliases</code> or <code>shell.import_color_aliases</code> is on, they are read from the host bash; with only the latter, just the aliases that add a colour option are kept.</p>
 </dd>
 <dt><code><span class="parameter-name"><strong>user</strong></span> <span class="parameter-annotation-sep">:</span> <span class="parameter-annotation"><a href="https://docs.python.org/3/library/typing.html#typing.Optional">Optional</a>[<a href="https://docs.python.org/3/library/stdtypes.html#str">str</a>]</span> <span class="parameter-default-sep">=</span> <span class="parameter-default">None</span></code></dt>
 <dd>
-<p>Overrides for the executable, the host environment, the user name and the imported aliases (mainly for testing). If <em>aliases</em> is None and <code>shell.import_aliases</code> is on, they are read from the host bash.</p>
+<p>Overrides for the executable, the host environment, the user name and the imported aliases (mainly for testing). If <em>aliases</em> is None and <code>shell.import_aliases</code> or <code>shell.import_color_aliases</code> is on, they are read from the host bash; with only the latter, just the aliases that add a colour option are kept.</p>
 </dd>
 <dt><code><span class="parameter-name"><strong>aliases</strong></span> <span class="parameter-annotation-sep">:</span> <span class="parameter-annotation"><a href="https://docs.python.org/3/library/typing.html#typing.Optional">Optional</a>[<a href="https://docs.python.org/3/library/stdtypes.html#str">str</a>]</span> <span class="parameter-default-sep">=</span> <span class="parameter-default">None</span></code></dt>
 <dd>
-<p>Overrides for the executable, the host environment, the user name and the imported aliases (mainly for testing). If <em>aliases</em> is None and <code>shell.import_aliases</code> is on, they are read from the host bash.</p>
+<p>Overrides for the executable, the host environment, the user name and the imported aliases (mainly for testing). If <em>aliases</em> is None and <code>shell.import_aliases</code> or <code>shell.import_color_aliases</code> is on, they are read from the host bash; with only the latter, just the aliases that add a colour option are kept.</p>
+</dd>
+<dt><code><span class="parameter-name"><strong>host_prompt</strong></span> <span class="parameter-annotation-sep">:</span> <span class="parameter-annotation"><a href="https://docs.python.org/3/library/typing.html#typing.Optional">Optional</a>[<a href="https://docs.python.org/3/library/stdtypes.html#str">str</a>]</span> <span class="parameter-default-sep">=</span> <span class="parameter-default">None</span></code></dt>
+<dd>
+<p>The host’s <code>PS1</code> (mainly for testing). If None and <code>shell.prompt</code> is <code>host</code>, it is read from the host bash.</p>
+</dd>
+<dt><code><span class="parameter-name"><strong>slurm_bin</strong></span> <span class="parameter-annotation-sep">:</span> <span class="parameter-annotation"><a href="https://docs.python.org/3/library/typing.html#typing.Optional">Optional</a>[<a href="https://docs.python.org/3/library/stdtypes.html#str">str</a>]</span> <span class="parameter-default-sep">=</span> <span class="parameter-default">None</span></code></dt>
+<dd>
+<p>Host folders to mount read-only at <code>/walls/slurm/bin</code> (put first on the box <code>PATH</code>) and <code>/walls/slurm/run</code>: the Slurm commands of a box with Slurm access and the folder with the broker’s socket (see <code>walls.broker</code>).</p>
+</dd>
+<dt><code><span class="parameter-name"><strong>slurm_run</strong></span> <span class="parameter-annotation-sep">:</span> <span class="parameter-annotation"><a href="https://docs.python.org/3/library/typing.html#typing.Optional">Optional</a>[<a href="https://docs.python.org/3/library/stdtypes.html#str">str</a>]</span> <span class="parameter-default-sep">=</span> <span class="parameter-default">None</span></code></dt>
+<dd>
+<p>Host folders to mount read-only at <code>/walls/slurm/bin</code> (put first on the box <code>PATH</code>) and <code>/walls/slurm/run</code>: the Slurm commands of a box with Slurm access and the folder with the broker’s socket (see <code>walls.broker</code>).</p>
+</dd>
+<dt><code><span class="parameter-name"><strong>net_bin</strong></span> <span class="parameter-annotation-sep">:</span> <span class="parameter-annotation"><a href="https://docs.python.org/3/library/typing.html#typing.Optional">Optional</a>[<a href="https://docs.python.org/3/library/stdtypes.html#str">str</a>]</span> <span class="parameter-default-sep">=</span> <span class="parameter-default">None</span></code></dt>
+<dd>
+<p>With <code>apptainer.network = relay</code>: the host folders of a running relay (see <code>walls.relay</code>), mounted read-only at <code>/walls/net/bin</code> and <code>/walls/net/run</code>. Without them such a box has no network at all, which is what the box of a job gets.</p>
+</dd>
+<dt><code><span class="parameter-name"><strong>net_run</strong></span> <span class="parameter-annotation-sep">:</span> <span class="parameter-annotation"><a href="https://docs.python.org/3/library/typing.html#typing.Optional">Optional</a>[<a href="https://docs.python.org/3/library/stdtypes.html#str">str</a>]</span> <span class="parameter-default-sep">=</span> <span class="parameter-default">None</span></code></dt>
+<dd>
+<p>With <code>apptainer.network = relay</code>: the host folders of a running relay (see <code>walls.relay</code>), mounted read-only at <code>/walls/net/bin</code> and <code>/walls/net/run</code>. Without them such a box has no network at all, which is what the box of a job gets.</p>
+</dd>
+<dt><code><span class="parameter-name"><strong>pass_env</strong></span> <span class="parameter-annotation-sep">:</span> <span class="parameter-annotation"><a href="https://docs.python.org/3/library/functions.html#bool">bool</a></span> <span class="parameter-default-sep">=</span> <span class="parameter-default">True</span></code></dt>
+<dd>
+<p>If False, the variables in <code>shell.env_pass</code> are not passed in (a batch job has no terminal to take them from).</p>
+</dd>
+<dt><code><span class="parameter-name"><strong>inside_walls_home</strong></span> <span class="parameter-annotation-sep">:</span> <span class="parameter-annotation"><a href="https://docs.python.org/3/library/functions.html#bool">bool</a></span> <span class="parameter-default-sep">=</span> <span class="parameter-default">False</span></code></dt>
+<dd>
+<p>True when <em>cwd</em> is a folder of walls’ own inside <code>WALLS_HOME</code> (the one <code>walls setup</code> works in); any other folder there is refused.</p>
 </dd>
 </dl>
 </section>

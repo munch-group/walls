@@ -71,6 +71,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../site_libs/quarto-search/fuse.min.js"></script>
 <script src="../site_libs/quarto-search/quarto-search.js"></script>
 <meta name="quarto:offset" content="../">
+<link href="../pages/technical.html" rel="next">
 <script src="../site_libs/quarto-html/quarto.js" type="module"></script>
 <script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
 <script src="../site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
@@ -176,6 +177,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
  <span class="menu-text">Overview</span></a>
   </div>
 </li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../pages/technical.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">How walls works</span></a>
+  </div>
+</li>
     </ul>
     </div>
 </nav>
@@ -189,7 +196,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#installation" id="toc-installation" class="nav-link active" data-scroll-target="#installation">Installation</a></li>
   <li><a href="#quick-start" id="toc-quick-start" class="nav-link" data-scroll-target="#quick-start">Quick start</a></li>
   <li><a href="#claude-code" id="toc-claude-code" class="nav-link" data-scroll-target="#claude-code">Claude Code</a></li>
-  <li><a href="#inside-the-walls" id="toc-inside-the-walls" class="nav-link" data-scroll-target="#inside-the-walls">Inside the walls</a></li>
   <li><a href="#settings" id="toc-settings" class="nav-link" data-scroll-target="#settings">Settings</a></li>
   <li><a href="#shell-in-a-box" id="toc-shell-in-a-box" class="nav-link" data-scroll-target="#shell-in-a-box">Shell in a box</a></li>
   <li><a href="#walled-git-repos" id="toc-walled-git-repos" class="nav-link" data-scroll-target="#walled-git-repos">Walled git repos</a></li>
@@ -249,7 +255,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 </div>
-<p><code>walls</code> is not yet on PyPI or the munch-group conda channel, so for now install it from GitHub with <code>pip</code>.</p>
 </section>
 <section id="quick-start" class="level2">
 <h2 class="anchored" data-anchor-id="quick-start">Quick start</h2>
@@ -265,9 +270,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>Walls is made to run Claude Code safely. If you add the line below to your <code>~/.bashrc</code>, <code>claude</code> always runs inside <code>walls</code>:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="bu">alias</span> claude=<span class="st">'srun -t 7-00:00:00 --mem-per-cpu 8G -J claude-$(date +"%F-%H:%M:%S") --pty walls -- claude'</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Replace <code>claude</code> with <code>pixi run claude</code> to run <code>claude</code> in a pixi environment defined in the folder. To run your walled claude under a particular Slurm account, you run <code>SLURM_ACCOUNT=account-name claude</code>, or add <code>export SLURM_ACCOUNT=account-name</code> to your <code>~/.bashrc</code>.</p>
-</section>
-<section id="inside-the-walls" class="level2">
-<h2 class="anchored" data-anchor-id="inside-the-walls">Inside the walls</h2>
 </section>
 <section id="settings" class="level2">
 <h2 class="anchored" data-anchor-id="settings">Settings</h2>
@@ -539,9 +541,32 @@ day_ends=2026-12-11T00:00:00+00:00</code></pre>
 </section>
 <section id="submitting-jobs-that-belong-together" class="level3">
 <h3 class="anchored" data-anchor-id="submitting-jobs-that-belong-together">Submitting jobs that belong together</h3>
-<p>There is no way to submit several jobs as “all or none”. Where two runs must both be accepted or neither, such as a baseline and a candidate, submit them as one array and let the task number choose:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="ex">sbatch</span> <span class="at">--array</span><span class="op">=</span>0-1 <span class="at">--wrap</span> <span class="st">'if [ "$SLURM_ARRAY_TASK_ID" = 0 ]; then ./baseline.sh; else ./candidate.sh; fi'</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>An array is accepted or refused as a whole. What this costs: all tasks get the same time limit, memory and CPUs; the array must fit <code>max_tasks_per_submission</code> and <code>jobs_left</code>; and gwf cannot use it, as it submits one job per target.</p>
+<p>Where several jobs must all be accepted or none, such as a baseline and a candidate, or a job and the one that depends on it, write one <code>sbatch</code> command line per line in a file and submit the file:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span> <span class="op">&gt;</span> gate.txt <span class="op">&lt;&lt;'END'</span></span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="st"># a baseline and a candidate, and a comparison when both are done</span></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --time=10 --mem=1G baseline.sh</span></span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --time=10 --mem=1G candidate.sh</span></span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --dependency=afterok:%1:%2 --wrap './compare.sh'</span></span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a><span class="op">END</span></span>
+<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a><span class="ex">sbatch</span> <span class="at">--parsable</span> <span class="at">--group</span> gate.txt</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<pre><code>4071
+4072
+4073</code></pre>
+<p>Either every line becomes a job or none does. On success <code>sbatch</code> prints one job id per line of the file, in order (with <code>--parsable</code> the bare ids, otherwise <code>Submitted batch job ID</code> for each).</p>
+<p>A line holds what you would type after <code>sbatch</code>: options, then a script and its arguments, or <code>--wrap</code>. The word <code>sbatch</code> in front may be left out. Empty lines and lines that start with <code>#</code> are skipped. In <code>--dependency</code>, <code>%1</code> stands for the job of line 1, <code>%2</code> for the job of line 2, and so on; a line can name only lines before it.</p>
+<p>Every line is checked as a submission of its own, and all lines together are held against <code>jobs_left</code> and <code>submissions_left</code>, before anything is submitted. Each line counts as one submission. A refusal names the line it is about:</p>
+<pre><code>walls: refused (never): sbatch: line 2 of the group: the job asks for a time limit of 10:00:00, over the limit ...</code></pre>
+<p><code>sbatch --test-only --group FILE</code> makes the same checks and asks Slurm about each line, and submits and counts nothing.</p>
+<p>When a line fails after earlier lines were submitted (Slurm rejects it, or does not answer), the earlier jobs are stopped before they run and the answer says so. Nothing of the group has run by then: walls submits the lines held and releases them together once Slurm has taken every one. The stopped jobs still count as submissions of the day; lines that were never submitted do not.</p>
+<p>What a group cannot do:</p>
+<ul>
+<li>Beside <code>--group</code>, only <code>--parsable</code> and <code>--test-only</code> are accepted. Options for the jobs go on the lines: <code>sbatch --time=5 --group FILE</code> is refused.</li>
+<li>A line cannot use <code>--wait</code>. To wait for a group, look with <code>squeue</code> or <code>sacct</code> for the ids, or add a last line that depends on the others.</li>
+<li><code>%N</code> is read on the line, not in a <code>#SBATCH</code> line of a script.</li>
+<li>A group has at most 32 lines, and its file and scripts together at most 8 MiB.</li>
+<li>When Slurm answers so slowly that the lines cannot all be submitted within six minutes, the group is refused with <code>later</code>, and what was submitted of it is stopped.</li>
+</ul>
+<p>If walls itself ends between submitting the lines and releasing them (the box was closed at that moment), the jobs stay held. They count against <code>jobs_left</code> for 30 minutes; after that they are given up, and cancelled at the next submission.</p>
 </section>
 <section id="what-else-differs-from-plain-slurm" class="level3">
 <h3 class="anchored" data-anchor-id="what-else-differs-from-plain-slurm">What else differs from plain Slurm</h3>
@@ -1042,6 +1067,15 @@ Note
   <script type="application/javascript">
   window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
   </script>
+<nav class="page-navigation" aria-label="Page">
+  <div class="nav-page nav-page-previous">
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../pages/technical.html" class="pagination-link" aria-label="How walls works">
+        <span class="nav-page-text">How walls works</span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
 </div> <!-- /content -->
 
 
