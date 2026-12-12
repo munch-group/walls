@@ -294,6 +294,10 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <td><code>--private-pid / --no-private-pid</code></td>
 <td>Override apptainer.private_pid for the box this command runs in.</td>
 </tr>
+<tr class="even">
+<td><code>--with-network</code></td>
+<td>With apptainer.network = none: run this one box with network. It runs programs from the box home.</td>
+</tr>
 </tbody>
 </table>
 </section>
@@ -317,6 +321,10 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <td><code>--private-pid / --no-private-pid</code></td>
 <td>Override apptainer.private_pid for the box this command runs in.</td>
 </tr>
+<tr class="even">
+<td><code>--with-network</code></td>
+<td>With apptainer.network = none: run this one box with network. It runs programs from the box home.</td>
+</tr>
 </tbody>
 </table>
 </section>
@@ -329,16 +337,20 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
   paths.home, paths.work, paths.images   (global only)
   image.default, image.source, image.source_name
   apptainer.binary, apptainer.private_pid, apptainer.extra_args
+  apptainer.network        (global only: host or none)
   mounts.ro, mounts.rw, mounts.workdir
   shell.import_aliases, shell.import_color_aliases, shell.prompt,
   shell.prompt_prefix, shell.env_pass
   path.mount_host_path, path.exclude
+  path.parents             (global only)
   install.allow_writable   (global only)
+  launch.allow_shared_keyring   (global only)
+  push.allow_old_git            (global only)
   slurm.enabled, slurm.max_jobs, slurm.max_submissions_per_day,
   slurm.max_time, slurm.max_cpus, slurm.max_mem, slurm.max_array,
   slurm.partitions, slurm.account,
   slurm.user_max_jobs, slurm.user_max_submissions_per_day,
-  slurm.bin_dir, slurm.keep_days   (global only)</code></pre>
+  slurm.bin_dir, slurm.keep_days, slurm.allow_shared_pid   (global only)</code></pre>
 <p>Changes apply to the current folder only (--folder DIR for another one); add --global to make them apply to all folders. Folder settings are stored in the global file, never in the folder itself. Lists from both levels are combined.</p>
 <table class="caption-top table">
 <thead>
@@ -995,7 +1007,7 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <h4 class="anchored" data-anchor-id="walls-slurm-prune"><code>walls slurm prune</code></h4>
 <pre class="console"><code>walls slurm prune [OPTIONS]</code></pre>
 <p>Remove the records of old finished jobs.</p>
-<p>A record holds the job's script, environment and Slurm's own messages about it (what 'walls-job-log' shows). Records of pending and running jobs are never removed. walls also does this each time a box with Slurm access starts.</p>
+<p>A record holds the job's script, environment and Slurm's own messages about it (what 'walls-job-log' shows). Records of pending and running jobs are never removed. Of a job that is over, the values of its environment are removed at once and only the names are kept. walls also does both each time a box with Slurm access starts.</p>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 50%">
