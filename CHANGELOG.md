@@ -2,7 +2,7 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## 0.4.5 (not yet released)
+## 0.4.5 (2026-12-12)
 
 - Claude Code in a box is told that it is in one. A short, fixed file at `/etc/claude-code/CLAUDE.md` in the box (where Claude Code reads instructions for every session) points to `/walls/info/info.txt`, which says what this box allows under the settings it was started with: folders, network, Slurm, git, and the command you would run on the host to allow more. `walls-info` prints it in a box, and `walls --dry-run` shows it on the host. The box of a job has a text of its own. Turn the instructions file off with `claude.instructions = false`. Every box has `WALLS_BOX=1`.
   - Known limits: that Claude acts on the file was not yet tried with a login (it opens and reads it). An image's own `/etc/claude-code` is covered while the setting is on. Folders under `~/.walls/info` are not removed.
