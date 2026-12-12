@@ -1477,3 +1477,12 @@ run in a box, a setup that sends itself through `srun`. Not done, a
 choice of words for the owner: "site" for an internet host, one name
 for the list and for the limit throughout.
 
+The owner's run (2026-12-12, the repository's code, a `WALLS_HOME` of its
+own, compute node): `walls setup` asked the network question, choice 2,
+GitHub no; Claude Code installed through the relay; `walls -- claude`
+started and the first login to Claude worked with the `claude` preset as
+it is. The same run, first made by mistake with the released 0.4.6 from
+the home folder, showed the refusal "the Python that runs walls is in
+/home/..., a folder a box can write to" (fixed: the folder a command is
+typed in no longer counts when the box gets another).
+

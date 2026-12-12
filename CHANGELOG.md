@@ -14,7 +14,7 @@ If you set walls up before: nothing changes until you run `srun --pty walls setu
 - The quick start is `srun --pty walls setup`. On a cluster front end a new setup stops before it asks, creates or writes anything and says to run it on a compute node, because a box with a limited network cannot start there.
 - `walls net allow` does not take a name of the local network or one that can be read as an address (`localhost`, `login1`, `0x7f.1`); `walls config add network.allow` still does.
 - `walls setup`, `walls claude install` and `walls claude update` no longer refuse to run when typed in a folder that holds the walls installation, such as the home folder with walls installed by pixi or conda ("the Python that runs walls is in a folder a box can write to"). Their box gets a folder of walls' own, not the current one.
-- Known limits: the `python` preset could not be tried to the end, because PyPI was unreachable from the cluster on the day (its hosts are the two PyPI serves from). The `claude` preset has `platform.claude.com` from Anthropic's documentation; logging in under the relay was not yet tried.
+- Known limits: the `python` preset could not be tried to the end, because PyPI was unreachable from the cluster on the day (its hosts are the two PyPI serves from).
 - `walls setup` and `walls claude install` no longer say that Claude Code is installed when the installer's download failed (a refused or failed download ended as a success); they look for the program.
 - With `apptainer.network = relay`, the refusal on a host that gives a box no process list of its own (a cluster front end) names `srun --pty walls` and no longer the ways around it, and the relay's own refusal no longer suggests setting the network to `host`.
 
