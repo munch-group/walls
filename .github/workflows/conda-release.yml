@@ -22,6 +22,14 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v3
 
+      # The notes of this version, from the hand-written CHANGELOG.md: the
+      # lines under the heading "## X.Y.Z ..." for the tag vX.Y.Z.
+      - name: Notes of this version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > release-notes.md
+          grep -q '[^[:space:]]' release-notes.md || echo "See CHANGELOG.md." > release-notes.md
+
       - name: Create Release
         uses: ncipollo/release-action@v1.12.0
         with:
@@ -29,7 +37,7 @@ jobs:
           draft: false
           makeLatest: true
           name: ${{ github.ref_name }}
-          body: ${{ steps.changelog.outputs.changes }}
+          bodyFile: release-notes.md
           token: ${{ github.token }}
 
 

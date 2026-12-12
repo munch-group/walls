@@ -18,13 +18,13 @@ aliases:
 ## pip
 
 ```bash
-pip install git+https://github.com/munch-group/walls
+pip install walls
 ```
 
 ## conda
 
 ```bash
-conda install -c munch-group walls   # once released
+conda install -c munch-group walls
 ```
 
 ## pixi
