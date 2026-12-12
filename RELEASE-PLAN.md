@@ -1,5 +1,9 @@
 # Plan: what is left before a release
 
+**Done.** Released by the owner on 2026-12-12 as 0.4.2 (PyPI only) and
+0.4.3 (PyPI and conda). This file is kept as the record of what was
+checked before; what stays open is in `OPEN-ITEMS.md`.
+
 Written 2026-12-12. State of `main`: the work since the last version
 bump (`c64022a`, 0.4.1) is committed and not pushed; 808 unit tests pass on
 Python 3.9, 3.10 and 3.13. The last tag is `v0.3.4`; 0.4.0 was never
