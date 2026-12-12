@@ -64,7 +64,8 @@ parts = out.split(MARK)
 text = parts[0]
 report("in a box: /walls/info/info.txt, walls-info prints it, WALLS_BOX is 1, walls-info is first on PATH",
        code == 0 and len(parts) == 4 and text.startswith("This is a walls box.\n") and parts[1] == text
-       and "WALLS_BOX=1\n/walls/info/bin/walls-info\n" in parts[3] and f'"{proj}"  (the walled folder)' in text,
+       and "WALLS_BOX=1\n/walls/info/bin/walls-info\n" in parts[3] and f'"{proj}"  (the walled folder)' in text
+       and "It is this folder on the host" not in text and "folders above the walled\nfolder are empty" in text,
        text[:160] + "...\n" + parts[-1] + err[-300:])
 report("in a box: /etc/claude-code holds the instructions and nothing else, and none of it can be written, "
        "added to, moved or removed",
@@ -161,7 +162,7 @@ report("the box of its job has a text of its own (a job, no network, no Slurm), 
 
 folders = sorted(os.listdir(os.path.join(home, "info")))
 report("the folders in WALLS_HOME/info are named by their content and nothing half-made is left",
-       all(len(n) == 32 and not n.startswith(".") for n in folders) and 3 <= len(folders) <= 8, " ".join(folders))
+       all(len(n) == 32 and not n.startswith(".") for n in folders) and len(folders) == 6, " ".join(folders))
 
 print("RESULT:", "holds" if all(results) else "DOES NOT HOLD", flush=True)
 sys.exit(0 if all(results) else 1)

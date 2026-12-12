@@ -77,10 +77,14 @@ def test_the_text_for_each_setting() -> None:
     assert "Off: there are no Slurm commands" in section(plain, "SLURM") and "walls --slurm" in plain
     assert "own process list" in section(plain, "PROCESSES")
     assert "shared by the boxes of this folder" in plain and '"/home/u"' in plain
+    assert "folders above" not in plain and "a neighbouring project is not there" in plain
+    assert "folders above the walled\nfolder are empty" in I.render(facts(parents_empty=True))
+    assert "cluster's defaults" in I.render(facts(slurm=True))
     assert "It is this folder on the host" not in plain
 
     none = I.render(facts(network="none"))
     assert section(none, "NETWORK").startswith("None.") and "apptainer.network host --global" in none
+    assert "every box of every folder" in section(none, "NETWORK")
 
     relay = I.render(facts(network="relay", allow=["api.anthropic.com:443", "github.com:443"], slurm=True))
     net = section(relay, "NETWORK")
@@ -96,14 +100,15 @@ def test_the_text_for_each_setting() -> None:
 
     job = I.render(facts(job=True, network="none"))
     assert job.startswith("This is a walls box, started for a Slurm job.\n")
-    assert "this job's own, removed when the job ends" in job
+    assert "this job's own, not shared" in job and "removed" not in job.split("FILES")[1].split("NETWORK")[0]
     # a job's box is pointed to nothing it does not have
     assert "walls-limits" not in job and "slurm.enabled" not in job and "walls --slurm" not in job
     assert "mounts.rw" not in job and "cannot submit" in section(job, "SLURM")
 
     moved = I.render(facts(folder_in_box="/work"))
     assert '"/work"  (the walled folder)' in moved and 'It is this folder on the host: "/host/proj"' in moved
-    assert "NOT passed on" in I.render(facts(proxy_left_out=True))
+    assert 'NOT passed on, because\ntheir value holds a login:\n    "https_proxy"' in I.render(
+        facts(proxies_left_out=["https_proxy"]))
     assert "may not start here" in I.render(facts(path_alone=["/opt/tool/bin"]))
 
 
@@ -145,6 +150,8 @@ def test_every_host_command_in_the_text_exists() -> None:
     assert "log" in walls.commands["net"].commands and "push" in walls.commands
     options = {o for c in walls.commands.values() for p in c.params for o in p.opts + p.secondary_opts}
     assert {"--rw", "--ro", "--slurm"} <= options
+    for verb in ("set", "add"):
+        assert {"--folder", "--global"} <= {o for p in walls.commands["config"].commands[verb].params for o in p.opts}
     assert "--setup" in {o for p in walls.commands["push"].params for o in p.opts}
     from walls import shim
 
@@ -269,20 +276,98 @@ def test_the_box_of_a_job_has_files_of_its_own_and_its_mounts_pass_the_check(env
     assert "a.example" not in job.info_text and "cannot submit" in job.info_text
     assert section(job.info_text, "NETWORK").startswith("None. The box of a job")
     # nothing of a request is in it: the text is made before any job is submitted
+    _make_the_other_mounts(job)
+    # before the folder is made (or after WALLS_HOME/info was cleared): the job is refused, with the reason
+    with pytest.raises(B.LaunchError, match="what the job's box is told about itself, is gone"):
+        B.recheck_mounts(list(job.box_argv), [], lambda line: None)
     write_info(job)
-    argv = B.recheck_mounts(list(job.box_argv), [], lambda line: None) if _can_recheck(job) else job.box_argv
-    b = binds(argv)
+    b = binds(B.recheck_mounts(list(job.box_argv), [], lambda line: None))
     assert b[I.INFO_IN_BOX][0] == str(job.info_dir / "info") and b[I.CLAUDE_IN_BOX][0] == str(job.info_dir / "claude")
     assert (job.info_dir / "info/info.txt").read_text() == job.info_text
 
 
-def _can_recheck(job) -> bool:
+def _make_the_other_mounts(job) -> None:
     """recheck_mounts wants every other mount source to exist; make the ones a launch would."""
     for i, a in enumerate(job.box_argv):
         if a == "--bind":
-            source = job.box_argv[i + 1].split(":")[0]
-            if not os.path.exists(source) and not source.endswith("walls.bashrc"):
+            source, target = job.box_argv[i + 1].split(":")[:2]
+            if target not in (I.INFO_IN_BOX, I.CLAUDE_IN_BOX) and not os.path.exists(source) and not source.endswith("walls.bashrc"):
                 os.makedirs(source, exist_ok=True)
     Path(job.box_argv[-1]).parent.mkdir(parents=True, exist_ok=True)
     Path(job.box_argv[-1]).touch()
-    return True
+
+
+def test_the_facts_of_a_launch(env: dict) -> None:
+    """A proxy with a login, a box that shares processes, the walled folder also given as --rw.
+
+    The walled folder at its own path is in the real run (a test folder under /tmp cannot be mounted so).
+    """
+    L = launch(env, environ={"https_proxy": "http://me:secret@proxy:3128", "http_proxy": "http://proxy:3128"})
+    text = L.info_text
+    assert '    "https_proxy"\n' in text and "secret" not in text and '"http_proxy"' not in text
+    assert "folders above" not in text                               # at /work the folder above is /
+    fixed = launch(env, rw=[env["proj"]])                            # at /work, and read-write at its own path too
+    assert f'    "/work"  (the walled folder)' in fixed.info_text
+    assert f'    "{env["proj"]}"\n' in fixed.info_text.split("Read-only:")[0].split("FILES")[1]
+    shared = launch(env, {"apptainer": {"private_pid": False}})
+    assert "shares the process list" in shared.info_text
+    job = launch(env, {"apptainer": {"private_pid": False, "network": "none"}}, job=True)
+    assert "started for a Slurm job" in job.info_text
+
+
+def test_walls_home_must_be_a_plain_place_no_box_writes(env: dict, tmp_path: Path, monkeypatch) -> None:
+    from walls.launch import LaunchError
+
+    # a link at WALLS_HOME/info
+    (env["home"] / ".walls").mkdir(exist_ok=True)
+    os.symlink(tmp_path, env["home"] / ".walls" / "info")
+    with pytest.raises(LaunchError, match="is a link"):
+        launch(env)
+    os.remove(env["home"] / ".walls" / "info")
+    # the box home set to where the folders are kept
+    with pytest.raises(LaunchError, match="which a box can write"):
+        launch(env, {"paths": {"home": str(env["home"] / ".walls" / "info")}})
+    # a WALLS_HOME that Apptainer would split, with the other folders at plain paths
+    odd = tmp_path / "a,b"
+    odd.mkdir()
+    monkeypatch.setenv("WALLS_HOME", str(odd))
+    plain = {"paths": {"home": str(tmp_path / "h"), "work": str(tmp_path / "w"), "images": str(tmp_path / "i")}}
+    with pytest.raises(LaunchError, match="in its path"):
+        launch(env, plain)
+
+
+def test_two_at_once_and_what_does_not_pass_as_walls_own(env: dict) -> None:
+    import threading
+
+    L = launch(env)
+    errors = []
+
+    def one() -> None:
+        try:
+            write_info(L)
+        except Exception as exc:                                     # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=one) for _ in range(12)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert not errors and os.listdir(L.info_dir.parent) == [L.info_dir.name]
+    target = L.info_dir / "info/info.txt"
+    os.chmod(target, 0o644)
+    target.write_bytes(L.info_text.replace("\n", "\r\n").encode())  # the same text with other line ends
+    with pytest.raises(Exception, match="other content"):
+        write_info(L)
+    os.remove(target)
+    os.mkfifo(target)                                                # must not be opened and waited on
+    with pytest.raises(Exception, match="not a plain file"):
+        write_info(L)
+
+
+def test_a_dry_run_with_slurm_and_the_relay_writes_nothing(env: dict) -> None:
+    run = CliRunner().invoke
+    assert run(walls, ["config", "set", "apptainer.network", "relay", "--global"]).exit_code == 0
+    assert run(walls, ["config", "add", "network.allow", "a.example:443", "--global"]).exit_code == 0
+    shown = run(walls, ["--workdir", "/work", "--slurm", "--dry-run"])
+    assert shown.exit_code == 0, shown.output
+    assert '"a.example:443"' in shown.output and "walls-limits" in shown.output
+    assert not (env["home"] / ".walls/info").exists()

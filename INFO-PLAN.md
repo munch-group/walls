@@ -2,6 +2,10 @@
 
 Status: built and run on a compute node (2026-12-12, `TESTED.md`). Reviewed twice (security; correctness and use), 2026-12-12. Both said: build with changes. The section "After the reviews" below is what is built; where it differs from the text after it, it wins.
 
+## A third review, of the code (2026-12-12)
+
+No way was found for a box to leave the quotes or to write the folders. Fixed: the folder in `WALLS_HOME` goes through the same plain-path check as every other mount (a `WALLS_HOME` with a comma would have been split by Apptainer), a link at `WALLS_HOME/info` and a box-writable place there are refused; a job whose folder is gone is refused with the reason instead of Apptainer's own error; sentences that were false somewhere ("the folders above are empty" only where they are, a job's `/tmp` "removed", which proxy variables were left out, the walled folder also mounted at its own path); `--global` explained under `none` too; what a job gets when it asks for nothing; a folder is compared byte for byte and must hold plain files. Left: the text of a job's box cannot be seen on the host without submitting a job; a leftover half-made folder after walls is killed in the middle of writing (never used, a few kilobytes).
+
 ## After the reviews
 
 Checked in a real box first (2026-12-12, compute node): a box can write under `/etc`, `/opt` and `/` (it goes to a layer that is discarded when the box ends); `/tmp` outlives the box and is shared by the boxes of one folder; a write beside the walled folder answers "Read-only file system"; the host's `walls` is on the box `PATH`; `sudo` is in the image.

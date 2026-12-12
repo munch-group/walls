@@ -1387,6 +1387,11 @@ Holds, 10 of 10:
 - `WALLS_HOME/info` held six folders named by their content and nothing
   half-made.
 
+After a review of the code (same day) and its fixes, the same run again:
+holds, 10 of 10, now also with the walled folder at its own path ("the
+folders above the walled folder are empty" in the text) and exactly six
+folders in `WALLS_HOME/info`.
+
 Before the design, same day: a box can write under `/etc`, `/opt` and `/`
 (lost when the box ends); `/tmp` outlives the box and is shared by the
 boxes of one folder; a write beside the walled folder answers "Read-only

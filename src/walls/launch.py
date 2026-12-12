@@ -735,18 +735,33 @@ def build_command(
     logins = sorted(name for name, value in environ.items() if hostenv.holds_login(name, value))
     facts = INFO.Facts(
         folder=str(cwd), folder_in_box=work_at,
-        rw=[p for p, mode in modes.items() if mode == "rw" and p != str(cwd)],
+        rw=[p for p, mode in modes.items() if mode == "rw" and (p != str(cwd) or work_at != str(cwd))],
+        parents_empty=scaffold_leaf is not None and not any(
+            walled.is_within(str(cwd), p) and p != str(cwd) for p in modes),
+        proxies_left_out=[] if no_network else logins,
         ro=[p for p, mode in modes.items() if mode == "ro"],
         home_in_box=box_home,
         network="none" if job and no_network else network,
         allow=[str(e) for e in cfg.get("network", {}).get("allow", [])] if network == "relay" and not job else [],
-        proxy_left_out=bool(logins) and not no_network,
         slurm=bool(slurm_bin) and not job, job=job,
         private_pid=bool(cfg["apptainer"]["private_pid"]),
         image=img.name, version=__version__, path_alone=[str(entry) for entry, _parent in alone])
     info_text = INFO.render(facts)
     instructions = bool(cfg.get("claude", {}).get("instructions", True))
     info_dir = INFO.folder_for(Path(os.path.realpath(walls_home())) / "info", info_text, instructions)
+    # It is handed to Apptainer like every other mount, and later boxes and
+    # jobs read it: a plain path, no link on the way, and nowhere a box writes.
+    _plain(info_dir, "the folder of what a box is told about itself (in WALLS_HOME)")
+    told = str(info_dir.parent)
+    if os.path.lexists(told) and os.path.realpath(told) != told:
+        raise LaunchError(f"{walled.printable(told)} is a link. walls keeps what boxes are told about "
+                          "themselves there and does not write through a link; remove it.")
+    for place in (cwd, *rw, claude_home, work_root):
+        if walled.is_within(told, str(place)):
+            raise LaunchError(
+                f"{walled.printable(told)}, where walls keeps what boxes are told about themselves, is "
+                f"inside {walled.printable(str(place))}, which a box can write. Move that folder out of "
+                "WALLS_HOME/info (paths.home, paths.work or the mount).")
     argv += ["--bind", f"{info_dir / 'info'}:{INFO.INFO_IN_BOX}:ro"]
     if instructions:
         argv += ["--bind", f"{info_dir / 'claude'}:{INFO.CLAUDE_IN_BOX}:ro"]

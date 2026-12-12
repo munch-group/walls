@@ -30,6 +30,7 @@ import hashlib
 import os
 import secrets
 import shutil
+import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional, Sequence
@@ -94,8 +95,11 @@ class Facts:
     network: str = "host"
     #: With ``relay``: the entries of ``network.allow``.
     allow: List[str] = field(default_factory=list)
-    #: A proxy variable was left out because its value holds a login.
-    proxy_left_out: bool = False
+    #: The proxy variables that were left out because their value holds a
+    #: login (names of `walls.hostenv.PROXY`, never values).
+    proxies_left_out: List[str] = field(default_factory=list)
+    #: The folders above the walled folder are empty placeholders.
+    parents_empty: bool = False
     slurm: bool = False
     #: The box of a Slurm job.
     job: bool = False
@@ -175,13 +179,15 @@ def render(facts: Facts) -> str:
         add("    It is this folder on the host: " + quoted(f.folder))
     out.extend(_listed(f.rw))
     add("    " + quoted(f.home_in_box) + "  (the home folder: see below)")
-    add("    /tmp and /var/tmp: " + ("this job's own, removed when the job ends."
+    add("    /tmp and /var/tmp: " + ("this job's own, not shared with other jobs or boxes."
                                     if f.job else "shared by the boxes of this folder, not removed when the box ends."))
     if f.ro:
         add("Read-only:")
         out.extend(_listed(f.ro))
-    add("Everything else of the host is not in the box. The folders above the walled")
-    add("folder are empty: a neighbouring project is not there.")
+    add("Everything else of the host is not in the box" +
+        (". The folders above the walled" if f.parents_empty else ": a neighbouring project is not there."))
+    if f.parents_empty:
+        add("folder are empty: a neighbouring project is not there.")
     add("A write anywhere else (/etc, /opt, /usr, a new folder under /) either fails")
     add("or lands in a small layer that is discarded when the box ends. You are not")
     add("root: no sudo, no apt. Install into the project (pixi, a virtual environment)")
@@ -206,11 +212,13 @@ def render(facts: Facts) -> str:
         add("The network of the machine the box runs on, as the user has it.")
         add("A server you start listens on that machine's ports, which other users")
         add("of the machine can reach.")
-        if f.proxy_left_out:
-            add("The proxy variables of the user's shell were NOT passed on, because their")
-            add("value holds a login. If this machine reaches the internet only through")
-            add("that proxy, the box has no way out until the user sets the proxy without")
-            add("a login.")
+        if f.proxies_left_out:
+            add("These proxy variables of the user's shell were NOT passed on, because")
+            add("their value holds a login:")
+            out.extend(_listed(f.proxies_left_out))
+            add("If this machine reaches the internet only through that proxy, a program")
+            add("that needs one of them has no way out until the user sets the proxy")
+            add("without a login.")
     elif f.network == "relay":
         add("Only these, and only https through the proxy the box is given")
         add("(the variables https_proxy and HTTPS_PROXY are set):")
@@ -231,6 +239,7 @@ def render(facts: Facts) -> str:
             add("None. No host can be reached, and a server you start is reachable")
             add("inside this box only. The user changes it with:")
             add("    " + _config("set apptainer.network host", global_only=True) + "    (or relay)")
+            add("--global means it counts for every box of every folder.")
 
     add("")
     add("SLURM")
@@ -245,6 +254,8 @@ def render(facts: Facts) -> str:
         add("    walls-job-log JOBID     what Slurm and walls said about a job")
         add("    sbatch --group FILE     several jobs that depend on each other, at once")
         add("    sbatch --test-only ...  check a submission without making a job")
+        add("A job that asks for nothing gets the cluster's defaults, which may be over")
+        add("or under what you need.")
         add("Ask for time, memory and CPUs within the limits (--time, --mem, -c); some")
         add("sbatch options, such as --gres and --qos, are refused. A refusal is a line")
         add("starting with 'walls: refused' and says whether to retry later, tomorrow or")
@@ -326,7 +337,7 @@ def write(folder: os.PathLike, text: str, instructions: bool) -> None:
                 path = making / rel
                 path.parent.mkdir(parents=True, exist_ok=True)
                 fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-                with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as fh:
+                with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape", newline="") as fh:
                     fh.write(content)
                 os.chmod(path, mode)
             try:
@@ -356,7 +367,9 @@ def _differs(folder: Path, files: Sequence[tuple]) -> Optional[str]:
     if found != wanted:
         return "other files"
     for rel, content, _mode in files:
-        with open(folder / rel, encoding="utf-8", errors="surrogateescape") as fh:
+        if not stat.S_ISREG(os.lstat(folder / rel).st_mode):
+            return f"{rel} is not a plain file"
+        with open(folder / rel, encoding="utf-8", errors="surrogateescape", newline="") as fh:
             if fh.read() != content:
                 return f"{rel} has other content"
     return None

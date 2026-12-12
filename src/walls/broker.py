@@ -49,6 +49,7 @@ from . import hostenv, shim, slurm, walled
 from . import config as C
 from .config import Config, cache_dir, walls_home
 from .launch import Launch, LaunchError, RCFILE_IN_BOX, fresh_session_keyring, supervise, write_info
+from .info import CLAUDE_IN_BOX, INFO_IN_BOX
 from .shellenv import _is_within
 
 #: Where the broker's socket folder and the commands appear in a box.
@@ -2965,6 +2966,13 @@ def recheck_mounts(argv: List[str], path_mounts: Optional[Sequence[str]],
                               "the job does not start")
         source = parts[0]
         skip = True
+        if parts[1] in (INFO_IN_BOX, CLAUDE_IN_BOX) and not (os.path.realpath(source) == source
+                                                              and os.path.isdir(source)):
+            # walls' own, in WALLS_HOME, made when the submitting box started
+            raise LaunchError(
+                f"{walled.printable(source)}, which holds what the job's box is told about itself, is "
+                "gone or a link (the folder 'info' in WALLS_HOME was cleared or changed after the job "
+                "was submitted). The job does not start; submit it again from a box started now.")
         if _is_within(source, home) or parts[1] == RCFILE_IN_BOX:
             # walls' own files: the box cannot reach WALLS_HOME, and the
             # rcfile is replaced by the job's own copy in the ledger
