@@ -1,6 +1,55 @@
 # Plan: walls for people who do not configure it
 
-Status: design, under review. Nothing is built.
+Status: reviewed twice (security; use and correctness), 2026-12-12. Both said: build with changes. The section "After the reviews" is what is built, in the order given there; where it differs from the text after it, it wins.
+
+## After the reviews
+
+The reviews moved the weight: a non-expert's first hour is decided by what `walls setup` asks, by presets with a one-line command, and by what Claude and the refusal texts tell them. A menu comes last. And the "Refused" screen as first designed would have made walls weaker than it is.
+
+### Release A: presets, one command, setup, texts
+
+1. **Presets hold download hosts only, each entry checked.** The relay cannot tell reading from writing, and every preset's text says so.
+   - `claude`: what Anthropic lists as required (`api.anthropic.com`, `claude.ai`, `platform.claude.com`, `downloads.claude.ai`, all port 443), confirmed by a real run of the installer and the update. No telemetry and no shared storage hosts. The hosts Claude Code asks for by itself and does not need are kept in a second list, "known, not needed", so that the log can say so.
+   - `python`: `pypi.org`, `files.pythonhosted.org`. Never `upload.pypi.org` (a test says so).
+   - `conda`: the hosts packages are downloaded from, as a real run of `pixi` and `conda` shows them; no host that only takes uploads.
+   - `github`: named for what it is: "download from GitHub, and upload to it: anything Claude can read could be sent to any GitHub account". Never part of another choice.
+   - No `r` preset in this release.
+   - A table of retired entries (entry, since which version, why): `walls doctor` and `walls net list` name entries of your list that a preset no longer holds.
+2. **`walls net allow NAME|HOST ...`, `walls net remove ...`, `walls net list`** (`list --presets` shows the presets). `allow` shows the entries it adds and what they open before it writes. A bare host means port 443. Not accepted by these commands: an IP address, a port other than 443 (`walls config add network.allow` stays for those, and says what it opens). `remove NAME` leaves an entry that another applied preset holds. When `apptainer.network` is not `relay`, both say that the list counts for nothing yet.
+3. **`walls setup` asks whenever `apptainer.network` was never set** (not: when no file exists), so that people who upgrade are asked too. With a person at a terminal:
+
+       How much of the network may Claude use?
+         1. Only its own service. It cannot install packages or read web pages.
+         2. Also download Python and conda packages (PyPI, conda-forge, bioconda).   [default for a new setup]
+         3. Keep it as it is: no limits (Claude reaches everything you reach).       [default when walls was set up before]
+
+   GitHub is offered afterwards by name, default No. "No limits" is not offered to a new setup; `--network all` exists. Without a terminal or with `--yes`: a new setup gets 2, an earlier one is left as it is and told so. `--network own|packages|all`. Every start with the key unset says one line. `config.DEFAULTS` keeps `host`.
+4. **The front end no longer leads to the weakest setting.** With the relay set, the refusal on a host without a private process list names `srun --pty walls` and nothing else; the relay's own refusal no longer suggests `host`. `walls setup` looks first whether a box can have its own process list here and says "run `srun --pty walls setup`" before it asks anything.
+5. **Installing Claude Code under the relay.** No question when the configured list holds the `claude` preset; otherwise the missing entries are named and asked for, default No; `--with-network` stays. The installer's success is checked by looking for the program, not by the exit code of a pipe (today a refused download reports success). After a failure under the relay, what this run was refused is printed, with "this walls version's list may be old: upgrade walls, or `walls claude install --with-network`".
+6. **The texts people and Claude read name the new commands**: `/walls/info/info.txt` (the presets not applied, with the one command and what each opens), the relay's refusal hint, `walls net log`, `walls doctor`, the hint after `config set apptainer.network`. Each says how to go on: leave Claude, start it again, `claude --continue`. A unit test resolves every quoted `walls ...` command in these texts and in the docs against the commands and settings that exist.
+7. **`walls net log --summary`**: one line per refused target, sorted by name, with what walls knows about it: "in preset `conda` (`walls net allow conda`)", "asked for by Claude Code itself, not needed", or "not known to walls: anything Claude can read can be sent there". It never proposes a command for a host outside the presets, never shows an IP address or another port as something to allow, and marks what came from the box that installs Claude.
+
+### Release B: the settings in one place
+
+The table holds only label, help, group and a function `loosens(old, new) -> reason or None` (a key without one counts as loosening). Kinds come from the type of the default; the choices of a setting are one constant that the validator reads too. Feeds `walls config --help` and a docs page.
+
+### Release C: `walls menu`, as numbered prompts
+
+Digits and Enter through `click.prompt`: no raw terminal mode, no key decoding, the same in tmux, over a slow line and without a terminal. (The owner proposed cutie and arrow keys; cutie is not on conda-forge, and a background box on the same terminal can repaint a menu and feed it answers to terminal queries. To take up again if numbered prompts prove clumsy.)
+
+- First level: Network, Folders, Slurm jobs, What a box here is allowed now, What was refused, Check (doctor), Claude (installed, logged in), Quit. Scope is asked at a change that has one; from a folder that is not walled it is "all folders".
+- A change that loosens is confirmed by typing a word, after pending input is discarded. Enter alone never writes one.
+- "What was refused" is the summary of A.7: read-only for everything outside the presets. A preset is offered by its own name and text.
+- Not editable in the menu, shown with their command: `install.allow_writable`, `launch.allow_shared_keyring`, `slurm.allow_shared_pid`, `push.allow_old_git`, `apptainer.extra_args`, `apptainer.binary`, `apptainer.private_pid`, `paths.*`, `path.parents`, `shell.env_pass`, `slurm.bin_dir`, `image.source`.
+- The menu and `walls net allow|remove` run the same installation check as a box start and show the configuration's path when it is not `~/.walls`.
+- Values from a box are shown with `info.quoted`, never cut.
+
+### Not taken over, or left
+
+- An `r` preset; Hugging Face, NCBI and other data sites (ftp and rsync cannot go through the relay: the docs say to download on the host and mount read-only).
+- Limits of the cluster shown in the Slurm screen.
+- Setting `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` in a box: to look at with the owner; the "known, not needed" list covers the log meanwhile.
+
 
 ## Aim
 
