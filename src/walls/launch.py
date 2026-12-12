@@ -402,6 +402,8 @@ def build_command(
     host_prompt: Optional[str] = None,
     slurm_bin: Optional[str] = None,
     slurm_run: Optional[str] = None,
+    net_bin: Optional[str] = None,
+    net_run: Optional[str] = None,
     pass_env: bool = True,
     inside_walls_home: bool = False,
 ) -> Launch:
@@ -444,6 +446,11 @@ def build_command(
         on the box ``PATH``) and ``/walls/slurm/run``: the Slurm commands of
         a box with Slurm access and the folder with the broker's socket
         (see `walls.broker`).
+    net_bin, net_run
+        With ``apptainer.network = relay``: the host folders of a running
+        relay (see `walls.relay`), mounted read-only at ``/walls/net/bin``
+        and ``/walls/net/run``.  Without them such a box has no network at
+        all, which is what the box of a job gets.
     pass_env
         If False, the variables in ``shell.env_pass`` are not passed in (a
         batch job has no terminal to take them from).
@@ -614,7 +621,7 @@ def build_command(
         value = environ[var]
         if hostenv.holds_login(var, value):
             continue   # said once below, for every way such a variable could reach the box
-        if var in hostenv.PROXY and cfg["apptainer"].get("network", "host") == "none":
+        if var in hostenv.PROXY and cfg["apptainer"].get("network", "host") != "host":
             continue
         if not value.isprintable() or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", var):
             warnings.append(f"shell.env_pass: {walled.printable(var)} is not passed into the box: its "
@@ -691,15 +698,24 @@ def build_command(
         # nor signalable.  Where the host does not allow a new /proc mount
         # the box is not started (see prepare); there is no fallback.
         argv += ["--pid", "--ipc"]
-    no_network = cfg["apptainer"].get("network", "host") == "none"
+    network = cfg["apptainer"].get("network", "host")
+    no_network = network != "host"          # "none", and "relay": the relay is reached through a socket file
+    relayed = network == "relay" and net_run is not None
+    if network == "relay" and not cfg["apptainer"]["private_pid"]:
+        raise LaunchError(RELAY_SHARED_PID)
     if no_network:
         # Before the extra arguments, none of which may speak of the network then.
         named = [a for a in cfg["apptainer"]["extra_args"]
                  if a.split("=", 1)[0] in ("--net", "--network", "--network-args", "--dns")]
         if named:
-            raise LaunchError(f"apptainer.network is 'none', and apptainer.extra_args has {named[0]}: "
+            raise LaunchError(f"apptainer.network is '{network}', and apptainer.extra_args has {named[0]}: "
                               "the two cannot be combined. Remove it from apptainer.extra_args.")
         argv += ["--net", "--network", "none"]
+    if relayed:
+        from . import relay as R
+
+        argv += ["--bind", f"{net_run}:{R.RUN_IN_BOX}:ro", "--bind", f"{net_bin}:{R.BIN_IN_BOX}:ro"]
+        handed.update(R.BOX_ENV)
     argv += list(cfg["apptainer"]["extra_args"])
     argv.append(str(img))
     # Apptainer's own environment: built from a list, so that nothing set in
@@ -708,7 +724,7 @@ def build_command(
     prefix = "SINGULARITYENV_" if os.path.basename(argv[0]).startswith("singularity") else "APPTAINERENV_"
     left_out: List[str] = []
     logins = sorted(name for name, value in environ.items() if hostenv.holds_login(name, value))
-    if logins:
+    if logins and not relayed:
         warnings.append(f"{', '.join(logins)} not passed into the box: the value holds a login for the "
                         "proxy (text before an '@'), which the box could read. A box that needs the "
                         "proxy has no way through it until the proxy is given without a login")
@@ -718,6 +734,9 @@ def build_command(
     box_env = hostenv.build("box", [cwd, *rw], environ,
                             extra={prefix + k: v for k, v in handed.items()}, left_out=left_out)
     box_argv = list(argv)
+    if relayed:
+        # walls-net starts the listener in the box, then becomes the command
+        argv += ["perl", f"{R.BIN_IN_BOX}/walls-net"]
     if command:
         argv += ["bash", "-c", f'. {RCFILE_IN_BOX}; exec "$@"', "walls", *command]
     else:
@@ -1024,6 +1043,14 @@ def descendants(pid: int, helpers: bool = False) -> List[int]:
         found += children
         queue += children
     return found
+
+
+#: Said when the relay is asked for in a box that shares the host's processes.
+RELAY_SHARED_PID = (
+    "apptainer.network is 'relay', and this box would share the host's processes (--no-private-pid, or "
+    "apptainer.private_pid false). Such a box could signal the relay, so walls does not start it. Start the "
+    "box on a host where it gets a process namespace of its own, a compute node for example "
+    "('srun --pty walls'), or set apptainer.network to 'host' or 'none'.")
 
 
 def start_guard() -> Tuple[Optional[subprocess.Popen], int]:

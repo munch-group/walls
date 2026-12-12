@@ -292,20 +292,41 @@ def own_listeners(run: Optional[Callable[[], str]] = None) -> Optional[List[Tupl
 
 def _listener_check(cfg: C.Config) -> Tuple[Optional[bool], str]:
     """Say which of the user's own programs a box could connect to on this host; never a failure."""
-    if cfg["apptainer"].get("network", "host") == "none":
-        return True, "network: boxes have none (apptainer.network is 'none')"
+    network = cfg["apptainer"].get("network", "host")
+    allowed = cfg.get("network", {}).get("allow", [])
+    if network == "none":
+        return True, "network: boxes have none (apptainer.network is 'none')" + (
+            "; network.allow has entries, which count only with 'relay'" if allowed else "")
+    if network == "relay":
+        from . import relay as R
+
+        if not cfg["apptainer"]["private_pid"]:
+            return False, ("network: apptainer.network is 'relay', which is refused in a box that shares the "
+                           "host's processes (apptainer.private_pid is false)")
+        proxy, _no = R.host_proxy(dict(os.environ))
+        try:
+            via = "through the proxy of this host" if proxy and R.parse_proxy(proxy) else "directly"
+        except R.RelayError as exc:
+            return False, f"network: apptainer.network is 'relay', but {exc}"
+        if not allowed:
+            return None, ("network: boxes have none but a relay with an empty list (apptainer.network is "
+                          "'relay'): 'walls config add network.allow HOST:PORT --global'")
+        return True, (f"network: boxes reach only {', '.join(allowed)}, {via}; the box "
+                      "of a job has no network (apptainer.network is 'relay')")
     found = own_listeners()
     if found is None:
         return None, ("network: a box has the network of this host; could not list your own listening "
                       "programs ('ss' did not run)")
     if not found:
         return True, ("network: a box has the network of this host; none of your own programs listens "
-                      "here right now")
+                      "here right now"
+                      + ("; network.allow has entries, which count only with 'relay'" if allowed else ""))
     shown = ", ".join(f"{_plain(name)} ({where})" for name, where in found[:8])
     more = f" and {len(found) - 8} more" if len(found) > 8 else ""
     return None, (f"network: a box has the network of this host and can connect to your own programs that "
                   f"listen here: {shown}{more}. One that asks for no password or token does what the box "
-                  "tells it. 'walls config set apptainer.network none --global' takes the network away.")
+                  "tells it. 'walls config set apptainer.network none --global' takes the network away"
+                  + ("; network.allow has entries, which count only with 'relay'." if allowed else "."))
 
 
 def _plain(text: str) -> str:

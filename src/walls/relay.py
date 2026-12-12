@@ -1,0 +1,681 @@
+"""A relay that lets a box without network reach the hosts on a list.
+
+With ``apptainer.network = relay`` a box is started without network, as
+with ``none``.  Beside it, on the host, runs the relay of this module: a
+process of its own that listens on a unix socket file in a folder mounted
+read-only in the box.  A small program in the box (``walls-net``, see
+`CLIENT`) listens on ``127.0.0.1`` there and passes every connection to the
+socket, and the box's proxy variables point to it.  So programs in the box
+use an ordinary HTTP proxy, and every rule is here, on the host, where the
+box cannot change it:
+
+- Only ``CONNECT host:port`` is answered, for the entries of
+  ``network.allow``.  Everything else is refused.
+- Onward the relay goes through the site's proxy when one is set, with a
+  ``CONNECT`` of its own, and never falls back to a direct connection.
+  Without a proxy it connects directly, to an address it has checked: not
+  loopback, private, link-local or one of the host's own.
+- A proxy login stays here and never reaches the box.
+
+What this does not do is stop a box from sending what it can read to a host
+on the list.  See ``RELAY-PLAN.md`` for the design and its limits.
+"""
+
+from __future__ import annotations
+
+import base64
+import ipaddress
+import json
+import os
+import re
+import select
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
+from urllib.parse import unquote, urlsplit
+
+#: Where the relay's socket folder and the client's folder are in the box.
+RUN_IN_BOX = "/walls/net/run"
+BIN_IN_BOX = "/walls/net/bin"
+SOCKET_NAME = "relay.sock"
+#: The address programs in the box use as their proxy.
+BOX_PORT = 3128
+BOX_PROXY = f"http://127.0.0.1:{BOX_PORT}"
+#: The proxy variables a box under the relay gets (and no others).
+BOX_ENV = {"http_proxy": BOX_PROXY, "https_proxy": BOX_PROXY, "HTTP_PROXY": BOX_PROXY,
+           "HTTPS_PROXY": BOX_PROXY, "no_proxy": "localhost,127.0.0.1", "NO_PROXY": "localhost,127.0.0.1"}
+
+#: A request header from the box, or an answer header from the site's proxy, is at most this long.
+MAX_HEADER = 8192
+#: Seconds a box has to send its whole request, and the site's proxy to answer.
+HEADER_DEADLINE = 30.0
+#: Seconds to wait for an onward connection.
+CONNECT_TIMEOUT = 30.0
+#: Connections served at once; one more is answered with 503.
+MAX_CONNECTIONS = 64
+#: Seconds `start` waits for the relay to say it listens.
+START_TIMEOUT = 20.0
+
+_NAME = re.compile(r"(?=.{1,253}\Z)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*\Z")
+_PORT = re.compile(r"[0-9]{1,5}\Z")
+_REQUEST = re.compile(rb"CONNECT ([!-~]{1,300}) HTTP/1\.[01]\Z")
+
+
+class RelayError(Exception):
+    """Raised when the relay cannot be set up as asked."""
+
+
+class Refused(Exception):
+    """A request the relay does not carry out, with the HTTP status to answer."""
+
+    def __init__(self, status: int, reason: str) -> None:
+        super().__init__(reason)
+        self.status = status
+        self.reason = reason
+
+
+def parse_target(text: str) -> Tuple[str, int]:
+    """Read ``host:port`` strictly, as it stands on the list and in a ``CONNECT``.
+
+    The host is a DNS name (compared in lower case, one trailing dot
+    removed), an IPv4 address, or an IPv6 address in square brackets.  The
+    port is one to five ASCII digits.  No user part, no wildcard, no path.
+
+    Returns
+    -------
+    :
+        ``(host, port)``; an IP address is returned in its canonical form.
+
+    Raises
+    ------
+    ValueError
+        If the text is anything else.
+    """
+    if not text.isascii():
+        raise ValueError("not plain ASCII")
+    if text.startswith("["):
+        end = text.find("]:")
+        if end < 0:
+            raise ValueError("an IPv6 address is written [address]:port")
+        host, port = text[1:end], text[end + 2:]
+        try:
+            host = str(ipaddress.IPv6Address(host))
+        except ValueError:
+            raise ValueError("not an IPv6 address") from None
+    else:
+        host, sep, port = text.rpartition(":")
+        if not sep or not host:
+            raise ValueError("it must be host:port")
+        host = host.lower()
+        if host.endswith(".") and not host.endswith(".."):
+            host = host[:-1]
+        if re.fullmatch(r"[0-9.]+", host):
+            try:
+                host = str(ipaddress.IPv4Address(host))
+            except ValueError:
+                raise ValueError("not an IPv4 address") from None
+        elif not _NAME.match(host):
+            raise ValueError("not a host name (letters, digits, '-' and '.'; no wildcard)")
+    if not _PORT.match(port) or not 1 <= int(port) <= 65535:
+        raise ValueError("the port must be a number from 1 to 65535")
+    return host, int(port)
+
+
+def check_entry(text: str) -> str:
+    """Check one entry of ``network.allow`` and return it as the relay compares it."""
+    try:
+        host, port = parse_target(text)
+    except ValueError as exc:
+        raise ValueError(f"network.allow: {text!r} is not host:port ({exc})") from None
+    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+
+
+def parse_connect(header: bytes) -> Tuple[str, int]:
+    """Read the request of a box: only ``CONNECT host:port HTTP/1.x`` passes.
+
+    Parameters
+    ----------
+    header
+        The request up to, not including, the empty line that ends it.
+
+    Raises
+    ------
+    Refused
+        405 for another method (a plain ``GET http://...`` among them), 400
+        for anything that cannot be read.
+    """
+    first = header.split(b"\r\n", 1)[0]
+    match = _REQUEST.match(first)
+    if not match:
+        method = first.split(b" ", 1)[0]
+        if re.fullmatch(rb"[A-Z]{1,16}", method) and method != b"CONNECT":
+            raise Refused(405, "only CONNECT is passed on")
+        raise Refused(400, "the request cannot be read")
+    try:
+        return parse_target(match.group(1).decode("ascii"))
+    except ValueError:
+        raise Refused(400, "the target cannot be read") from None
+
+
+@dataclass
+class Proxy:
+    """The site's proxy the relay goes through."""
+
+    host: str
+    port: int
+    #: ``Proxy-Authorization`` value, when the proxy URL holds a login.
+    authorization: Optional[str] = None
+
+
+def parse_proxy(url: str) -> Proxy:
+    """Read a proxy URL (``http://[user:password@]host[:port]``).
+
+    Raises
+    ------
+    RelayError
+        For another scheme, or a URL without a host.
+    """
+    parts = urlsplit(url if "://" in url else "http://" + url)
+    if parts.scheme != "http":
+        raise RelayError(f"the relay can go through an http:// proxy only, and the proxy here is {parts.scheme}://")
+    try:
+        host, port = parts.hostname, parts.port or 80
+    except ValueError:
+        raise RelayError("the proxy address of this host cannot be read") from None
+    if not host:
+        raise RelayError("the proxy address of this host cannot be read")
+    authorization = None
+    if parts.username is not None:
+        login = f"{unquote(parts.username)}:{unquote(parts.password or '')}"
+        authorization = "Basic " + base64.b64encode(login.encode()).decode("ascii")
+    return Proxy(host, port, authorization)
+
+
+def bypasses_proxy(host: str, no_proxy: str) -> bool:
+    """Whether *host* is covered by a ``no_proxy`` value (names and name endings, ``*`` for all)."""
+    for entry in (e.strip().lower() for e in no_proxy.split(",")):
+        if not entry:
+            continue
+        if entry == "*":
+            return True
+        entry = entry.split(":", 1)[0] if entry.count(":") == 1 else entry
+        bare = entry.lstrip(".")
+        if host == bare or host.endswith("." + bare):
+            return True
+    return False
+
+
+def host_proxy(environ: Dict[str, str]) -> Tuple[Optional[str], str]:
+    """The https proxy and the ``no_proxy`` value of *environ*, as other programs read them."""
+    proxy = environ.get("https_proxy") or environ.get("HTTPS_PROXY") or None
+    return proxy, environ.get("no_proxy") or environ.get("NO_PROXY") or ""
+
+
+def own_addresses() -> List[str]:
+    """Addresses of this host, as far as they are found without running a program."""
+    found = set()
+    for name in {socket.gethostname(), socket.getfqdn()}:
+        try:
+            for info in socket.getaddrinfo(name, None):
+                found.add(info[4][0].split("%")[0])
+        except OSError:
+            pass
+    return sorted(found)
+
+
+def address_refusal(address: str, own: Sequence[str] = ()) -> Optional[str]:
+    """Why the relay does not connect to *address* directly, or None if it does.
+
+    Loopback, private, link-local and the other ranges that are not the
+    public internet are refused, and so are the host's own addresses: they
+    are what a box without network is kept from.
+    """
+    try:
+        ip = ipaddress.ip_address(address.split("%")[0])
+    except ValueError:
+        return "not an address"
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if str(ip) in own:
+        return "an address of this host"
+    if not ip.is_global or ip.is_multicast:
+        return "not an address on the public internet"
+    return None
+
+
+class Relay:
+    """The relay's server: accepts connections on a unix socket and carries out the rule.
+
+    Parameters
+    ----------
+    allow
+        Entries as `check_entry` returns them.
+    proxy
+        The site's proxy, or None to connect directly.
+    no_proxy
+        The host's ``no_proxy`` value; a target it covers is connected to
+        directly also when there is a proxy.
+    own
+        The host's own addresses (see `own_addresses`).
+    resolve
+        ``socket.getaddrinfo`` (replaced in tests).
+    """
+
+    def __init__(self, allow: Sequence[str], proxy: Optional[Proxy] = None, no_proxy: str = "",
+                 own: Sequence[str] = (), resolve=socket.getaddrinfo) -> None:
+        self.allow = frozenset(allow)
+        self.proxy = proxy
+        self.no_proxy = no_proxy
+        self.own = list(own)
+        self.resolve = resolve
+        self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+
+    # --- one connection ------------------------------------------------
+
+    def serve(self, listener: socket.socket) -> None:
+        """Accept connections for ever (until the listener is closed)."""
+        while True:
+            try:
+                conn, _ = listener.accept()
+            except OSError:
+                return
+            if not self._slots.acquire(blocking=False):
+                _answer(conn, 503, "too many connections at once")
+                conn.close()
+                continue
+            threading.Thread(target=self._handle, args=(conn,), daemon=True).start()
+
+    def _handle(self, conn: socket.socket) -> None:
+        onward = None
+        try:
+            header, rest = _read_header(conn, HEADER_DEADLINE)
+            host, port = parse_connect(header)
+            onward = self.open(host, port)
+            conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+            if rest:
+                onward.sendall(rest)        # held back until the onward connection stands
+            _join(conn, onward)
+        except Refused as exc:
+            _answer(conn, exc.status, exc.reason)
+        except OSError:
+            pass
+        finally:
+            for s in (conn, onward):
+                if s is not None:
+                    try:
+                        s.close()
+                    except OSError:
+                        pass
+            self._slots.release()
+
+    def open(self, host: str, port: int) -> socket.socket:
+        """Connect onward to a target of a box, if the list has it.
+
+        Raises
+        ------
+        Refused
+            403 when the target is not on the list (the same answer for
+            every such target), 502 when the connection cannot be made.
+        """
+        literal = ":" in host or re.fullmatch(r"[0-9.]+", host) is not None
+        entry = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+        if entry not in self.allow:
+            raise Refused(403, "not on the list (network.allow)")
+        if self.proxy is not None and not bypasses_proxy(host, self.no_proxy):
+            return self._through_proxy(entry)
+        return self._direct(host, port, literal)
+
+    def _through_proxy(self, entry: str) -> socket.socket:
+        assert self.proxy is not None
+        try:
+            sock = socket.create_connection((self.proxy.host, self.proxy.port), timeout=CONNECT_TIMEOUT)
+        except OSError:
+            raise Refused(502, "the site's proxy could not be reached") from None
+        try:
+            request = f"CONNECT {entry} HTTP/1.1\r\nHost: {entry}\r\n"
+            if self.proxy.authorization:
+                request += f"Proxy-Authorization: {self.proxy.authorization}\r\n"
+            sock.sendall((request + "\r\n").encode("ascii"))
+            header, rest = _read_header(sock, HEADER_DEADLINE)
+            if rest or not re.match(rb"HTTP/1\.[01] 200( |\r|\Z)", header):
+                # the proxy's own text (a 407 with a realm, an error page) is not for the box
+                raise Refused(502, "the site's proxy did not make the connection")
+            sock.settimeout(None)
+            return sock
+        except (OSError, Refused) as exc:
+            sock.close()
+            if isinstance(exc, Refused):
+                raise
+            raise Refused(502, "the site's proxy did not make the connection") from None
+
+    def _direct(self, host: str, port: int, literal: bool) -> socket.socket:
+        try:
+            infos = self.resolve(host, port, type=socket.SOCK_STREAM)
+        except OSError:
+            raise Refused(502, "the name could not be resolved") from None
+        addresses = list(dict.fromkeys((info[0], info[4][0]) for info in infos))
+        if not addresses:
+            raise Refused(502, "the name could not be resolved")
+        if not literal:
+            # every address the name has is checked, so that a name on the
+            # list cannot lead to this host or to a machine of the site
+            for _family, address in addresses:
+                if address_refusal(address, self.own):
+                    raise Refused(403, "the name leads to an address the relay does not connect to")
+        for family, address in addresses:
+            try:
+                sock = socket.socket(family, socket.SOCK_STREAM)
+                sock.settimeout(CONNECT_TIMEOUT)
+                sock.connect((address, port))       # the address that was checked, not the name again
+                sock.settimeout(None)
+                return sock
+            except OSError:
+                sock.close()
+        raise Refused(502, "the connection could not be made")
+
+
+def _read_header(sock: socket.socket, deadline: float) -> Tuple[bytes, bytes]:
+    """Read up to the empty line that ends a header; return ``(header, bytes after it)``.
+
+    Raises
+    ------
+    Refused
+        400 when the header is too long, 408 when it is not complete in time.
+    OSError
+        When the other side closes first.
+    """
+    end = time.monotonic() + deadline
+    data = b""
+    while b"\r\n\r\n" not in data:
+        left = end - time.monotonic()
+        if left <= 0:
+            raise Refused(408, "the request was not complete in time")
+        if len(data) > MAX_HEADER:
+            raise Refused(400, "the request header is too long")
+        sock.settimeout(left)
+        try:
+            chunk = sock.recv(4096)
+        except socket.timeout:
+            raise Refused(408, "the request was not complete in time") from None
+        if not chunk:
+            raise OSError("closed")
+        data += chunk
+    header, _, rest = data.partition(b"\r\n\r\n")
+    if len(header) > MAX_HEADER:
+        raise Refused(400, "the request header is too long")
+    sock.settimeout(None)
+    return header, rest
+
+
+def _answer(conn: socket.socket, status: int, reason: str) -> None:
+    """Send a fixed refusal; its text is walls' own, never another server's."""
+    body = f"walls: {reason}\n".encode("ascii", "replace")
+    head = (f"HTTP/1.1 {status} walls relay\r\nContent-Type: text/plain\r\n"
+            f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n").encode("ascii")
+    try:
+        conn.settimeout(5)
+        conn.sendall(head + body)
+        # Take what the other side is still sending (a bounded amount), so
+        # that closing does not reset the connection before it has read this.
+        conn.shutdown(socket.SHUT_WR)
+        conn.settimeout(1)
+        for _ in range(64):
+            if not conn.recv(65536):
+                break
+    except OSError:
+        pass
+
+
+def _join(a: socket.socket, b: socket.socket) -> None:
+    """Copy bytes between two connections until both directions are closed."""
+    open_from = {a: b, b: a}
+    while open_from:
+        ready, _, _ = select.select(list(open_from), [], [], 3600)
+        if not ready:
+            return                          # an hour without a byte either way
+        for src in ready:
+            dst = a if src is b else b
+            try:
+                data = src.recv(65536)
+            except OSError:
+                return
+            if not data:
+                del open_from[src]
+                try:
+                    dst.shutdown(socket.SHUT_WR)
+                except OSError:
+                    return
+                continue
+            try:
+                dst.sendall(data)
+            except OSError:
+                return
+
+
+# --- the relay as a process of its own ------------------------------------
+
+def main(config_fd: int) -> None:
+    """The relay process: read its settings from a pipe, listen, and end when the pipe closes.
+
+    The settings come over the pipe and not as arguments or variables, so
+    that a proxy login is in no command line and no environment.  The pipe
+    stays open as long as walls lives; when it closes, walls is gone (ended
+    or killed) and the relay ends too.
+    """
+    import signal
+
+    for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM, signal.SIGQUIT):
+        signal.signal(signum, signal.SIG_IGN)      # it ends with walls, by the pipe
+    pipe = os.fdopen(config_fd, "rb", buffering=0)
+    line = b""
+    while not line.endswith(b"\n"):
+        chunk = pipe.read(65536)
+        if not chunk:
+            return
+        line += chunk
+    settings = json.loads(line)
+    proxy = parse_proxy(settings["proxy"]) if settings.get("proxy") else None
+    relay = Relay(settings["allow"], proxy, settings.get("no_proxy", ""), own_addresses())
+    path = settings["socket"]
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    old = os.umask(0o077)
+    try:
+        listener.bind(path)
+    finally:
+        os.umask(old)
+    listener.listen(64)
+    threading.Thread(target=relay.serve, args=(listener,), daemon=True).start()
+    sys.stdout.write("ready\n")
+    sys.stdout.flush()
+    while pipe.read(4096):
+        pass
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+    os._exit(0)
+
+
+@dataclass
+class Running:
+    """A relay that was started: its process, its folders and the pipe that keeps it alive."""
+
+    process: subprocess.Popen
+    folder: Path
+    pipe: int
+
+    @property
+    def run(self) -> Path:
+        """The folder with the socket (for ``/walls/net/run``)."""
+        return self.folder / "run"
+
+    @property
+    def bin(self) -> Path:
+        """The folder with ``walls-net`` (for ``/walls/net/bin``)."""
+        return self.folder / "bin"
+
+    def close(self) -> None:
+        """End the relay and remove its folder."""
+        import shutil
+
+        if self.pipe >= 0:
+            try:
+                os.close(self.pipe)
+            except OSError:
+                pass
+            self.pipe = -1
+        try:
+            self.process.wait(5)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+
+def make_folder(avoid: Sequence[str] = ()) -> Path:
+    """Make the relay's folder: fresh, mode 0700, outside every place a box has.
+
+    Parameters
+    ----------
+    avoid
+        Folders a box can reach (what it can write, and its mounts).
+
+    Raises
+    ------
+    RelayError
+        If no place for it is outside all of them, or its path is too long
+        for a socket file.
+    """
+    for base in (os.environ.get("TMPDIR") or "/tmp", "/tmp"):
+        real = os.path.realpath(base)
+        if not os.path.isdir(real) or len(real) > 60:
+            continue
+        if any(real == a or real.startswith(a.rstrip("/") + "/") for a in map(os.path.realpath, avoid)):
+            continue
+        folder = Path(tempfile.mkdtemp(prefix="walls-net-", dir=real))
+        (folder / "run").mkdir(mode=0o700)
+        (folder / "bin").mkdir(mode=0o700)
+        if len(str(folder / "run" / SOCKET_NAME)) > 100:
+            import shutil
+            shutil.rmtree(folder, ignore_errors=True)
+            raise RelayError(f"the folder for temporary files ({real}) has too long a path for a socket file")
+        client = folder / "bin" / "walls-net"
+        client.write_text(CLIENT)
+        client.chmod(0o500)
+        return folder
+    raise RelayError("apptainer.network is 'relay', but the folder for temporary files is inside a folder a "
+                     "box can reach, and so is /tmp. Set TMPDIR to a folder outside them.")
+
+
+def start(allow: Sequence[str], environ: Dict[str, str], avoid: Sequence[str] = ()) -> Running:
+    """Start the relay beside a box that is about to be started.
+
+    Parameters
+    ----------
+    allow
+        The entries of ``network.allow``.
+    environ
+        The host's environment, for its proxy settings.
+    avoid
+        See `make_folder`.
+
+    Raises
+    ------
+    RelayError
+        If an entry or the host's proxy cannot be read, or the relay does
+        not come up.
+    """
+    try:
+        entries = [check_entry(e) for e in allow]
+    except ValueError as exc:
+        raise RelayError(str(exc)) from None
+    proxy, no_proxy = host_proxy(environ)
+    if proxy:
+        parse_proxy(proxy)                  # refuse here, with the reason, what the relay could not use
+    folder = make_folder(avoid)
+    read_end, write_end = os.pipe()
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); "
+            "from walls.relay import main; main(int(sys.argv[2]))")
+    parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        process = subprocess.Popen([sys.executable, "-I", "-c", code, parent, str(read_end)],
+                                   pass_fds=(read_end,), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, start_new_session=True, cwd="/",
+                                   env={"PATH": "/usr/bin:/bin"})
+    finally:
+        os.close(read_end)
+    os.set_inheritable(write_end, False)
+    running = Running(process, folder, write_end)
+    settings = {"socket": str(running.run / SOCKET_NAME), "allow": entries, "proxy": proxy, "no_proxy": no_proxy}
+    try:
+        os.write(write_end, (json.dumps(settings) + "\n").encode())
+        ready, _, _ = select.select([process.stdout], [], [], START_TIMEOUT)
+        if not ready or process.stdout.readline().strip() != b"ready":     # type: ignore[union-attr]
+            raise RelayError("apptainer.network is 'relay', but the relay did not start")
+    except (OSError, RelayError) as exc:
+        running.close()
+        if isinstance(exc, RelayError):
+            raise
+        raise RelayError(f"apptainer.network is 'relay', but the relay did not start ({exc})") from None
+    return running
+
+
+#: ``walls-net``, the program in the box.  It holds no rule: it listens on
+#: the box's own loopback and passes every connection to the relay's socket.
+#: It starts the listener as a process of its own, waits until it listens,
+#: and then becomes the command it was given.
+CLIENT = r"""#!/usr/bin/perl
+# Written by walls.  Passes connections to 127.0.0.1:%(port)d in this box on to
+# the relay on the host.  Usage: walls-net COMMAND [ARGUMENT ...]
+use strict; use warnings;
+use IO::Socket::INET; use IO::Socket::UNIX; use IO::Select; use POSIX ();
+my $path = "%(run)s/%(name)s";
+pipe(my $r, my $w) or die "walls-net: $!\n";
+my $pid = fork();
+die "walls-net: $!\n" unless defined $pid;
+if ($pid == 0) {
+    close $r;
+    my $listen = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => %(port)d, Listen => 64, ReuseAddr => 1);
+    print $w ($listen ? "ok\n" : "walls-net: cannot listen on 127.0.0.1:%(port)d: $!\n");
+    close $w;
+    exit 1 unless $listen;
+    POSIX::setsid();
+    open(STDIN, "<", "/dev/null"); open(STDOUT, ">", "/dev/null"); open(STDERR, ">", "/dev/null");
+    $SIG{CHLD} = "IGNORE"; $SIG{PIPE} = "IGNORE"; $SIG{HUP} = "IGNORE";
+    while (1) {
+        my $c = $listen->accept() or next;
+        my $kid = fork();
+        if (defined $kid && $kid == 0) {
+            close $listen;
+            my $u = IO::Socket::UNIX->new(Peer => $path) or exit 1;
+            my $sel = IO::Select->new($c, $u);
+            my %%to = (fileno($c) => $u, fileno($u) => $c);
+            my $open = 2;
+            while ($open > 0) {
+                for my $s ($sel->can_read()) {
+                    my $n = sysread($s, my $buf, 65536);
+                    my $d = $to{fileno($s)};
+                    if (!$n) { $sel->remove($s); shutdown($d, 1); $open--; next; }
+                    my $off = 0;
+                    while ($off < $n) {
+                        my $m = syswrite($d, $buf, $n - $off, $off);
+                        exit 0 unless defined $m;
+                        $off += $m;
+                    }
+                }
+            }
+            exit 0;
+        }
+        close $c;
+    }
+}
+close $w;
+my $said = <$r>;
+if (!defined $said || $said ne "ok\n") { print STDERR ($said // "walls-net: the listener did not start\n"); exit 1; }
+exec { $ARGV[0] } @ARGV or die "walls-net: cannot run $ARGV[0]: $!\n";
+""" % {"port": BOX_PORT, "run": RUN_IN_BOX, "name": SOCKET_NAME}

@@ -1,0 +1,427 @@
+"""The network relay: apptainer.network = relay and network.allow (RELAY-PLAN.md)."""
+
+from __future__ import annotations
+
+import os
+import socket
+import threading
+import time
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from walls import config as C
+from walls import provision as P
+from walls import relay as R
+from walls.cli import walls
+from walls.launch import LaunchError, build_command
+
+
+# --- reading targets and requests ------------------------------------------
+
+@pytest.mark.parametrize("text,expected", [
+    ("api.anthropic.com:443", ("api.anthropic.com", 443)),
+    ("API.Anthropic.COM.:443", ("api.anthropic.com", 443)),          # lower case, one trailing dot
+    ("10.1.2.3:80", ("10.1.2.3", 80)),
+    ("[::1]:8080", ("::1", 8080)),
+    ("[2001:DB8::1]:443", ("2001:db8::1", 443)),
+])
+def test_parse_target(text: str, expected: tuple) -> None:
+    assert R.parse_target(text) == expected
+
+
+@pytest.mark.parametrize("text", [
+    "example.com", "example.com:", ":443", "example.com:0", "example.com:65536", "example.com:+443",
+    "example.com:4_43", "example.com:٤٤٣", "example.com:443 ", "user@example.com:443", "*.example.com:443",
+    "example.com/path:443", "example..com:443", "::1:443", "[::1]443", "[nope]:443", "1.2.3:443", "1.2.3.4.5:443",
+    "example.com:443:443x", "exämple.com:443", "example.com:123456",
+])
+def test_parse_target_refuses(text: str) -> None:
+    with pytest.raises(ValueError):
+        R.parse_target(text)
+
+
+def test_parse_connect() -> None:
+    assert R.parse_connect(b"CONNECT example.com:443 HTTP/1.1\r\nHost: other:1") == ("example.com", 443)
+    for request, status in [(b"GET http://example.com/ HTTP/1.1", 405), (b"POST / HTTP/1.1", 405),
+                            (b"CONNECT example.com:443", 400), (b"CONNECT  example.com:443 HTTP/1.1", 400),
+                            (b"CONNECT example.com:443 HTTP/2", 400), (b"connect example.com:443 HTTP/1.1", 400),
+                            (b"CONNECT http://example.com:443/ HTTP/1.1", 400), (b"\x00\x01", 400), (b"", 400)]:
+        with pytest.raises(R.Refused) as info:
+            R.parse_connect(request)
+        assert info.value.status == status, request
+
+
+def test_proxy_address_and_no_proxy() -> None:
+    plain = R.parse_proxy("http://proxy-default:3128")
+    assert (plain.host, plain.port, plain.authorization) == ("proxy-default", 3128, None)
+    login = R.parse_proxy("http://us%40er:pa:ss@proxy:8080/")
+    assert login.authorization == "Basic dXNAZXI6cGE6c3M="          # us@er:pa:ss
+    assert R.parse_proxy("proxy:3128").host == "proxy"
+    with pytest.raises(R.RelayError):
+        R.parse_proxy("https://proxy:3128")
+    with pytest.raises(R.RelayError):
+        R.parse_proxy("socks5://proxy:1080")
+    assert R.bypasses_proxy("a.site.example", ".site.example,localhost")
+    assert R.bypasses_proxy("site.example", "site.example:8080") and R.bypasses_proxy("x.y", "*")
+    assert not R.bypasses_proxy("notsite.example", "site.example") and not R.bypasses_proxy("a.b", "")
+    assert R.host_proxy({"HTTPS_PROXY": "http://p:1", "no_proxy": "x"}) == ("http://p:1", "x")
+    assert R.host_proxy({"http_proxy": "http://p:1"}) == (None, "")     # only the https proxy counts
+
+
+@pytest.mark.parametrize("address,refused", [
+    ("127.0.0.1", True), ("127.8.9.1", True), ("10.0.0.5", True), ("172.16.3.4", True), ("192.168.1.1", True),
+    ("169.254.169.254", True), ("0.0.0.0", True), ("::1", True), ("fe80::1", True), ("fd00::1", True),
+    ("::ffff:127.0.0.1", True), ("::ffff:10.0.0.1", True), ("224.0.0.1", True), ("100.64.0.1", True),
+    ("93.184.216.34", False), ("2606:2800:220:1::1", False), ("8.8.8.8", False),
+])
+def test_addresses_the_relay_does_not_connect_to(address: str, refused: bool) -> None:
+    assert bool(R.address_refusal(address)) is refused
+    assert R.address_refusal("8.8.8.8", own=["8.8.8.8"]) == "an address of this host"
+
+
+# --- the relay against stand-ins --------------------------------------------
+
+class Echo:
+    """A server on 127.0.0.1 that sends back what it gets, in capitals."""
+
+    def __init__(self) -> None:
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(16)
+        self.port = self.sock.getsockname()[1]
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self) -> None:
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._one, args=(conn,), daemon=True).start()
+
+    @staticmethod
+    def _one(conn: socket.socket) -> None:
+        with conn:
+            while True:
+                data = conn.recv(4096)
+                if not data:
+                    return
+                conn.sendall(data.upper())
+
+
+class FakeProxy:
+    """A stand-in for the site's proxy: notes each request, then answers as told."""
+
+    def __init__(self, answer: bytes = b"HTTP/1.1 200 Connection established\r\n\r\n", target: int = 0) -> None:
+        self.answer, self.target, self.requests = answer, target, []
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(16)
+        self.port = self.sock.getsockname()[1]
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self) -> None:
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            data = b""
+            while b"\r\n\r\n" not in data:
+                chunk = conn.recv(4096)
+                if not chunk:
+                    break
+                data += chunk
+            self.requests.append(data)
+            conn.sendall(self.answer)
+            if self.answer.startswith(b"HTTP/1.1 200") and self.target:
+                onward = socket.create_connection(("127.0.0.1", self.target))
+                threading.Thread(target=R._join, args=(conn, onward), daemon=True).start()
+            else:
+                conn.close()
+
+
+def served(relay: R.Relay, tmp_path: Path) -> str:
+    """Let *relay* listen on a socket file; return its path."""
+    path = str(tmp_path / "s")
+    listener = socket.socket(socket.AF_UNIX)
+    listener.bind(path)
+    listener.listen(16)
+    threading.Thread(target=relay.serve, args=(listener,), daemon=True).start()
+    return path
+
+
+def ask(path: str, request: bytes, then: bytes = b"") -> bytes:
+    """Send *request* (and, after a 200, *then*) to the relay; return all that came back."""
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(10)
+        s.connect(path)
+        s.sendall(request)
+        got = b""
+        while b"\r\n\r\n" not in got:
+            chunk = s.recv(4096)
+            if not chunk:
+                return got
+            got += chunk
+        if then and got.startswith(b"HTTP/1.1 200"):
+            s.sendall(then)
+            while not got.endswith(then.upper()):
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                got += chunk
+            return got
+        while True:
+            chunk = s.recv(4096)
+            if not chunk:
+                return got
+            got += chunk
+
+
+def test_through_the_proxy_only_what_is_on_the_list(tmp_path: Path) -> None:
+    echo = Echo()
+    proxy = FakeProxy(target=echo.port)
+    relay = R.Relay(["allowed.example:443"], R.Proxy("127.0.0.1", proxy.port, "Basic c2VjcmV0"))
+    path = served(relay, tmp_path)
+    got = ask(path, b"CONNECT Allowed.Example.:443 HTTP/1.1\r\nHost: evil.example:22\r\nX-Smuggle: 1\r\n\r\n", b"hello")
+    assert got.startswith(b"HTTP/1.1 200") and got.endswith(b"HELLO")
+    sent = proxy.requests[0]
+    # the relay's own request: the entry of the list, the login, and nothing of the box's headers
+    assert sent.startswith(b"CONNECT allowed.example:443 HTTP/1.1\r\nHost: allowed.example:443\r\n")
+    assert b"Proxy-Authorization: Basic c2VjcmV0" in sent and b"evil" not in sent and b"Smuggle" not in sent
+    assert b"c2VjcmV0" not in got and b"Basic" not in got            # the login stays on the host
+    for request in (b"CONNECT other.example:443 HTTP/1.1\r\n\r\n", b"CONNECT allowed.example:22 HTTP/1.1\r\n\r\n",
+                    b"CONNECT 127.0.0.1:%d HTTP/1.1\r\n\r\n" % echo.port, b"CONNECT [::1]:443 HTTP/1.1\r\n\r\n"):
+        answer = ask(path, request)
+        assert answer.startswith(b"HTTP/1.1 403") and b"network.allow" in answer, request
+    assert ask(path, b"GET http://allowed.example/ HTTP/1.1\r\n\r\n").startswith(b"HTTP/1.1 405")
+    assert ask(path, b"nonsense\r\n\r\n").startswith(b"HTTP/1.1 400")
+    assert len(proxy.requests) == 1                                   # nothing refused went onward
+
+
+def test_bytes_after_the_request_wait_for_the_connection(tmp_path: Path) -> None:
+    echo = Echo()
+    proxy = FakeProxy(target=echo.port)
+    path = served(R.Relay(["allowed.example:443"], R.Proxy("127.0.0.1", proxy.port)), tmp_path)
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(10)
+        s.connect(path)
+        s.sendall(b"CONNECT allowed.example:443 HTTP/1.1\r\n\r\nearly")     # in one piece with the request
+        got = b""
+        while not got.endswith(b"EARLY"):
+            got += s.recv(4096)
+    assert got.startswith(b"HTTP/1.1 200") and b"early" not in proxy.requests[0]
+
+
+def test_what_the_proxy_says_does_not_reach_the_box(tmp_path: Path) -> None:
+    refusing = FakeProxy(b'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="site"\r\n\r\n'
+                         b"<html>the site's own page</html>")
+    path = served(R.Relay(["allowed.example:443"], R.Proxy("127.0.0.1", refusing.port)), tmp_path)
+    got = ask(path, b"CONNECT allowed.example:443 HTTP/1.1\r\n\r\n")
+    assert got.startswith(b"HTTP/1.1 502 walls relay") and b"realm" not in got and b"site's own" not in got
+    # an answer that goes on after its header is not trusted either
+    chatty = FakeProxy(b"HTTP/1.1 200 OK\r\n\r\nextra bytes of the proxy")
+    (tmp_path / "b").mkdir()
+    path = served(R.Relay(["allowed.example:443"], R.Proxy("127.0.0.1", chatty.port)), tmp_path / "b")
+    assert ask(path, b"CONNECT allowed.example:443 HTTP/1.1\r\n\r\n").startswith(b"HTTP/1.1 502")
+    # a proxy that is not there: no fallback to a direct connection
+    gone = socket.socket()
+    gone.bind(("127.0.0.1", 0))
+    port = gone.getsockname()[1]
+    gone.close()
+    (tmp_path / "c").mkdir()
+    echo = Echo()
+    relay = R.Relay([f"127.0.0.1:{echo.port}"], R.Proxy("127.0.0.1", port))
+    path = served(relay, tmp_path / "c")
+    assert ask(path, b"CONNECT 127.0.0.1:%d HTTP/1.1\r\n\r\n" % echo.port).startswith(b"HTTP/1.1 502")
+
+
+def test_direct_connections_check_the_address(tmp_path: Path) -> None:
+    echo = Echo()
+
+    def resolve(host, port, type=0):
+        table = {"inside.example": "127.0.0.1", "mixed.example": "93.184.216.34", "gone.example": None}
+        if table.get(host, host) is None:
+            raise OSError("no such name")
+        found = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (table.get(host, host), port))]
+        if host == "mixed.example":
+            found.append((socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.7", port)))
+        return found
+
+    relay = R.Relay([f"127.0.0.1:{echo.port}", f"inside.example:{echo.port}", "mixed.example:443", "gone.example:443"],
+                    resolve=resolve)
+    path = served(relay, tmp_path)
+    # a literal address on the list is the owner's own choice
+    got = ask(path, b"CONNECT 127.0.0.1:%d HTTP/1.1\r\n\r\n" % echo.port, b"abc")
+    assert got.startswith(b"HTTP/1.1 200") and got.endswith(b"ABC")
+    # a name on the list that leads to this host is not
+    got = ask(path, b"CONNECT inside.example:%d HTTP/1.1\r\n\r\n" % echo.port)
+    assert got.startswith(b"HTTP/1.1 403") and b"does not connect to" in got
+    # one private address among a name's addresses is enough to refuse
+    assert ask(path, b"CONNECT mixed.example:443 HTTP/1.1\r\n\r\n").startswith(b"HTTP/1.1 403")
+    assert ask(path, b"CONNECT gone.example:443 HTTP/1.1\r\n\r\n").startswith(b"HTTP/1.1 502")
+
+
+def test_no_proxy_goes_direct(tmp_path: Path) -> None:
+    echo = Echo()
+    proxy = FakeProxy()
+    relay = R.Relay([f"127.0.0.1:{echo.port}"], R.Proxy("127.0.0.1", proxy.port), no_proxy="127.0.0.1")
+    path = served(relay, tmp_path)
+    got = ask(path, b"CONNECT 127.0.0.1:%d HTTP/1.1\r\n\r\n" % echo.port, b"abc")
+    assert got.endswith(b"ABC") and proxy.requests == []
+
+
+def test_a_slow_or_long_request_and_too_many_at_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(R, "HEADER_DEADLINE", 0.5)
+    monkeypatch.setattr(R, "MAX_CONNECTIONS", 2)
+    path = served(R.Relay(["allowed.example:443"]), tmp_path)
+    began = time.monotonic()
+    assert ask(path, b"CONNECT allowed.example:443 HTTP/1.1\r\n").startswith(b"HTTP/1.1 408")    # never completed
+    assert time.monotonic() - began < 5
+    long = b"CONNECT allowed.example:443 HTTP/1.1\r\n" + b"X: " + b"a" * 9000 + b"\r\n\r\n"
+    assert ask(path, long).startswith(b"HTTP/1.1 400")
+    held = []
+    for _ in range(2):                              # two that send nothing hold both places for half a second
+        s = socket.socket(socket.AF_UNIX)
+        s.connect(path)
+        held.append(s)
+    time.sleep(0.1)
+    assert ask(path, b"CONNECT allowed.example:443 HTTP/1.1\r\n\r\n").startswith(b"HTTP/1.1 503")
+    for s in held:
+        s.close()
+    time.sleep(1.0)
+    assert not ask(path, b"CONNECT other.example:443 HTTP/1.1\r\n\r\n").startswith(b"HTTP/1.1 503")
+
+
+# --- the relay as a process -------------------------------------------------
+
+def test_the_process_serves_and_ends_with_its_pipe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    echo = Echo()
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    secret = "http://user:hunter2@127.0.0.1:9"
+    running = R.start([f"127.0.0.1:{echo.port}"], {"https_proxy": secret, "no_proxy": "127.0.0.1"})
+    try:
+        sock = running.run / R.SOCKET_NAME
+        assert sock.exists() and sorted(p.name for p in running.run.iterdir()) == [R.SOCKET_NAME]
+        assert (running.folder.stat().st_mode & 0o777) == 0o700
+        client = running.bin / "walls-net"
+        assert client.read_text().startswith("#!/usr/bin/perl") and "relay.sock" in client.read_text()
+        # the login is in no command line and no environment of the relay
+        pid = running.process.pid
+        assert b"hunter2" not in Path(f"/proc/{pid}/cmdline").read_bytes()
+        assert b"hunter2" not in Path(f"/proc/{pid}/environ").read_bytes()
+        got = ask(str(sock), b"CONNECT 127.0.0.1:%d HTTP/1.1\r\n\r\n" % echo.port, b"abc")
+        assert got.startswith(b"HTTP/1.1 200") and got.endswith(b"ABC")
+        assert ask(str(sock), b"CONNECT 127.0.0.1:1 HTTP/1.1\r\n\r\n").startswith(b"HTTP/1.1 403")
+        os.close(running.pipe)                      # what happens when walls is gone, however it went
+        running.pipe = -1
+        assert running.process.wait(10) == 0 and not sock.exists()
+    finally:
+        folder = running.folder
+        running.close()
+    assert not folder.exists()
+
+
+def test_start_refuses_what_it_cannot_use(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    with pytest.raises(R.RelayError, match="not host:port"):
+        R.start(["*.example.com:443"], {})
+    with pytest.raises(R.RelayError, match="http:// proxy only"):
+        R.start(["example.com:443"], {"https_proxy": "socks5://proxy:1080"})
+    with pytest.raises(R.RelayError, match="a box can reach"):
+        R.make_folder(avoid=[str(tmp_path), "/tmp"])
+    assert list(tmp_path.iterdir()) == []           # nothing left behind by the refusals
+
+
+# --- the setting and the launch ---------------------------------------------
+
+@pytest.fixture
+def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
+    home = tmp_path / "home"
+    proj = tmp_path / "shared" / "proj"
+    proj.mkdir(parents=True)
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("WALLS_HOME", str(home / ".walls"))
+    monkeypatch.chdir(proj)
+    return {"home": home, "proj": proj}
+
+
+def launch(env: dict, raw: dict, environ: dict | None = None, **kw):
+    cfg = C.effective({"mounts": {"workdir": "/work"}, **raw}, str(env["proj"]))
+    base = {"HOME": str(env["home"]), "PATH": "/usr/bin"}
+    return build_command(cfg, env["proj"], apptainer="apptainer", aliases=[], host_prompt="",
+                         environ={**base, **(environ or {})}, **kw)
+
+
+def test_the_settings(env: dict) -> None:
+    assert {"apptainer.network", "network.allow"} <= C.GLOBAL_ONLY_KEYS and C.DEFAULTS["network"]["allow"] == []
+    run = CliRunner().invoke
+    assert run(walls, ["config", "add", "network.allow", "example.com:443"]).exit_code != 0       # one folder
+    assert run(walls, ["config", "add", "network.allow", "*.example.com:443", "--global"]).exit_code != 0
+    assert run(walls, ["config", "add", "network.allow", "example.com", "--global"]).exit_code != 0
+    said = run(walls, ["config", "set", "apptainer.network", "relay", "--global"])
+    assert said.exit_code == 0 and "empty now" in said.output and "job it submits has none" in said.output
+    assert run(walls, ["config", "add", "network.allow", "api.anthropic.com:443", "--global"]).exit_code == 0
+    said = run(walls, ["config", "set", "apptainer.network", "relay", "--global"])
+    assert "api.anthropic.com:443" in said.output
+    assert C.effective(C.load_raw(), str(env["proj"]))["network"]["allow"] == ["api.anthropic.com:443"]
+
+
+def test_a_box_with_the_relay(env: dict) -> None:
+    raw = {"apptainer": {"network": "relay"}, "shell": {"env_pass": ["https_proxy"]}}
+    host = {"https_proxy": "http://user:secret@proxy:3128", "HTTP_PROXY": "http://proxy:3128", "no_proxy": "site"}
+    box = launch(env, raw, host, net_bin="/t/n/bin", net_run="/t/n/run", command=["true"])
+    at = box.argv.index("--net")
+    assert box.argv[at:at + 3] == ["--net", "--network", "none"]
+    assert f"/t/n/run:{R.RUN_IN_BOX}:ro" in box.argv and f"/t/n/bin:{R.BIN_IN_BOX}:ro" in box.argv
+    image = box.argv.index(str(box.image))
+    assert box.argv[image + 1:image + 4] == ["perl", f"{R.BIN_IN_BOX}/walls-net", "bash"]
+    assert "perl" not in box.box_argv
+    prefixed = {k: v for k, v in box.env().items() if "proxy" in k.lower()}
+    assert prefixed == {f"APPTAINERENV_{k}": v for k, v in R.BOX_ENV.items()}       # the relay's, none of the host's
+    assert "secret" not in " ".join(box.argv) + " ".join(box.env().values())
+    assert not any("login" in w for w in box.warnings)                           # the relay uses it; nothing is lost
+    interactive = launch(env, raw, host, net_bin="/t/n/bin", net_run="/t/n/run")
+    assert interactive.argv[-5:] == ["perl", f"{R.BIN_IN_BOX}/walls-net", "bash", "--rcfile", interactive.argv[-2]] \
+        or interactive.argv[-6:-4] == ["perl", f"{R.BIN_IN_BOX}/walls-net"]
+
+
+def test_without_a_relay_such_a_box_has_no_network(env: dict) -> None:
+    """What the box of a job gets (R5), and every box walls starts for itself."""
+    box = launch(env, {"apptainer": {"network": "relay"}}, {"https_proxy": "http://proxy:3128"}, command=["true"])
+    assert "--net" in box.argv and "perl" not in box.argv and "/walls/net" not in " ".join(box.argv)
+    assert not [k for k in box.env() if "proxy" in k.lower()]
+
+
+def test_refused_with_shared_processes_and_with_network_arguments(env: dict) -> None:
+    with pytest.raises(LaunchError, match="share the host's processes"):
+        launch(env, {"apptainer": {"network": "relay", "private_pid": False}}, net_bin="/b", net_run="/r")
+    with pytest.raises(LaunchError, match="'relay'.*cannot be combined"):
+        launch(env, {"apptainer": {"network": "relay", "extra_args": ["--network", "bridge"]}})
+
+
+def test_doctor_says_what_boxes_reach(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("https_proxy", "http://proxy:3128")
+    cfg = C.effective({"apptainer": {"network": "relay"}}, str(env["proj"]))
+    ok, text = P._listener_check(cfg)
+    assert ok is None and "empty list" in text
+    cfg = C.effective({"apptainer": {"network": "relay"}, "network": {"allow": ["a.example:443"]}}, str(env["proj"]))
+    ok, text = P._listener_check(cfg)
+    assert ok is True and "a.example:443" in text and "through the proxy" in text and "job has no network" in text
+    monkeypatch.setenv("https_proxy", "socks5://proxy:1080")
+    assert P._listener_check(cfg)[0] is False
+    cfg = C.effective({"apptainer": {"network": "relay", "private_pid": False}}, str(env["proj"]))
+    assert P._listener_check(cfg)[0] is False
+    cfg = C.effective({"network": {"allow": ["a.example:443"]}}, str(env["proj"]))
+    monkeypatch.setattr(P, "own_listeners", lambda: [])
+    assert "count only with 'relay'" in P._listener_check(cfg)[1]
+
+
+def test_downloads_need_the_flag(env: dict) -> None:
+    run = CliRunner().invoke
+    run(walls, ["config", "set", "apptainer.network", "relay", "--global"])
+    said = run(walls, ["claude", "install"])
+    assert said.exit_code != 0 and "--with-network" in said.output and "'relay'" in said.output

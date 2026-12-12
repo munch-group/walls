@@ -45,7 +45,9 @@ DEFAULTS: Config = {
         "private_pid": True,
         "extra_args": [],
         # "host": a box has the network of the host.  "none": a box, and the
-        # box of every job it submits, has no network at all.
+        # box of every job it submits, has no network at all.  "relay": no
+        # network either, but the hosts in network.allow through a relay
+        # that walls runs on the host (see walls.relay); a job's box has none.
         "network": "host",
     },
     "mounts": {
@@ -81,6 +83,10 @@ DEFAULTS: Config = {
     # the box with the keyring of the shell, and a warning.
     "launch": {
         "allow_shared_keyring": False,
+    },
+    # With apptainer.network = "relay": the host:port a box may connect to.
+    "network": {
+        "allow": [],
     },
     # walls push.  allow_old_git: run it with a git older than the security
     # release of May 2024 (for a distribution that patched its older git).
@@ -119,7 +125,7 @@ PATH_KEYS = {"paths.home", "paths.work", "paths.images"}
 GLOBAL_ONLY_KEYS = {"paths.home", "paths.work", "paths.images", "slurm.bin_dir", "slurm.keep_days",
                     "install.allow_writable", "path.parents",
                     "launch.allow_shared_keyring", "slurm.allow_shared_pid", "push.allow_old_git",
-                    "apptainer.network",
+                    "apptainer.network", "network.allow",
                     "slurm.user_max_jobs", "slurm.user_max_submissions_per_day"}
 #: Keys that hold a whole number or ``"auto"``, with the folder setting that
 #: ``auto`` is worked out from (see `user_caps`).
@@ -250,6 +256,13 @@ def _check_format(key: str, value: str) -> None:
             raise slurm.PolicyError("it must be an absolute path")
     except slurm.PolicyError as exc:
         raise ConfigError(f"{key}: {exc}") from exc
+    if key == "network.allow":
+        from . import relay
+
+        try:
+            relay.check_entry(value)
+        except ValueError as exc:
+            raise ConfigError(str(exc)) from None
 
 
 #: The only arguments ``apptainer.extra_args`` may hold, with whether each
@@ -350,8 +363,8 @@ def validate_table(table: Dict[str, Any], where: str, folder: bool = False) -> N
                     check_extra_args(value)
                 except ConfigError as exc:
                     raise ConfigError(f"{where}: {exc}") from exc
-            if key == "apptainer.network" and value not in ("host", "none"):
-                raise ConfigError(f"{where}: {key} must be 'host' or 'none'")
+            if key == "apptainer.network" and value not in ("host", "none", "relay"):
+                raise ConfigError(f"{where}: {key} must be 'host', 'none' or 'relay'")
             if key == "mounts.workdir" and value != "host" and not value.startswith("/"):
                 raise ConfigError(
                     f"{where}: {key} must be 'host' or an absolute path"

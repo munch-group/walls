@@ -6,7 +6,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence
 
 from . import selfcheck
 
@@ -244,11 +244,17 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
         cfg["slurm"]["enabled"] = slurm
     command = ctx.meta.get("walls.command", [])
 
+    net: Dict[str, str] = {}
+
     def build(**kw) -> Launch:
         """Build the launch; the Slurm session adds or overrides arguments."""
         build_cfg = cfg
         if kw.pop("private_pid", False):
             build_cfg = C.merge(cfg, {"apptainer": {"private_pid": True}})
+        if kw.pop("relay", True):
+            # not for the box of a job (the broker says relay=False): it has no network
+            for name, value in net.items():
+                kw.setdefault(name, value)
         kw.setdefault("command", command)
         kw.setdefault("apptainer", "apptainer" if dry_run else None)
         return build_command(build_cfg, cwd, [*ro_dirs, *ro], rw, kw.pop("command"), image, **kw)
@@ -259,6 +265,8 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
         if not dry_run:
             # before the probes run a program from the image
             own_keyring(cfg["launch"]["allow_shared_keyring"])
+        if cfg["apptainer"].get("network", "host") == "relay":
+            net.update(_start_relay(cfg, cwd, rw, dry_run))
         if cfg["slurm"]["enabled"]:
             from . import broker as B  # only needed for a box with Slurm access
 
@@ -665,8 +673,9 @@ def setup(yes: bool, no_image: bool, no_claude: bool, private_pid: Optional[bool
             click.echo("Claude Code was not installed, since that needs an image. "
                        "Run 'walls setup' or 'walls claude install' once there is one.")
             return
-        if cfg["apptainer"].get("network", "host") == "none":
-            click.echo("Claude Code was not installed: boxes have no network (apptainer.network is 'none'). "
+        if cfg["apptainer"].get("network", "host") != "host":
+            click.echo("Claude Code was not installed: boxes have no network of their own (apptainer.network "
+                       f"is '{cfg['apptainer']['network']}'). "
                        "Run 'walls claude install --with-network' for it.")
             return
         if yes or click.confirm(f"Install Claude Code into the box home folder ({C.expand(cfg['paths']['home'])}) now?", default=True):
@@ -724,6 +733,36 @@ _WITH_NETWORK_OPTION = click.option(
     help="With apptainer.network = none: run this one box with network. It runs programs from the box home.")
 
 
+def _start_relay(cfg: C.Config, cwd: str, rw: Sequence[str], dry_run: bool) -> Dict[str, str]:
+    """Start the network relay for a box about to be started; return its folders for the launch.
+
+    The relay is a process of its own that ends when walls does (see
+    `walls.relay`); its folder is removed when walls exits.
+
+    Raises
+    ------
+    LaunchError
+        If the box would share the host's processes, or the relay cannot be started.
+    """
+    import atexit
+
+    from . import relay as R
+    from .launch import RELAY_SHARED_PID
+
+    if not cfg["apptainer"]["private_pid"]:
+        raise LaunchError(RELAY_SHARED_PID)
+    if dry_run:
+        return {"net_bin": "<relay folder>/bin", "net_run": "<relay folder>/run"}
+    places = [e.path for e in W.entries()]
+    try:
+        running = R.start(cfg.get("network", {}).get("allow", []), dict(os.environ),
+                          avoid=[os.path.realpath(cwd), *map(os.path.realpath, rw), *places])
+    except R.RelayError as exc:
+        raise LaunchError(str(exc)) from None
+    atexit.register(running.close)
+    return {"net_bin": str(running.bin), "net_run": str(running.run)}
+
+
 def _network_for_download(cfg: C.Config, with_network: bool, command: str) -> None:
     """Refuse a command that downloads when boxes have no network, unless asked for.
 
@@ -732,10 +771,12 @@ def _network_for_download(cfg: C.Config, with_network: bool, command: str) -> No
     ``apptainer.network = none`` that code would get the network no box has,
     so it takes a flag and a "yes".
     """
-    if cfg["apptainer"].get("network", "host") != "none":
+    network = cfg["apptainer"].get("network", "host")
+    if network == "host":
         return
     if not with_network:
-        _fail(f"boxes have no network (apptainer.network is 'none'), and '{command}' needs it. "
+        _fail(f"boxes have no network of their own (apptainer.network is '{network}'), and '{command}' "
+              "needs it. "
               f"'{command} --with-network' runs this one box with network; it runs programs from the "
               "box home, which earlier boxes may have written.")
     click.echo("This box sources the box home's .bashrc and runs programs from the box home, which any "
@@ -941,7 +982,8 @@ def config() -> None:
       paths.home, paths.work, paths.images   (global only)
       image.default, image.source, image.source_name
       apptainer.binary, apptainer.private_pid, apptainer.extra_args
-      apptainer.network        (global only: host or none)
+      apptainer.network        (global only: host, none or relay)
+      network.allow            (global only: host:port a box may reach with apptainer.network relay)
       mounts.ro, mounts.rw, mounts.workdir
       shell.import_aliases, shell.import_color_aliases, shell.prompt,
       shell.prompt_prefix, shell.env_pass
@@ -1037,6 +1079,13 @@ def config_set(key: str, values: Sequence[str], global_: bool, folder: Optional[
     _check_setting(key, values)
     _edit(C.set_value, folder, key, value)
     click.echo(f"{key}{_where(folder)} = {value!r}")
+    if key == "apptainer.network" and value == "relay":
+        allowed = _cfg().get("network", {}).get("allow", [])
+        click.echo("From the next start on, a box has no network but the hosts in network.allow"
+                   + (f" ({', '.join(allowed)})" if allowed else " (empty now: 'walls config add network.allow "
+                      "HOST:PORT --global')")
+                   + ", and the box of a job it submits has none. A box that is running now keeps its "
+                     "network, and so does a job that is already submitted.")
     if key == "apptainer.network" and value == "none":
         click.echo("From the next start on, a box and the jobs it submits have no network. A box that is "
                    "running now keeps its network, and so does a job that is already submitted: end those "

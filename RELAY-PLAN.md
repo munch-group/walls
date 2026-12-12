@@ -1,10 +1,9 @@
 # A network relay for boxes without network (plan C22)
 
-Status: put off by the owner on 2026-12-12, to be built at a later point.
-Nothing of it is built, and R1 to R8 at the end are not decided. One
-hostile review was made of the first draft (2026-12-11); its twelve
-findings are worked in. Before building: read the plan against the code as
-it is then, and put R1 to R8 to the owner again.
+Status: being built since 2026-12-13. The owner decided R1 to R8 that day
+(table at the end). One hostile review was made of the first draft
+(2026-12-11); its twelve findings are worked in. Where a section below
+differs from the decisions (jobs, R5), the decisions hold.
 
 ## What it is for
 
@@ -280,3 +279,21 @@ of them:
 | R6 | Falls away with R5; otherwise the list at submission cut down by the list at the job's start |
 | R7 | Through the site's proxy when one is set |
 | R8 | Refuse `relay` in a box that shares the host's processes; the relay then works only where boxes have their own process namespace |
+
+### Decided by the owner (2026-12-13)
+
+| | Decision |
+|---|---|
+| R1 | Build it |
+| R2 | Plain http is refused |
+| R3 | No wildcards |
+| R4 | The list is empty until the owner fills it |
+| R5 | No network in the box of a job that a relay box submits. The section "Jobs" above and step 3 are not built |
+| R6 | Falls away with R5 |
+| R7 | Through the site's proxy when one is set; no fallback to a direct connection |
+| R8 | `relay` is refused in a box that shares the host's processes |
+
+Changed while building: the folder mounted in the box has two parts, as
+the Slurm broker's has: `/walls/net/run` with the socket and nothing else,
+and `/walls/net/bin` with `walls-net`, both read-only. `walls-net` is a
+perl program, since perl is what an image is known to have.

@@ -2813,7 +2813,7 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
             "Use an image that has it, or 'walls --no-slurm'.")
     _root, _wrapper, stubs = ensure_ledger()
     job = build(slurm_bin=str(stubs), pass_env=False, command=(), aliases=[], host_prompt="",
-                apptainer=apptainer, private_pid=True)
+                apptainer=apptainer, private_pid=True, relay=False)   # a job's box gets no relay
     check_safe(job, tools, apptainer, cfg)      # what a job is started from is what was checked
     template = JobTemplate(argv=job.box_argv, rcfile_text=job.rcfile_text, scaffold=job.scaffold,
                            path_mounts=list(job.path_mounts), allow_shared_keyring=job.allow_shared_keyring)
