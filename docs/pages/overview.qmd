@@ -4,12 +4,12 @@ aliases:
   - ../index.html
 ---
 
-`walls` is a tool made for the [GenomeDK](https://genome.au.dk) SLURM cluster that "walls off" the current folder from the remaining file system so Claude Code (or any other command) cannot write to files in other folders. It does this by launching an [Apptainer](https://apptainer.org) container where only the current folder is writable. Your home is replaced by `~/.walls/home`, shared by every container, holding the dedicated Claude Code installation and login. `/tmp` is private to the container and thrown away when it closes. Nothing else is mounted and host processes are neither visible nor signalable. `walls` makes an effort to make itself as transparent as possible: 
+`walls` is a tool made for the [GenomeDK](https://genome.au.dk) SLURM cluster that "walls off" the current folder from the remaining file system so Claude Code (or any other command) cannot write to files in other folders. It does this by launching an [Apptainer](https://apptainer.org) container where only the current folder is writable. Your home is replaced by `~/.walls/home`, shared by every container, holding the dedicated Claude Code installation and login. `/tmp` is private to the containers of one folder and is not the host's `/tmp`. Nothing else is mounted and host processes are neither visible nor signalable. `walls` makes an effort to be as transparent as possible:
 
-- The folder you started in is has the same permissions as it has on the host.
-- Paths in your PATH  are mounted read-only unless they mask paths in the container. So most installed packages and tools work as expected (as long as glibc and other libraries in the linux image are at least as new as those on the host).
-- Nested empty read-only folders reconstructs folder structure to make `pwd` return the right path inside the container.
-- Aliases from ~/.bashrc are captured.
+- The folder you started in has the same permissions as it has on the host.
+- The folders in your `PATH` are mounted read-only unless they mask paths in the container. So most installed packages and tools work as expected (as long as glibc and other libraries in the Linux image are at least as new as those on the host).
+- Nested, empty, read-only folders reconstruct the folder structure, so that `pwd` returns the right path inside the container.
+- Aliases from `~/.bashrc` are carried over.
 
 ## Installation
 
@@ -38,7 +38,7 @@ pixi add walls
 
 ## Quick start
 
-The one-time setup command creates the `~/.walls` folder, pulls the default linux image, makes a dedicated install of Claude Code for use with `walls`:
+The one-time setup command creates the `~/.walls` folder, pulls the default Linux image, and makes a dedicated install of Claude Code for use with `walls`:
 
 ```bash
 srun walls setup --yes
@@ -56,13 +56,13 @@ See the [CLI reference](cli.html) for all subcommands and options.
 
 ## Claude Code
 
-Walls is made to run Claude Code safely. If you add the line below to your `~/.bashrc`, `claude` always runs inside `walls`:
+`walls` is made to run Claude Code safely. If you add the line below to your `~/.bashrc`, `claude` always runs inside `walls`:
 
 ```bash
 alias claude='srun -t 7-00:00:00 --mem-per-cpu 8G -J claude-$(date +"%F-%H:%M:%S") --pty walls -- claude'
 ```
 
-Replace `claude` with `pixi run claude` to run `claude` in a pixi environment defined in the folder. To run your walled claude under a particular Slurm account, you run `SLURM_ACCOUNT=account-name claude`, or add `export SLURM_ACCOUNT=account-name` to your `~/.bashrc`.
+Replace `claude` with `pixi run claude` to run `claude` in a pixi environment defined in the folder. To run your walled `claude` under a particular Slurm account, run `SLURM_ACCOUNT=account-name claude`, or add `export SLURM_ACCOUNT=account-name` to your `~/.bashrc`.
 
 ### What Claude is told about the box
 
@@ -86,11 +86,11 @@ A few things to know:
 Settings live in `~/.walls/config.toml`, and can be set per folder (default) or globally:
 
 ```bash
-walls config add mounts.ro /faststorage/project/ref   # only walls run in current folder
+walls config add mounts.ro /faststorage/project/ref   # only for walls run in the current folder
 walls config set mounts.workdir /work --global        # for walls run in all folders
 ```
 
-Folder settings takes precedence over global ones. To see the effective settings in a folder:
+Folder settings take precedence over global ones. To see the effective settings in a folder:
 
 ```bash
 walls config show --effective
@@ -98,13 +98,13 @@ walls config show --effective
 
 ## Shell in a box
 
-To run a shell with write access only the currennt folder, run:
+To run a shell with write access to only the current folder, run:
 
 ```bash
 srun --pty walls
 ```
 
-You can of course add extra options to both`srun` and `walls`. To allow the shell to run for (at most) eight hours in the "shared-project" account, with 8g memory, and with additional read-only access to `/faststorage/project/shared-project/data`, you would run:
+You can of course add extra options to both `srun` and `walls`. To allow the shell to run for (at most) eight hours in the "shared-project" account, with 8 GB of memory, and with additional read-only access to `/faststorage/project/shared-project/data`, you would run:
 
 ```bash
 srun --time 08:00:00 --mem 8g --account shared-project --pty walls --ro /faststorage/project/shared-project/data
@@ -114,8 +114,6 @@ srun --time 08:00:00 --mem 8g --account shared-project --pty walls --ro /faststo
 
 ## Walled git repos
 
-The wall protects what is *outside* the folder, not the folder from what happens in it. After a container has worked somewhere, treat the folder's contents as untrusted code: review `git status` and `git diff` before you run anything from it on the host.
- 
 A box can write `.git/config` and `.git/hooks` of the repository in the walled folder, and git runs what they name. So do not run git there on the host. Push with walls instead:
 
 ```bash
