@@ -29,6 +29,15 @@ Unit tests only: a release that fails or releases half, a line Slurm does
 not answer, the read-back stopping a group, and a group left held by a
 broker that died (given up by the next count after 30 minutes).
 
+Run again on 2026-12-12 after the fixes of the review (jobs 12666831,
+12666832): the same five results. A run in between failed three cases
+because 13 jobs of the owner's own boxes were running, and they count
+toward the cap for all boxes; the script now sets `slurm.user_max_jobs`
+high in its own configuration. Unit tests only, added by the review: a
+stand-in id typed by the box, walls failing on a later line, a job that
+exists but is not recorded, a job that cannot be read back, a count
+running during a group, and an old mark on a released job.
+
 ## 2026-12-12: a box across midnight UTC (plan B1)
 
 `python test/cluster/limits.py DIR midnight` as a batch job of its own
