@@ -1,6 +1,27 @@
 # Plan: `walls-info`, and telling Claude Code about it
 
-Status: design, under review. Nothing is built.
+Status: reviewed twice (security; correctness and use), 2026-12-12. Both said: build with changes. The section "After the reviews" below is what is built; where it differs from the text after it, it wins.
+
+## After the reviews
+
+Checked in a real box first (2026-12-12, compute node): a box can write under `/etc`, `/opt` and `/` (it goes to a layer that is discarded when the box ends); `/tmp` outlives the box and is shared by the boxes of one folder; a write beside the walled folder answers "Read-only file system"; the host's `walls` is on the box `PATH`; `sudo` is in the image.
+
+Changes to the design:
+
+1. **The instructions point to a file, not a command.** An earlier box can define a shell function named `/walls/info/bin/walls-info` in the shared box home, so the absolute path protects nothing; and "run it at the start of a session" costs a command in every session and subagent. The instructions say: what the box allows is in `/walls/info/info.txt`; read it before work that leaves the current folder, uses the network, pushes or submits, and when something fails in one of the named ways. `walls-info` stays, for people: `#!/bin/bash -p`, builtins only.
+2. **Folders that are never rewritten.** The launch's work folder is one per walled folder, and a second box there would rewrite what the first has mounted. The files go to `<WALLS_HOME>/info/<hash of their content>/`, written once (to another name, then renamed) and never changed: boxes with the same facts share a folder, others get their own. No box is given `WALLS_HOME`. Nothing is removed (a folder is a few kilobytes; a job submitted today may start next week).
+3. **Two folder mounts, not a file mount:** `<hash>/info` at `/walls/info` and `<hash>/claude` at `/etc/claude-code`, both read-only. It is what was tried, a job's mount check takes folders, and a box cannot add `managed-settings.json` beside the file. The cost: an image's own `/etc/claude-code` is covered whole; the setting turns it off.
+4. **The job's box** gets files of its own, made from the job's launch when the submitting box starts (that is when a job's box is fixed; a job reads no configuration when it starts). Its text holds nothing from the request (no job name, no submit folder), says it has no Slurm access, and points to nothing it does not have.
+5. **Wording against being talked into it.** The text says: commands starting with `walls` are for the user, outside the box (in the box they change settings nobody reads); a change counts for boxes started after it; `--global` counts for every box of every folder; lifting a limit is the user's decision, to be asked for only when work the user asked for needs it; and before adding a host the user can see what was asked for with `walls net log`. "Do not get around a limit" is replaced by what is fine (every folder listed read-write, `/tmp`, the home, every listed host, installing into the project or the home) and what to do when that is not enough (stop that part, say which limit).
+6. **Values from outside walls** are printed in double quotes (a path walls mounts cannot hold one), with everything outside printable ASCII as `\uXXXX`, never cut silently ("too long to show" instead), and every list is capped.
+7. **Corrected statements:** the box home is shared by all the user's boxes; `/tmp` is shared by the boxes of this folder and is not removed (a job's is its own and is removed); writes outside the listed folders are lost or refused; not root; the parents of the walled folder are empty; https through the proxy only under the relay (plain http 405, ssh and `git@` remotes do not work); the job's box has no network under `none` too; both paths when the walled folder is mounted at another path; a proxy that was left out because it holds a login is named.
+8. **Added:** no `~/.gitconfig`, keys or tokens in the home; `git commit` needs a name and address set in the project; job defaults and where the limits are; `walls-job-log`; host `PATH` programs that may fail.
+9. **Dropped:** `info.json` (no reader), and `walls info` on the host (`walls --dry-run` prints the text, with every launch option).
+10. **Names:** the setting is `claude.instructions` (default true, per folder or global); the variable is `WALLS_BOX=1`.
+
+Not taken over: fixed sentences about the network and Slurm in the instructions file itself (the file stays one constant, which is simpler to check); `walls` refusing to run in a box (the text says it instead); CPUs and memory of the allocation in the text.
+
+Known and accepted (to `OPEN-ITEMS.md`): an earlier box can still mislead a later agent through the shared home (`~/.claude/CLAUDE.md`, `~/.bashrc`), as before this feature; `walls --dry-run` on the host shows what walls itself says. A box can cover the mounts for its own processes (nested namespace): that box only. That Claude acts on the file needs a login: the owner's to try.
 
 ## Aim
 
