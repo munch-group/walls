@@ -1019,7 +1019,7 @@ installs or replaces your installed walls.
   launch. Check: an image with glibc 2.34 on this host. Shared libraries:
   `walls doctor --libs` runs the loader's listing in a box, never on the
   host. Report only.
-- **C22. The network relay** (D6c: a plan of its own, with review; nothing
+- **C22. The network relay** *(plan written and reviewed 2026-12-11, `RELAY-PLAN.md`; put off by the owner on 2026-12-12, to be built later)* (D6c: a plan of its own, with review; nothing
   built before you have seen it). It must cover job boxes (no walls process
   is their parent); the socket in a per-box run folder on node-local
   storage; a target fixed by the host's configuration; hosts without a

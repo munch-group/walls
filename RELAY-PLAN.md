@@ -1,9 +1,10 @@
 # A network relay for boxes without network (plan C22)
 
-Status: a plan. Nothing of it is built. It is for the owner to read and
-decide on (D6c). One hostile review was made of the first draft
-(2026-12-11); its twelve findings are worked in, and the ones that are the
-owner's to decide are R6 to R8 at the end.
+Status: put off by the owner on 2026-12-12, to be built at a later point.
+Nothing of it is built, and R1 to R8 at the end are not decided. One
+hostile review was made of the first draft (2026-12-11); its twelve
+findings are worked in. Before building: read the plan against the code as
+it is then, and put R1 to R8 to the owner again.
 
 ## What it is for
 
@@ -263,3 +264,19 @@ push with `walls push`, fetch over https.
   not want direct connections)?
 - **R8.** Refuse `relay` in a box that shares the host's processes
   (proposed), or allow it with a warning?
+
+### What was recommended when the plan was put off (2026-12-12)
+
+These are Claude's recommendations as given to the owner, who decided none
+of them:
+
+| | Recommendation |
+|---|---|
+| R1 | Build it if reaching the host's and the site's services is the worry; it does little against files being sent away |
+| R2 | Refuse plain http |
+| R3 | No wildcards in the first version |
+| R4 | An empty list |
+| R5 | No network in jobs of a relay box, other than the plan proposes: step 3 (the job's start as supervisor) then drops out |
+| R6 | Falls away with R5; otherwise the list at submission cut down by the list at the job's start |
+| R7 | Through the site's proxy when one is set |
+| R8 | Refuse `relay` in a box that shares the host's processes; the relay then works only where boxes have their own process namespace |
