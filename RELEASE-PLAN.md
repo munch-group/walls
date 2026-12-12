@@ -10,43 +10,32 @@ the way goes to `OPEN-ITEMS.md`.
 The release itself (`pixi run release ...`, which bumps, commits, pushes
 and tags) is run by the owner. Nothing in this plan pushes.
 
-## Decisions to take first
+## Decisions
 
-They change what the steps below do. A recommendation is given for each.
+Taken by the owner on 2026-12-12, except R4.
 
-| | Question | Recommendation |
+| | Question | Decision |
 |---|---|---|
-| R1 | **Which version is this?** `pyproject.toml` says 0.4.1, the changelog's only section is "0.4.0 (not yet released)", and no `v0.4.0` tag exists. | Release as **0.4.1** and rename the changelog section to "0.4.1", with one line saying that 0.4.0 was not released. The release task bumps again, so either run it with a bump that lands on the wanted number, or set the version back to 0.4.0 first. |
-| R2 | **The relay.** Built, unit-tested, real run half done, refused by a switch. | **Ship it switched off**, as it is now. Finishing it is its own piece of work (`RELAY-PLAN.md`) and does not hold up this release. |
-| R3 | **Which README is published?** `README.md` (what PyPI and GitHub show) has 3 lines. All documentation of this cycle went into `_README.md` (218 lines), which nothing publishes. | Decide whether `_README.md` becomes `README.md`, or whether its content belongs in `docs/pages/`. Until then the group feature, the limits and the upgrade notes are not in anything a user of the release reads, apart from the changelog and the technical page. |
-| R4 | **Deviations from `group-submission.md`.** Approved: hold, then release. Not yet approved: `--wait` and every option but `--parsable`/`--test-only` refused beside `--group`; `%N` read on the line only, not in `#SBATCH` lines; at most 32 lines and 8 MiB; a group given up when Slurm is too slow for it to be submitted within six minutes. | Accept all four. Each is a refusal with a message, and loosening one later breaks nobody. |
-| R5 | **Is "walls died between submit and release" to be run for real before the release?** It needs the 30 minutes of the mark. | Yes, once (step 4). It is the one path of the group that changes the count of live jobs and has only unit tests. |
+| R1 | Which version is this? | **0.4.2.** 0.4.1 was released by the owner (the version bump `c64022a`); there was no 0.4.0. `pyproject.toml` stays at 0.4.1 until the release task bumps it. |
+| R2 | The relay. | **Shipped switched off** (`WALLS_UNFINISHED_RELAY`), not named in the changelog. |
+| R3 | Which README is published? | **`README.md` as it is**, with a link to the documentation at <https://munch-group.org/walls> (added). `_README.md` is not published. |
+| R4 | Deviations from `group-submission.md`: only `--parsable` and `--test-only` beside `--group`, and no `--wait` on a line; `%N` read on the line only; at most 32 lines and 8 MiB; a group given up when Slurm is too slow. | **Open.** |
+| R5 | "walls died between submit and release" for real before the release? | **Yes** (step 4). |
 
 ## Steps that block a release
 
-1. **Make the unsteady relay test steady.**
-   `test_a_slow_or_long_request_and_too_many_at_once` in
-   `test/test_relay.py` failed in about one of three full runs. Find what
-   it races on (a deadline against a thread start is the likely cause),
-   make it wait for the state instead of for a time, and run the file 30
-   times in a row. The code is switched off, but a red test run blocks
-   the release workflow all the same.
+2. **Changelog: one check left.** The sections are in place ("0.4.2 (not
+   yet released)" with the group and the technical page; "0.4.1" for what
+   went out). Left: read `git log v0.3.4..HEAD` against the changelog
+   once, and date the 0.4.2 section at the release.
 
-2. **Changelog and version (after R1).**
-   - Rename the section and date it.
-   - Check that every user-visible change since `v0.3.4` is in it: the
-     guard that ends a box when walls dies, the refusal kinds and exit
-     codes, `walls-limits`, `sbatch --group`, the "Upgrading from 0.3.x"
-     notes. Read `git log v0.3.4..HEAD` against it once.
-   - Say nothing of the relay, or one line that the setting exists and is
-     refused (after R2).
-
-3. **Published documentation (after R3).**
-   - Whatever becomes the published README must describe Slurm access as
-     it now is, including the group.
-   - `docs/pages/cli.qmd` and `overview.qmd`: read them for statements
-     this cycle made wrong (exit codes, `walls config` keys, Slurm
-     commands in a box).
+3. **Published documentation.**
+   - The documentation site is what a user reads (R3). It must describe
+     Slurm access as it now is, including the group: today only the
+     technical page does. Read `docs/pages/cli.qmd` and `overview.qmd`
+     for what is missing and for statements this cycle made wrong (exit
+     codes, `walls config` keys, Slurm commands in a box), and move what
+     is needed over from `_README.md`.
    - Render the whole site once with quarto and look at the technical
      page; it was rendered alone before the last two edits, not since.
 
@@ -99,7 +88,8 @@ They change what the steps below do. A recommendation is given for each.
 
 ## Order and size
 
-Decisions R1 to R5, then steps 1, 2 and 3 (an afternoon together), step 4
-(an hour of work and the 30 minutes of waiting, which can run beside step
-3), steps 5 and 6 last, on the commit that is to be tagged. Step 7 any
-time before step 5.
+Step 3 (a few hours), step 4 beside it (an hour of work and the 30
+minutes of waiting), steps 5 and 6 last, on the commit that is to be
+tagged. Step 7 any time before step 5. Done so far: the unsteady relay
+test (it no longer depends on timing or on a name lookup; 40 runs in a
+row pass), the README link, the changelog sections.

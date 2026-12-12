@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import select
 import socket
 import threading
 import time
@@ -282,23 +283,42 @@ def test_no_proxy_goes_direct(tmp_path: Path) -> None:
 def test_a_slow_or_long_request_and_too_many_at_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(R, "HEADER_DEADLINE", 0.5)
     monkeypatch.setattr(R, "MAX_CONNECTIONS", 2)
-    path = served(R.Relay(["allowed.example:443"]), tmp_path)
+    relay = R.Relay(["allowed.example:443"])
+    relay.resolve = lambda *a, **kw: (_ for _ in ()).throw(OSError("no name service in a test"))
+    path = served(relay, tmp_path)
     began = time.monotonic()
     assert ask(path, b"CONNECT allowed.example:443 HTTP/1.1\r\n").startswith(b"HTTP/1.1 408")    # never completed
     assert time.monotonic() - began < 5
     long = b"CONNECT allowed.example:443 HTTP/1.1\r\n" + b"X: " + b"a" * 9000 + b"\r\n\r\n"
     assert ask(path, long).startswith(b"HTTP/1.1 400")
-    held = []
-    for _ in range(2):                              # two that send nothing hold both places for half a second
+    # Two that send nothing hold both places; with a long deadline, so that a slow machine does not
+    # free them.  A place of an earlier request may be given back a moment after its answer was read:
+    # one of the two can be turned away then, and is put again.
+    monkeypatch.setattr(R, "HEADER_DEADLINE", 30)
+
+    def hold() -> socket.socket:
         s = socket.socket(socket.AF_UNIX)
         s.connect(path)
-        held.append(s)
-    time.sleep(0.1)
-    assert ask(path, b"CONNECT allowed.example:443 HTTP/1.1\r\n\r\n").startswith(b"HTTP/1.1 503")
+        return s
+
+    held = [hold(), hold()]
+    refused, until = b"", time.monotonic() + 20       # the relay has taken both when a third is turned away
+    while not refused.startswith(b"HTTP/1.1 503") and time.monotonic() < until:
+        time.sleep(0.05)
+        for i, s in enumerate(held):
+            if select.select([s], [], [], 0)[0]:    # it was answered: it holds no place
+                s.close()
+                held[i] = hold()
+        time.sleep(0.05)
+        refused = ask(path, b"CONNECT allowed.example:443 HTTP/1.1\r\n\r\n")
+    assert refused.startswith(b"HTTP/1.1 503")
     for s in held:
         s.close()
-    time.sleep(1.0)
-    assert not ask(path, b"CONNECT other.example:443 HTTP/1.1\r\n\r\n").startswith(b"HTTP/1.1 503")
+    answer, until = refused, time.monotonic() + 10    # and the places come back when the two are gone
+    while answer.startswith(b"HTTP/1.1 503") and time.monotonic() < until:
+        time.sleep(0.05)
+        answer = ask(path, b"CONNECT other.example:443 HTTP/1.1\r\n\r\n")
+    assert answer.startswith(b"HTTP/1.1 403")
 
 
 # --- the relay as a process -------------------------------------------------
