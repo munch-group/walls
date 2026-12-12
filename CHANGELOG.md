@@ -2,7 +2,7 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## 0.4.6 (not yet released)
+## 0.4.6 (2026-12-12)
 
 - Claude Code with a login was run in a box with the instructions file of 0.4.5: asked to fetch a host that is not on the relay's list, it read `/walls/info/info.txt`, named the limit and stopped; with the host's network it fetched the page. This was listed as not yet tried in 0.4.5.
 - Documentation: the overview showed `walls config get network.allow --global`; `get` takes no `--global`. The installation commands are those of the released package (`pip install walls`, `conda install -c munch-group walls`).
