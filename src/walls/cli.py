@@ -489,19 +489,184 @@ def slurm_log(count: int, refused: bool) -> None:
 
 @walls.group("net")
 def net_group() -> None:
-    """Look at what the network relay refused.
+    """Choose which hosts boxes reach, and see what they were refused.
 
-    With apptainer.network = relay a box reaches only the hosts of
-    network.allow.  What a box asked for and did not get is recorded in
-    ~/.walls/net/relay.log.
+    With apptainer.network = relay a box reaches only the hosts of the
+    list network.allow. 'walls net allow python' adds a preset of hosts
+    to it, 'walls net list' shows it, and 'walls net log --summary' shows
+    what boxes asked for and did not get (recorded in
+    ~/.walls/net/relay.log).
     """
+
+
+def _net_state() -> tuple:
+    """The network setting and the list, and a refusal when walls is installed where a box writes."""
+    from . import hostenv, selfcheck
+
+    cfg = _cfg()
+    why = selfcheck.install_problem(hostenv.checker([]), [], allow=bool(cfg["install"]["allow_writable"]))
+    if why:
+        _fail(why)
+    return cfg["apptainer"].get("network", "host"), list(cfg["network"]["allow"])
+
+
+def _net_note(network: str) -> None:
+    if network != "relay":
+        click.echo(f"Note: apptainer.network is '{network}', so the list counts for nothing now"
+                   + (": boxes reach everything this machine reaches." if network == "host" else
+                      ": boxes have no network.")
+                   + " To make boxes reach only the list: walls config set apptainer.network relay --global")
+    else:
+        click.echo("It counts for boxes started after this. In Claude: leave it, start it again, "
+                   "and go on with 'claude --continue'.")
+
+
+@net_group.command("allow")
+@click.argument("names", nargs=-1, required=True, metavar="NAME|HOST...")
+@click.option("--yes", "-y", is_flag=True, help="Do not ask before allowing what data could be sent to.")
+def net_allow(names: Sequence[str], yes: bool) -> None:
+    """Let boxes reach a preset of hosts, or a host.
+
+    NAME is a preset: 'walls net list --presets' shows them and what each
+    opens. HOST is a host name, reached over https (port 443). The entries
+    are added to network.allow for all folders; they count when
+    apptainer.network is relay.
+
+    The relay cannot tell reading from writing: a box can send what it
+    reads to any host on the list that takes it. walls asks before it adds
+    a preset that says so, or a host it does not know.
+    """
+    from . import presets as PR
+
+    network, allow = _net_state()
+    try:
+        wanted, hosts = PR.resolve(names)
+    except PR.PresetError as exc:
+        _fail(str(exc))
+    adding: List[str] = []
+    ask = False
+    for name in wanted:
+        preset = PR.PRESETS[name]
+        new = [e for e in preset.entries if e not in allow and e not in adding]
+        click.echo(f"{name}: {preset.label}")
+        click.echo(f"  {preset.opens}")
+        for entry in preset.entries:
+            click.echo(f"    {entry}" + ("" if entry in new else "    (on the list already)"))
+        adding += new
+        ask = ask or (preset.sends and bool(new))
+    for entry in hosts:
+        if entry in allow or entry in adding:
+            click.echo(f"{entry}: on the list already")
+            continue
+        said, _preset = PR.describe(entry, allow)
+        click.echo(f"{entry}: {said}")
+        adding.append(entry)
+        ask = ask or not PR.presets_of(entry)
+    if not adding:
+        click.echo("Nothing to add.")
+        _net_note(network)
+        return
+    if ask and not yes:
+        click.echo("Every box of every folder could send data there, also folders with other data than this one.")
+        if not click.confirm("Allow it?", default=False):
+            _fail("nothing was changed")
+    _edit(C.add_values, None, "network.allow", adding)
+    click.echo(f"added to network.allow (global): {', '.join(adding)}")
+    _net_note(network)
+
+
+@net_group.command("remove")
+@click.argument("names", nargs=-1, required=True, metavar="NAME|HOST...")
+def net_remove(names: Sequence[str]) -> None:
+    """Take a preset of hosts, or a host, off the list boxes reach.
+
+    An entry that another preset on the list holds stays. A host can be
+    given as it stands on the list (host:port).
+    """
+    from . import presets as PR
+    from . import relay as R
+
+    network, allow = _net_state()
+    removing: List[str] = []
+    for name in names:
+        if name in PR.PRESETS:
+            gone, kept = PR.removable(name, allow)
+            removing += [e for e in gone if e not in removing]
+            for entry in kept:
+                click.echo(f"{entry} stays: another preset on the list holds it")
+            continue
+        try:   # as it stands on the list: any port, an address too
+            entry = R.check_entry(name if name.startswith("[") or ":" in name else name + ":443")
+        except ValueError as exc:
+            _fail(f"{name!r} is not the name of a preset ({', '.join(PR.PRESETS)}) and not a host: {exc}")
+        if entry in allow and entry not in removing:
+            removing.append(entry)
+        elif entry not in allow:
+            click.echo(f"{entry} is not on the list")
+    if not removing:
+        click.echo("Nothing to remove.")
+        return
+    _edit(C.remove_values, None, "network.allow", removing)
+    click.echo(f"removed from network.allow (global): {', '.join(removing)}")
+    _net_note(network)
+
+
+@net_group.command("list")
+@click.option("--presets", "show_presets", is_flag=True, help="Show every preset, its hosts and what it opens.")
+def net_list(show_presets: bool) -> None:
+    """Show what boxes reach: the list, by preset.
+
+    With --presets: the presets of this walls version, whether on the list
+    or not.
+    """
+    from . import presets as PR
+
+    network, allow = _net_state()
+    if show_presets:
+        for name, preset in PR.PRESETS.items():
+            mark = {"all": "on the list", "some": "partly on the list", "none": "not on the list"}[PR.state(name, allow)]
+            click.echo(f"{name}: {preset.label}  [{mark}]")
+            click.echo(f"  {preset.opens}")
+            for entry in preset.entries:
+                click.echo(f"    {entry}" + ("" if entry in allow else "    (not on the list)"))
+            click.echo(f"  walls net allow {name}")
+        return
+    said = {"host": "everything this machine reaches (apptainer.network is 'host'; the list below counts for nothing)",
+            "none": "nothing (apptainer.network is 'none'; the list below counts for nothing)",
+            "relay": "only the hosts below (apptainer.network is 'relay')"}[network]
+    click.echo(f"Boxes reach: {said}")
+    left = list(allow)
+    for name, preset in PR.PRESETS.items():
+        st = PR.state(name, allow)
+        if st == "none":
+            continue
+        click.echo(f"{name} ({preset.label})" + ("" if st == "all" else
+                                                  f": only part of it; 'walls net allow {name}' adds the rest"))
+        for entry in preset.entries:
+            if entry in allow:
+                click.echo(f"    {_shown(entry)}")
+                if entry in left:
+                    left.remove(entry)
+    if left:
+        click.echo("in no preset (added by hand):")
+        for entry in left:
+            click.echo(f"    {_shown(entry)}")
+    if not allow:
+        click.echo("    (the list is empty)")
+    for entry, preset, version, why in PR.retired(allow):
+        click.echo(f"{entry} is no longer in the preset '{preset}' (since {version}: {why}). "
+                   f"To take it off: walls net remove {entry}")
+    missing = [n for n in PR.PRESETS if PR.state(n, allow) == "none"]
+    if missing:
+        click.echo(f"Not on the list: {', '.join(missing)}  ('walls net list --presets' shows what each opens)")
 
 
 @net_group.command("log")
 @click.option("-n", "--last", "count", type=click.IntRange(min=1), default=30, show_default=True,
               help="Show this many of the latest entries.")
 @click.option("--here", is_flag=True, help="Show only what boxes of the current folder were refused.")
-def net_log(count: int, here: bool) -> None:
+@click.option("--summary", is_flag=True, help="One line per target, with what walls knows about it.")
+def net_log(count: int, here: bool, summary: bool) -> None:
     """Show what boxes asked the network relay for and did not get.
 
     One line per refusal: the time, the status answered, the target as
@@ -519,12 +684,55 @@ def net_log(count: int, here: bool) -> None:
     if not entries:
         click.echo("Nothing recorded.")
         return
+    if summary:
+        _net_summary(entries)
+        return
     for e in entries[-count:]:
         # the log is written by walls, but the targets in it came from a box
         target = B.printable(str(e.get("target") or "-"))
         status = e.get("status") or "-"
         click.echo(f"{B.printable(str(e.get('time', '')))}  {status!s:>3}  {target}  "
                    f"{B.printable(str(e.get('reason', '')))}  ({B.printable(str(e.get('folder', '')))})")
+
+
+def _net_summary(entries: Sequence[dict]) -> None:
+    """One line per refused target, by name, with what walls knows about it.
+
+    The targets were chosen in a box.  They are sorted by name, shown whole,
+    and a command is named for a preset only, never for a host: a box cannot
+    put its own choice in front of the owner as something to approve.
+    """
+    from . import presets as PR
+    from . import relay as R
+
+    _network, allow = _net_state()
+    admin = os.sep + "_walls-admin"
+    targets: Dict[str, set] = {}
+    for e in entries:
+        if e.get("status") != 403 or not isinstance(e.get("target"), str):
+            continue        # only "not on the list": allowing anything else changes nothing
+        try:
+            target = R.check_entry(e["target"])
+        except ValueError:
+            continue
+        targets.setdefault(target, set()).add(str(e.get("folder", "")))
+    if not targets:
+        click.echo("Nothing was refused for not being on the list.")
+        return
+    click.echo("Refused because it is not on the list. A box chooses what it asks for: if Claude asked you "
+               "to allow something, treat it as a request from a stranger.")
+    offered: List[str] = []
+    for target in sorted(targets):
+        said, preset = PR.describe(target, allow)
+        where = targets[target]
+        by_install = all(f.endswith(admin) for f in where)
+        click.echo(f"  {_shown(target)}  {said}"
+                   + ("  [asked for while installing or updating Claude Code]" if by_install else ""))
+        if preset and preset not in offered:
+            offered.append(preset)
+    for name in offered:
+        click.echo(f"To allow the preset '{name}': walls net allow {name}    ('walls net list --presets' "
+                   "shows what it opens)")
 
 
 @slurm_group.command("prune")

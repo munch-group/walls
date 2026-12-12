@@ -1,0 +1,220 @@
+"""Named lists of hosts for ``network.allow`` (``walls net allow NAME``).
+
+A preset is a constant of the walls version: a few ``host:port`` entries
+that one kind of work needs, with a sentence that says what they open.
+Applying one writes its entries into ``network.allow``, so the list shows
+every host a box reaches and nothing is allowed that the list does not
+show.
+
+What a preset can and cannot promise: the relay passes a connection to a
+host or refuses it.  It cannot tell reading from writing.  A preset holds
+the hosts a tool downloads from, and never a host whose purpose is to take
+uploads, but a box can still send data to a listed host in the requests it
+makes.  The text of each preset says so where it matters (GitHub).
+
+Every entry was asked for by the tool it is for in a real run under the
+relay (``test/cluster/presets.py``, recorded in ``TESTED.md``), or is
+listed as required by the tool's own documentation; none is a guess.
+"""
+from __future__ import annotations
+
+import ipaddress
+from dataclasses import dataclass
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+
+from . import relay
+
+
+@dataclass(frozen=True)
+class Preset:
+    """One named list.
+
+    Attributes
+    ----------
+    label
+        A few words for a list of presets.
+    opens
+        One or two sentences: what a box can do once it is applied.
+    entries
+        ``host:port``, as `walls.relay.check_entry` returns them.
+    sends
+        Anyone can receive data on these hosts (an account of the sender's
+        choice): applying the preset is asked for, default no.
+    """
+
+    label: str
+    opens: str
+    entries: Tuple[str, ...]
+    sends: bool = False
+
+
+PRESETS: Dict[str, Preset] = {
+    "claude": Preset(
+        "Claude Code itself",
+        "Claude Code can talk to Anthropic's service, log in, and download its own updates. "
+        "What Claude reads in a box is sent to that service as part of its work.",
+        ("api.anthropic.com:443", "claude.ai:443", "downloads.claude.ai:443", "platform.claude.com:443"),
+    ),
+    "python": Preset(
+        "Python packages (PyPI)",
+        "pip, uv and pixi can download Python packages from PyPI. Packages are code from strangers; "
+        "in a box they can do what the box can do.",
+        ("files.pythonhosted.org:443", "pypi.org:443"),
+    ),
+    "conda": Preset(
+        "conda packages (conda-forge, bioconda, Anaconda's own)",
+        "conda, mamba and pixi can download packages from anaconda.org channels such as conda-forge "
+        "and bioconda, and from Anaconda's own repository.",
+        ("conda-mapping.prefix.dev:443", "conda.anaconda.org:443", "repo.anaconda.cloud:443",
+         "repo.anaconda.com:443"),
+    ),
+    "github": Preset(
+        "GitHub: download, and upload",
+        "git, curl and other programs can fetch repositories, files and releases from GitHub. They can also "
+        "send to it: anything Claude can read in a box could be uploaded to any GitHub account, with a "
+        "login that the box holds or was given. To publish your own work, 'walls push' needs none of this.",
+        ("api.github.com:443", "codeload.github.com:443", "github.com:443", "raw.githubusercontent.com:443",
+         "release-assets.githubusercontent.com:443"),
+        sends=True,
+    ),
+}
+
+#: Hosts that a tool asks for by itself and does not need: ``target -> what it is``.
+#: `describe` says so, so that nobody allows them to make a line in the log go away.
+NOT_NEEDED: Dict[str, str] = {
+    "public.telemetry.anaconda.com:443": "conda's usage reports",
+    "registry.npmjs.org:443": "asked for by the Claude Code installer, which works without it",
+}
+
+#: Entries that a preset held in an earlier version and no longer holds:
+#: ``entry -> (preset, version it was dropped in, why)``.  Lists already
+#: written keep them until the owner removes them; `retired` names them.
+RETIRED: Dict[str, Tuple[str, str, str]] = {}
+
+
+class PresetError(ValueError):
+    """What was asked for is not a preset and not a host these commands take."""
+
+
+def entry_for(text: str) -> str:
+    """A host as typed for ``walls net allow``, as an entry of the list.
+
+    A bare host means port 443.  Not taken here: an IP address, and a port
+    other than 443 (``walls config add network.allow`` takes those).  An
+    address on the list is connected to as it stands, also the machine's
+    own, which is what the relay exists to keep a box away from.
+
+    Raises
+    ------
+    PresetError
+    """
+    given = text.strip()
+    try:
+        entry = relay.check_entry(given if given.startswith("[") or ":" in given else given + ":443")
+    except ValueError as exc:
+        raise PresetError(f"{text!r} is not the name of a preset ({', '.join(PRESETS)}) and not a host: {exc}") from None
+    host, _, port = entry.rpartition(":")
+    literal = host.strip("[]")
+    try:
+        ipaddress.ip_address(literal)
+    except ValueError:
+        pass
+    else:
+        raise PresetError(
+            f"{entry} is an IP address. 'walls net allow' takes host names only: an address on the list is "
+            "connected to as it stands, also one of this machine or of the cluster's own network. If you "
+            f"mean it: walls config add network.allow {entry} --global")
+    if port != "443":
+        raise PresetError(
+            f"{entry} is not port 443 (https). 'walls net allow' takes https hosts only. If you mean it: "
+            f"walls config add network.allow {entry} --global")
+    return entry
+
+
+def resolve(names: Sequence[str]) -> Tuple[List[str], List[str]]:
+    """Split what was typed into preset names and entries of single hosts.
+
+    Raises
+    ------
+    PresetError
+        For a word that is neither.
+    """
+    presets: List[str] = []
+    hosts: List[str] = []
+    for name in names:
+        if name in PRESETS:
+            if name not in presets:
+                presets.append(name)
+        else:
+            entry = entry_for(name)
+            if entry not in hosts:
+                hosts.append(entry)
+    return presets, hosts
+
+
+def state(name: str, allow: Iterable[str]) -> str:
+    """``all``, ``some`` or ``none`` of preset *name* is on the list *allow*."""
+    have = set(allow)
+    held = [e for e in PRESETS[name].entries if e in have]
+    return "all" if len(held) == len(PRESETS[name].entries) else "some" if held else "none"
+
+
+def presets_of(entry: str) -> List[str]:
+    """The presets that hold *entry*."""
+    return [name for name, preset in PRESETS.items() if entry in preset.entries]
+
+
+def removable(name: str, allow: Iterable[str]) -> Tuple[List[str], List[str]]:
+    """What removing preset *name* takes off the list, and what it leaves.
+
+    An entry that another preset holds, of which the whole is on the list,
+    stays: removing ``github`` must not break another preset.
+
+    Returns
+    -------
+    :
+        ``(to remove, kept because another applied preset holds them)``.
+    """
+    have = list(allow)
+    others = [n for n in PRESETS if n != name and state(n, have) == "all"]
+    remove, kept = [], []
+    for entry in PRESETS[name].entries:
+        if entry not in have:
+            continue
+        (kept if any(entry in PRESETS[n].entries for n in others) else remove).append(entry)
+    return remove, kept
+
+
+def retired(allow: Iterable[str]) -> List[Tuple[str, str, str, str]]:
+    """Entries of *allow* that a preset no longer holds: ``(entry, preset, version, why)``."""
+    return [(e, *RETIRED[e]) for e in allow if e in RETIRED]
+
+
+def describe(target: str, allow: Iterable[str] = ()) -> Tuple[str, Optional[str]]:
+    """What walls knows about *target* (``host:port``), for a list of what was refused.
+
+    Returns
+    -------
+    :
+        ``(a sentence, the name of a preset to allow or None)``.  A command
+        is named for a preset only: a host that walls does not know is
+        never proposed, whatever asked for it.
+    """
+    have = set(allow)
+    if target in have:
+        return "on the list now", None
+    if target in NOT_NEEDED:
+        return f"{NOT_NEEDED[target]}: not needed, leave it", None
+    holders = presets_of(target)
+    if holders:
+        name = holders[0]
+        return f"in the preset '{name}' ({PRESETS[name].label})", name
+    host, _, port = target.rpartition(":")
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+        return "an IP address, not a name: not something to allow", None
+    except ValueError:
+        pass
+    if port != "443":
+        return f"port {port}, not https: not something to allow from here", None
+    return "not known to walls: anything Claude can read could be sent there", None
