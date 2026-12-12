@@ -4,7 +4,7 @@ Written by hand: add the notes of a change here with the change.
 
 ## 0.4.8 (not yet released)
 
-- **`walls menu`**: the common settings as numbered questions, for people who do not want to learn the commands. Network (limit it, allow and remove presets and hosts), folders a box can read or write, Slurm jobs and their limits, what a box started here is allowed, what was refused, the installation check, Claude Code, and every setting by group. A number and Enter chooses. Each change is made by the `walls` command that does it, which is shown first, so the menu teaches the commands. A change that weakens the wall is written only after the word `yes` is typed. Settings that switch a check of walls off are shown with their command and are not changed in the menu.
+- **`walls menu`**: the common settings as numbered questions, for people who do not want to learn the commands. Network (limit it, allow and remove presets and hosts), folders a box can read or write, Slurm jobs and their limits, what a box started here is allowed, what was refused, the installation check, Claude Code, and every setting by group. A number and Enter chooses. Each change is made by the `walls` command that does it, which is shown first, so the menu teaches the commands. A change that weakens the wall, allowing a preset or a host included, is shown in full first and written only after the word `yes` is typed. Settings that switch a check of walls off are shown with their command and are not changed in the menu.
 - `walls config --help` lists every setting with a few words on what it is, by group, and the documentation has a page of all settings. Both come from one table in the program.
 - Not yet tried: the menu by someone new to walls.
 

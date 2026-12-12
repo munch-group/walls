@@ -195,7 +195,8 @@ SETTINGS: Dict[str, Setting] = {
         "allows it.", "advanced", _when_on("a box could get around the limits on jobs"), menu=False),
     # --- shell
     "shell.import_aliases": Setting(
-        "Your aliases in a box", "Brings the aliases of your shell into the box.", "shell", _never),
+        "Your aliases in a box", "Brings the aliases of your shell into the box.", "shell",
+        _when_on("boxes can read the text of your aliases")),
     "shell.import_color_aliases": Setting(
         "Your colour aliases in a box", "Brings aliases such as ls --color into the box.", "shell", _never),
     "shell.prompt": Setting(
@@ -205,8 +206,8 @@ SETTINGS: Dict[str, Setting] = {
         "shell", _never),
     "shell.env_pass": Setting(
         "Environment variables a box gets",
-        "Names of variables of your shell that are handed to a box. Everything else is left out, so that "
-        "logins and tokens in your environment stay outside.",
+        "Names of variables of your shell that are handed to a box. Apart from these and the proxy settings, "
+        "your environment is left out, so that logins and tokens in it stay outside.",
         "shell", _when_added("boxes can read the new variables"), menu=False),
     # --- image
     "image.default": Setting(
@@ -258,6 +259,10 @@ SETTINGS: Dict[str, Setting] = {
 }
 
 
+#: What `loosens` says for a setting without a rule.
+UNKNOWN = "walls cannot tell whether this change weakens the wall"
+
+
 class SettingsError(Exception):
     """A value that cannot be a setting."""
 
@@ -293,7 +298,7 @@ def loosens(key: str, old: Any, new: Any) -> Optional[str]:
         return None
     rule = SETTINGS[key].loosens
     if rule is None:
-        return "walls cannot tell whether this weakens the wall"
+        return UNKNOWN
     return rule(old, new)
 
 
@@ -317,7 +322,8 @@ def help_lines(width: int = 35) -> List[str]:
     for _group, title, keys in by_group():
         lines.append(f"{title}:")
         for key in keys:
-            lines.append(f"  {key:<{width}} {SETTINGS[key].label}" + ("  (all folders only)" if global_only(key) else ""))
+            notes = ([" or ".join(C.CHOICES[key])] if key in C.CHOICES else []) + (["global"] if global_only(key) else [])
+            lines.append(f"  {key:<{width}} {SETTINGS[key].label}" + (f"  ({'; '.join(notes)})" if notes else ""))
     return lines
 
 
@@ -325,7 +331,8 @@ def page() -> str:
     """The settings page of the docs, as Markdown."""
     out = ["---", 'title: "Settings"', "---", "",
            "Every setting of walls, generated from the table the program itself reads "
-           "(`walls.settings`). Change one with `walls config set KEY VALUE`, add `--global` for all folders; "
+           "(`walls.settings`). Change one with `walls config set KEY VALUE` (a list: `walls config add KEY VALUE`), "
+           "add `--global` for all folders; "
            "`walls menu` does the same with questions.", ""]
     for _group, title, keys in by_group():
         out += [f"## {title}", "", "| Setting | Default | What it is |", "|---|---|---|"]

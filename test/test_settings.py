@@ -65,7 +65,7 @@ def test_the_help_of_walls_config_lists_every_key() -> None:
     out = CliRunner().invoke(walls, ["config", "--help"]).output
     for key in C.known_keys():
         assert key in out, key
-    assert "Network:" in out and "(all folders only)" in out and "--global" in out
+    assert "Network:" in out and "(host or none or relay; global)" in out and "--global" in out
 
 
 def test_the_settings_page_is_the_one_the_table_gives() -> None:

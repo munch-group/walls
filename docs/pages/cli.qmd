@@ -106,29 +106,29 @@ Show and change settings in \~/.walls/config.toml.
 
 ```text
 Network:
-  apptainer.network                   How much of the network a box has  (all folders only)
-  network.allow                       The hosts a box can reach  (all folders only)
+  apptainer.network                   How much of the network a box has  (host or none or relay; global)
+  network.allow                       The hosts a box can reach  (global)
 Folders:
   mounts.ro                           More folders a box can read
   mounts.rw                           More folders a box can write
   mounts.workdir                      Where the walled folder is in the box
   path.mount_host_path                Programs of this machine in a box
   path.exclude                        PATH folders that are left out
-  path.parents                        Whole folders around PATH folders  (all folders only)
+  path.parents                        Whole folders around PATH folders  (global)
 Slurm jobs:
   slurm.enabled                       Slurm jobs from a box
   slurm.max_jobs                      Most jobs at once, per folder
   slurm.max_submissions_per_day       Most submissions a day, per folder
-  slurm.user_max_jobs                 Most jobs at once, all folders  (all folders only)
-  slurm.user_max_submissions_per_day  Most submissions a day, all folders  (all folders only)
+  slurm.user_max_jobs                 Most jobs at once, all folders  (global)
+  slurm.user_max_submissions_per_day  Most submissions a day, all folders  (global)
   slurm.max_time                      Longest time of a job
   slurm.max_cpus                      Most CPUs of a job
   slurm.max_mem                       Most memory of a job
   slurm.max_array                     Most tasks in an array job
   slurm.partitions                    Partitions a job may name
   slurm.account                       The account jobs are charged to
-  slurm.keep_days                     Days a finished job's record is kept  (all folders only)
-  slurm.bin_dir                       Where Slurm's programs are  (all folders only)
+  slurm.keep_days                     Days a finished job's record is kept  (global)
+  slurm.bin_dir                       Where Slurm's programs are  (global)
 The shell in a box:
   shell.import_aliases                Your aliases in a box
   shell.import_color_aliases          Your colour aliases in a box
@@ -141,16 +141,16 @@ Image and Claude Code:
   image.source_name                   The name the first image is kept under
   claude.instructions                 Tell Claude that it is in a box
 Checks of walls, and where it keeps its files:
-  slurm.allow_shared_pid              Slurm in a box that shares the machine's processes  (all folders only)
+  slurm.allow_shared_pid              Slurm in a box that shares the machine's processes  (global)
   apptainer.private_pid               A process list of its own for a box
   apptainer.binary                    The apptainer program
   apptainer.extra_args                More arguments for apptainer
-  paths.home                          The home folder of boxes  (all folders only)
-  paths.work                          The scratch folders of boxes  (all folders only)
-  paths.images                        Where images are kept  (all folders only)
-  install.allow_writable              Run walls from a folder a box can write  (all folders only)
-  launch.allow_shared_keyring         Start a box that shares your session keyring  (all folders only)
-  push.allow_old_git                  walls push with an old git  (all folders only)
+  paths.home                          The home folder of boxes  (global)
+  paths.work                          The scratch folders of boxes  (global)
+  paths.images                        Where images are kept  (global)
+  install.allow_writable              Run walls from a folder a box can write  (global)
+  launch.allow_shared_keyring         Start a box that shares your session keyring  (global)
+  push.allow_old_git                  walls push with an old git  (global)
 ```
 
 Changes apply to the current folder only (--folder DIR for another one); add --global to make them apply to all folders. Folder settings are stored in the global file, never in the folder itself. Lists from both levels are combined. 'walls menu' changes the common settings with questions.

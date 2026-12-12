@@ -10,8 +10,10 @@ The menu holds no rule of its own.  Every change is made by running the
 and the questions of ``walls net allow`` are the ones of the command
 line, and what the menu did can be typed again or put in a script.  What
 a change gives away comes from the table of settings (`walls.settings`);
-a change that weakens the wall is written only after the word ``yes`` was
-typed.
+a change that weakens the wall is shown in full (the command, what it
+names and for which folders) and written only after the word ``yes`` was
+typed.  The numbers of a screen do not move when its state changes, so a
+number typed ahead means what it meant.
 """
 
 from __future__ import annotations
@@ -35,9 +37,8 @@ Option = Tuple[str, Optional[Callable[[], Any]]]
 #: Returned by an action to leave the screen it was chosen on.
 BACK = object()
 
-#: The Slurm settings of the Slurm screen, in the order they are shown.
-SLURM_KEYS = ("slurm.enabled", "slurm.max_jobs", "slurm.max_time", "slurm.max_mem", "slurm.max_cpus",
-              "slurm.max_submissions_per_day", "slurm.max_array", "slurm.partitions", "slurm.account")
+#: Said after a change of a setting.
+FROM_NOW_ON = "  This applies to boxes started from now on."
 
 
 def _safe(text: object) -> str:
@@ -72,7 +73,7 @@ def run(args: Sequence[str], quiet: bool = False) -> bool:
         _say("  " + exc.format_message())
         return False
     except click.Abort:
-        _say("  Nothing was changed.")
+        _say("  Stopped.")
         return False
     except SystemExit as exc:
         return not exc.code
@@ -88,7 +89,7 @@ def captured(args: Sequence[str]) -> str:
 
 
 def choose(title: str, text: Sequence[str], options: Sequence[Option], back: str = "Back") -> Any:
-    """Show one screen and do what is chosen; Enter alone, 0, b or q goes back.
+    """Show one screen and do what is chosen; 0 (or Enter alone, b, q) goes back.
 
     Returns
     -------
@@ -115,7 +116,7 @@ def choose(title: str, text: Sequence[str], options: Sequence[Option], back: str
         answer = click.prompt("Choose", default="", show_default=False).strip().lower()
         if answer in ("", "0", "b", "q", "back", "quit"):
             return BACK
-        if answer.isdigit() and 1 <= int(answer) <= len(numbered):
+        if answer.isascii() and answer.isdigit() and 1 <= int(answer) <= len(numbered):
             return numbered[int(answer) - 1][1]()
         _say(f"  A number from 0 to {len(numbered)}.")
 
@@ -126,18 +127,41 @@ def loop(screen: Callable[[], Any]) -> None:
         pass
 
 
-def _cfg() -> C.Config:
+def _raw() -> C.Config:
     from . import cli
 
-    return cli._cfg(os.getcwd())
+    return cli._load_raw()
+
+
+def _here() -> str:
+    return os.path.realpath(os.getcwd())
 
 
 def _walled_here() -> bool:
     """Whether the current folder is one that boxes have been started in."""
     from . import walled as W
 
-    here = os.path.realpath(os.getcwd())
-    return any(e.path == here and e.kind == "folder" for e in W.entries())
+    return any(e.path == _here() and e.kind == "folder" for e in W.entries())
+
+
+def _for_all(where: Sequence[str]) -> bool:
+    return "--global" in where
+
+
+def value_at(key: str, where: Optional[Sequence[str]] = None) -> Any:
+    """The value of *key* that holds for all folders (*where* says ``--global``) or for the current one."""
+    section, name = C.split_key(key)
+    folder = None if where is not None and _for_all(where) else os.getcwd()
+    return C.effective(_raw(), folder)[section][name]
+
+
+def _own_list(key: str, folder: bool) -> List[str]:
+    """The entries of a list that are written for all folders, or for the current folder."""
+    section, name = C.split_key(key)
+    table = _raw()
+    if folder:
+        table = table.get("folders", {}).get(C.folder_key(os.getcwd()), {})
+    return [str(v) for v in table.get(section, {}).get(name, [])]
 
 
 def scope(key: str) -> Optional[List[str]]:
@@ -149,9 +173,8 @@ def scope(key: str) -> Optional[List[str]]:
     """
     if S.global_only(key) or not _walled_here():
         return ["--global"]
-    here = _safe(os.path.realpath(os.getcwd()))
     picked = choose("Where should it count?", [], [
-        (f"This folder only ({here})", lambda: []),
+        (f"This folder only ({_safe(_here())})", lambda: []),
         ("All folders", lambda: ["--global"]),
     ], back="Do not change it")
     return None if picked is BACK else picked
@@ -161,7 +184,7 @@ def confirmed(reason: Optional[str]) -> bool:
     """Whether a change may be written: at once when it gives nothing away, else after the word ``yes``."""
     if not reason:
         return True
-    _say(f"  This weakens the wall: {reason}.")
+    _say("  " + (reason if reason == S.UNKNOWN else f"This weakens the wall: {reason}") + ".")
     _discard_typed_ahead()
     answer = click.prompt("  Type yes to change it", default="", show_default=False)
     if answer.strip().lower() != "yes":
@@ -170,68 +193,133 @@ def confirmed(reason: Optional[str]) -> bool:
     return True
 
 
-def _value(key: str) -> Any:
-    section, name = C.split_key(key)
-    return _cfg()[section][name]
+def apply(key: str, where: Sequence[str], old: Any, new: Any, args: Sequence[str], what: str = "") -> None:
+    """Make one change: show the command, what it names and for whom; ask when it weakens; run it."""
+    _say("  $ walls " + " ".join(shlex.quote(a) for a in args))
+    _say("  " + ("For boxes of all folders." if _for_all(where) else
+                 f"For boxes of this folder only ({_safe(_here())})."))
+    if what:
+        _say("  " + what)
+    if confirmed(S.loosens(key, old, new)) and run(args, quiet=True):
+        _say(FROM_NOW_ON)
 
 
-def change(key: str, new: Any, args: Sequence[str]) -> Any:
-    """Make one change of *key* by its command, after the question a weakening takes."""
+def change(key: str, new_of: Callable[[Any], Any], args_of: Callable[[List[str], Any], List[str]],
+           what: str = "") -> None:
+    """Ask where a change of *key* counts, then make it against the value that holds there."""
     where = scope(key)
     if where is None:
-        return None
-    if confirmed(S.loosens(key, _value(key), new)):
-        run([*args, *where])
-    return None
+        return
+    old = value_at(key, where)
+    new = new_of(old)
+    apply(key, where, old, new, args_of(where, new), what)
 
 
 def _ask(text: str) -> str:
     return click.prompt("  " + text, default="", show_default=False).strip()
 
 
-def _set(key: str) -> Any:
-    """Ask for a new value of a number or a text and set it."""
-    typed = _ask(f"New value for {key} (Enter: leave it)")
-    if not typed:
-        return None
+def _checked(key: str, value: Any) -> bool:
+    """Whether *value* can be a value of *key*; the reason is said when not."""
+    section, name = C.split_key(key)
     try:
-        new = C.parse_value(key, [typed])
-        section, name = C.split_key(key)
-        C.validate_table({section: {name: new}}, "this value")      # said here, before any question about it
+        C.validate_table({section: {name: value}}, "this value")
     except C.ConfigError as exc:
         _say("  " + _safe(exc))
-        return None
-    return change(key, new, ["config", "set", key, typed])
+        return False
+    return True
 
 
-def _add(key: str, what: str) -> Any:
+def _set_to(key: str, typed: str) -> None:
+    """Set *key* to *typed*, a value as the command line takes it."""
+    try:
+        new = C.parse_value(key, [typed])
+    except C.ConfigError as exc:
+        _say("  " + _safe(exc))
+        return
+    if _checked(key, new):
+        change(key, lambda old: new, lambda where, new: ["config", "set", *where, key, "--", typed])
+
+
+def _set(key: str) -> None:
+    typed = _ask(f"New value for {key} (Enter: leave it)")
+    if typed:
+        _set_to(key, typed)
+
+
+def _add(key: str, what: str) -> None:
+    """Ask for one more entry of a list and add it."""
+    from . import cli
+
     typed = _ask(f"{what} (Enter: none)")
-    if not typed:
-        return None
-    return change(key, [*_value(key), typed], ["config", "add", key, typed])
+    if not typed or not _checked(key, [typed]):
+        return
+    said = ""
+    if key in C.PATH_LIST_KEYS:
+        path = C.os_path_value(typed)
+        if not os.path.isdir(path):
+            _say(f"  {_safe(path)} is not a folder that exists.")
+            return
+        try:
+            cli._check_setting(key, [typed])
+        except click.ClickException as exc:
+            _say("  " + exc.format_message())
+            return
+        said = f"The folder: {_safe(path)}, {'to read and write' if key == 'mounts.rw' else 'to read only'}."
+    if key in C.REPLACE_LIST_KEYS:      # a folder's list stands in place of the one for all folders
+        change(key, lambda old: list(dict.fromkeys([*old, typed])),
+               lambda where, new: ["config", "set", *where, key, "--", *new], said)
+    else:
+        change(key, lambda old: [*old, typed], lambda where, new: ["config", "add", *where, key, "--", typed], said)
 
 
-def _remove(key: str) -> Any:
-    have = list(_value(key))
-    if not have:
-        _say("  Nothing to remove.")
-        return None
-    picked = choose(f"Remove from {key}", [], [(_safe(v), (lambda v=v: v)) for v in have], back="Remove nothing")
+def _remove(key: str) -> None:
+    """Remove one entry of a list, from where it is written."""
+    here, everywhere = _own_list(key, True), _own_list(key, False)
+    options: List[Option] = []
+    for v in value_at(key):
+        levels = [w for w, own in (([], here), (["--global"], everywhere)) if v in own]
+        if not levels:
+            options.append((f"{_safe(v)}   (built in: stays)", None))
+        for where in levels:
+            options.append((f"{_safe(v)}   ({'for all folders' if _for_all(where) else 'for this folder'})",
+                            (lambda v=v, where=where: (v, where))))
+    if not any(action for _label, action in options):
+        for label, _action in options:
+            _say("  " + label)
+        _say("  Nothing here can be removed.")
+        return
+    picked = choose(f"Remove from {key}", [], options, back="Remove nothing")
     if picked is BACK:
-        return None
-    return change(key, [v for v in have if v != picked], ["config", "remove", key, picked])
+        return
+    v, where = picked
+    old = value_at(key, where)
+    apply(key, where, old, [x for x in old if x != v], ["config", "remove", *where, key, "--", v])
+
+
+def _unset(key: str) -> None:
+    """Take a value away, so that the one behind it counts: the default, or the one for all folders."""
+    where = scope(key)
+    if where is None:
+        return
+    old = value_at(key, where)
+    new = C.default_of(key) if _for_all(where) else value_at(key, ["--global"])
+    apply(key, where, old, new, ["config", "unset", *where, key],
+          f"Afterwards: {_shown(new)}" + ("" if _for_all(where) else " (as for all folders)") + ".")
 
 
 def setting(key: str) -> None:
     """The screen of one setting: what it is, its value, and the changes its kind takes."""
     def screen() -> Any:
         s = S.SETTINGS[key]
-        value = _value(key)
+        value, for_all = value_at(key), value_at(key, ["--global"])
         text = [s.help] if s.help else []
-        text += [f"Now: {_shown(value)}    (default: {_shown(C.default_of(key))})",
-                 "For all folders only." if S.global_only(key) else
-                 "Can differ per folder; you are asked where a change counts." if _walled_here() else
-                 "A change here counts for all folders (no box was started in this folder yet)."]
+        text.append(f"Now: {_shown(value)}" + (f"    (in this folder; for all folders: {_shown(for_all)})"
+                                               if value != for_all else "")
+                    + f"    (built in: {_shown(C.default_of(key))})")
+        text.append("For all folders only." if S.global_only(key) else
+                    "Can differ per folder; you are asked where a change counts." if _walled_here() else
+                    "A change here counts for all folders (no box was started in this folder yet).")
         if not s.menu:
             text += ["Not changed in the menu: it switches a check of walls off, or says where walls keeps "
                      "its own files.", f"The command:  walls config set {key} VALUE"
@@ -240,19 +328,18 @@ def setting(key: str) -> None:
         kind = S.kind(key)
         options: List[Option] = []
         if kind == "bool":
-            new = not value
-            options.append((f"Turn it {'on' if new else 'off'}",
-                            lambda: change(key, new, ["config", "set", key, "true" if new else "false"])))
+            options.append(("Turn it on", lambda: _set_to(key, "true")))
+            options.append(("Turn it off", lambda: _set_to(key, "false")))
         elif kind == "choice":
             for word in C.CHOICES[key]:
-                if word != value:
-                    options.append((f"Set it to {word}",
-                                    lambda word=word: change(key, word, ["config", "set", key, word])))
+                options.append((f"Set it to {word}", lambda word=word: _set_to(key, word)))
         elif kind == "list":
             options.append(("Add an entry", lambda: _add(key, "The entry to add")))
             options.append(("Remove an entry", lambda: _remove(key)))
         else:
             options.append(("Change it", lambda: _set(key)))
+        options.append(("Back to what is built in (or, in a folder, to the value for all folders)",
+                        lambda: _unset(key)))
         return choose(f"{s.label}  ({key})", text, options)
 
     loop(screen)
@@ -267,7 +354,8 @@ def _shown(value: Any) -> str:
 
 def _line(key: str) -> Option:
     """A setting as one line of a list: its label and value now."""
-    return (f"{S.SETTINGS[key].label}: {_shown(_value(key))}", lambda: setting(key))
+    return (f"{S.SETTINGS[key].label}: {_shown(value_at(key))}"
+            + ("" if S.SETTINGS[key].menu else "   (by command)"), lambda: setting(key))
 
 
 # --------------------------------------------------------------------------
@@ -277,7 +365,7 @@ def _line(key: str) -> Option:
 def _network_now() -> Tuple[str, List[str]]:
     from . import presets as PR
 
-    cfg = _cfg()
+    cfg = C.effective(_raw(), None)
     return cfg["apptainer"].get("network", "host"), PR.normal(cfg["network"]["allow"])
 
 
@@ -288,63 +376,101 @@ def _network_words(mode: str, allow: Sequence[str]) -> str:
         return "not limited: Claude reaches everything this machine reaches"
     if mode == "none":
         return "none: a box has no network at all"
-    on = [name for name in PR.PRESETS if PR.state(name, allow) == "all"]
+    parts = [name if PR.state(name, allow) == "all" else f"part of {name}"
+             for name in PR.PRESETS if PR.state(name, allow) != "none"]
     other = [e for e in allow if not PR.presets_of(e)]
-    return ("limited to: " + (", ".join(on) if on else "nothing yet")
-            + (f", and {len(other)} host(s) added by hand" if other else ""))
+    if other:
+        parts.append(f"{len(other)} host(s) added by hand")
+    return "limited to: " + (", ".join(parts) if parts else "nothing yet (Claude needs the preset claude)")
 
 
-def network() -> None:
-    """The network screen: limited or not, the presets, single hosts."""
+def _allow(names: Sequence[str]) -> None:
+    """Allow presets or hosts: said in full, asked for with the word, then done by ``walls net allow``."""
     from . import presets as PR
 
-    def screen() -> Any:
-        mode, allow = _network_now()
-        text = ["Network of a box: " + _network_words(mode, allow) + ".",
-                "A box can also send data to every host it reaches. Changes count for boxes started after them."]
-        options: List[Option] = []
-        key = "apptainer.network"
-        if mode != "relay":
-            options.append(("Limit boxes to the list of hosts",
-                            lambda: change(key, "relay", ["config", "set", key, "relay"])))
-        for name, preset in PR.PRESETS.items():
-            state = PR.state(name, allow)
-            if state == "all":
-                options.append((f"Remove {name}: {preset.label}  [on the list]", lambda name=name: run(["net", "remove", name])))
-            else:
-                mark = "  [partly on the list]" if state == "some" else ""
-                options.append((f"Allow {name}: {preset.label}{mark}", lambda name=name: run(["net", "allow", name])))
-        options.append(("Allow another host (a name, such as example.org)", _allow_host))
-        if allow:
-            options.append(("Remove a host from the list", lambda: _remove_host(allow)))
-        options.append(("Show the list", lambda: run(["net", "list"])))
-        if mode != "none":
-            options.append(("No network at all in a box", lambda: change(key, "none", ["config", "set", key, "none"])))
-        if mode != "host":
-            options.append(("No limits", lambda: change(key, "host", ["config", "set", key, "host"])))
-        return choose("Network", text, options)
-
-    loop(screen)
+    mode, allow = _network_now()
+    try:
+        wanted, hosts = PR.resolve(names)
+    except PR.PresetError as exc:
+        _say("  " + _safe(exc))
+        return
+    new = [e for name in wanted for e in PR.PRESETS[name].entries if e not in allow]
+    new += [h for h in hosts if h not in allow and h not in new]
+    if not new:
+        _say("  On the list already.")
+        return
+    _say("  $ walls net allow " + " ".join(shlex.quote(n) for n in names))
+    for name in wanted:
+        _say(f"  {name}: {PR.PRESETS[name].opens}")
+    for host in hosts:
+        _say(f"  {_safe(host)}: {PR.describe(host, allow)[0]}")
+    _say("  For boxes of all folders: " + _safe(", ".join(new)))
+    if mode != "relay":
+        _say("  (The network is not limited to the list now, so this has no effect yet.)")
+    if confirmed(S.loosens("network.allow", allow, [*allow, *new])):
+        said = captured(["net", "allow", "--yes", "--", *names])
+        for line in said.splitlines():       # the preset's own text was shown above the question
+            if line.startswith(("added to", "Note:", "This applies")):
+                _say("  " + line)
 
 
 def _allow_host() -> None:
     typed = _ask("Host name (Enter: none)")
     if typed:
-        run(["net", "allow", typed])
+        _allow([typed])
 
 
-def _remove_host(allow: Sequence[str]) -> None:
+def _remove_host() -> None:
+    _mode, allow = _network_now()
+    if not allow:
+        _say("  The list is empty.")
+        return
     picked = choose("Remove a host from the list", [], [(_safe(e), (lambda e=e: e)) for e in allow],
                     back="Remove nothing")
     if picked is not BACK:
-        run(["net", "remove", picked])
+        run(["net", "remove", "--", picked])
+
+
+def _network_mode(word: str) -> None:
+    mode, _allow_list = _network_now()
+    if mode == word:
+        _say("  It is so already.")
+        return
+    _set_to("apptainer.network", word)
+
+
+def network() -> None:
+    """The network screen: limited or not, the presets, single hosts.  Its numbers never move."""
+    from . import presets as PR
+
+    def screen() -> Any:
+        mode, allow = _network_now()
+        text = ["Now: " + _network_words(mode, allow) + ".",
+                "A box can also send data to every host it reaches."]
+        options: List[Option] = [("Limit boxes to the hosts on the list" + ("   [so now]" if mode == "relay" else ""),
+                                  lambda: _network_mode("relay"))]
+        for name, preset in PR.PRESETS.items():
+            on = PR.state(name, allow) == "all"
+            part = "partly " if PR.state(name, allow) == "some" else ""
+            options.append((f"{name}: {preset.label}   "
+                            + ("[on the list: choose to remove]" if on else f"[{part or 'not '}on the list: choose to allow]"),
+                            (lambda name=name: run(["net", "remove", name])) if on else (lambda name=name: _allow([name]))))
+        options += [
+            ("Allow another host (a name, such as example.org)", _allow_host),
+            ("Remove a host from the list", _remove_host),
+            ("Show the list", lambda: run(["net", "list"])),
+            ("No network at all in a box" + ("   [so now]" if mode == "none" else ""), lambda: _network_mode("none")),
+            ("No limits" + ("   [so now]" if mode == "host" else ""), lambda: _network_mode("host")),
+        ]
+        return choose("Network", text, options)
+
+    loop(screen)
 
 
 def folders() -> None:
     """The folders screen: what a box reads and writes beside the walled folder."""
     def screen() -> Any:
-        here = _safe(os.path.realpath(os.getcwd()))
-        text = [f"A box started here can change everything in {here}",
+        text = [f"A box started here can change everything in {_safe(_here())}",
                 "and nothing else of yours, except the folders added below."]
         return choose("Folders", text, [
             _line("mounts.ro"),
@@ -357,11 +483,14 @@ def folders() -> None:
 
 
 def slurm() -> None:
-    """The Slurm screen: on or off, and the limits."""
+    """The Slurm screen: on or off, and the limits, in the order of the table."""
+    keys = [k for k, s in S.SETTINGS.items() if s.group == "slurm" and s.menu]
+
     def screen() -> Any:
         text = ["With Slurm jobs on, Claude can submit batch jobs from a box, within these limits.",
-                "Each job runs in a box of its own on the same folder."]
-        return choose("Slurm jobs", text, [_line(key) for key in SLURM_KEYS])
+                "Each job runs in a box of its own on the same folder. 'walls doctor' (Check, on the first",
+                "screen) says whether Slurm works for boxes started here."]
+        return choose("Slurm jobs", text, [_line(key) for key in keys])
 
     loop(screen)
 
@@ -369,11 +498,14 @@ def slurm() -> None:
 def allowed_now() -> None:
     """What a box started in the current folder would be told it may do."""
     out = captured(["--dry-run"])
-    told = out.split("# command:")[0].rstrip()
+    start = out.find("This is a walls box.")
+    told = out[start if start >= 0 else 0:].split("# command:")[0].rstrip()
+    _say()
+    _say("What Claude is told in a box started here:" if start >= 0 else "")
     _say()
     _say(told if told else "  walls could not work out a box for this folder.")
     _say()
-    _say("  (the same: walls --dry-run)")
+    _say("  (the same, with the command of the box: walls --dry-run)")
 
 
 def refused() -> None:
@@ -382,18 +514,22 @@ def refused() -> None:
     from . import relay as R
 
     def screen() -> Any:
-        _say()
         entries = R.read_log()
         offered: List[str] = []
+        text: List[str] = []
         if entries:
-            offered = cli._net_summary(entries) or []
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                offered = cli._net_summary(entries) or []
+            # the lines that name commands are for the command line; here they are the choices below
+            text = [ln for ln in out.getvalue().splitlines()
+                    if not ln.startswith(("To allow the preset", "Run 'walls net"))]
         else:
-            _say("  The network relay has refused nothing so far.")
-        options: List[Option] = [(f"Allow the preset {name}", lambda name=name: run(["net", "allow", name]))
-                                 for name in offered]
+            text = ["The network relay has refused nothing so far."]
+        text.append("A host in no preset is allowed by its name, typed by you: Network, 'Allow another host'.")
+        options: List[Option] = [(f"Allow the preset {name}", lambda name=name: _allow([name])) for name in offered]
         options.append(("Show Slurm requests that were refused", lambda: run(["slurm", "log", "--refused"])))
-        return choose("What was refused", ["A host in no preset is allowed by its name, typed by you: "
-                                           "Network, 'Allow another host'."], options)
+        return choose("What was refused", text, options)
 
     loop(screen)
 
@@ -403,15 +539,14 @@ def claude() -> None:
     from . import provision as P
 
     def screen() -> Any:
-        cfg = _cfg()
+        cfg = C.effective(_raw(), os.getcwd())
         there = P.claude_installed(cfg)
         text = [f"Claude Code is {'installed' if there else 'not installed'} for boxes "
                 f"({_safe(P.claude_binary(cfg))}).",
                 "Start it in a project:  srun --pty walls -- claude    (without srun where there is no Slurm)",
                 "It asks you to log in the first time."]
-        options: List[Option] = [("Update Claude Code", lambda: run(["claude", "update"]))] if there else \
-            [("Install Claude Code", lambda: run(["claude", "install"]))]
-        return choose("Claude Code", text, options)
+        return choose("Claude Code", text, [("Install Claude Code", lambda: run(["claude", "install"])),
+                                            ("Update Claude Code", lambda: run(["claude", "update"]))])
 
     loop(screen)
 
@@ -419,11 +554,9 @@ def claude() -> None:
 def all_settings() -> None:
     """Every setting, by group, from the table."""
     def group(keys: Sequence[str], title: str) -> None:
-        loop(lambda: choose(title, [], [
-            (f"{S.SETTINGS[k].label}: {_shown(_value(k))}" + ("" if S.SETTINGS[k].menu else "   (by command)"),
-             (lambda k=k: setting(k))) for k in keys]))
+        loop(lambda: choose(title, [], [_line(k) for k in keys]))
 
-    loop(lambda: choose("All settings", [], [
+    loop(lambda: choose("All settings", ["What is set now, in full: walls config show"], [
         (title, (lambda keys=keys, title=title: group(keys, title))) for _g, title, keys in S.by_group()]))
 
 
@@ -431,7 +564,7 @@ def main() -> None:
     """The first level, until it is left."""
     from . import cli
 
-    if os.environ.get("WALLS_BOX"):
+    if os.environ.get("WALLS_BOX") or os.path.isdir("/walls/info"):
         raise click.ClickException("this is a walls box. Settings are changed outside the box: run "
                                    "'walls menu' in a terminal there.")
     cli._net_state()          # the installation check of a box start: a box must not have changed what runs here
@@ -439,9 +572,10 @@ def main() -> None:
 
     def screen() -> Any:
         mode, allow = _network_now()
-        cfg = _cfg()
+        cfg = C.effective(_raw(), os.getcwd())
         more = len(cfg["mounts"]["ro"]) + len(cfg["mounts"]["rw"])
-        text = ["What Claude can do in a box. Type a number and press Enter."]
+        text = ["What Claude can do in a box. Type a number and press Enter.",
+                "Start Claude in a project:  srun --pty walls -- claude"]
         if os.path.realpath(str(C.walls_home())) != default_home:
             text.append(f"Settings file: {_safe(C.config_path())}")
         return choose("walls", text, [

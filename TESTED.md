@@ -1503,3 +1503,16 @@ shown, was discarded; the `yes` typed at the question was taken.
 Not tried: the menu by someone new to walls; the menu through
 `srun --pty`; its Claude Code screen installing for real.
 
+After a review of the menu (2026-12-13): fixed and unit-tested: a change
+is held against the value where it is written (a folder's own higher
+value hid that a change for all folders weakens); every addition to the
+list of hosts takes the word `yes` (`y` at the command's own question
+was enough, and presets other than `github` took none); the numbers of
+the network screen do not move; the command, the resolved folder and the
+scope are shown before the question; a folder that does not exist and a
+badly formed entry are refused before any question; entries are removed
+where they are written, built-in ones are marked; a folder's list of
+partitions is written whole; "back to what is built in"; values that
+start with a dash. 877 pass on Python 3.13, 876 and one skipped on 3.9
+and 3.10; the pseudo-terminal walk again.
+

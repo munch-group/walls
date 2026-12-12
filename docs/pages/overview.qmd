@@ -133,6 +133,7 @@ walls copies the branch into a clone of its own under `~/.walls/push`, which no 
 walls
 -----
 What Claude can do in a box. Type a number and press Enter.
+Start Claude in a project:  srun --pty walls -- claude
 
    1. Network      limited to: claude, python, conda
    2. Folders      the folder a box is started in, and 0 more
@@ -146,7 +147,7 @@ What Claude can do in a box. Type a number and press Enter.
 Choose:
 ```
 
-Run it in a terminal outside the box. Everything it changes is changed by a `walls` command, which it shows before it runs it, so you can type the same later or put it in a script. A change that weakens the wall (no limits on the network, a folder a box can write, Slurm jobs on, a higher limit) is made only after you type the word `yes`. The sections below say what each setting means; [Settings](settings.html) lists them all.
+Run it in a terminal outside the box. Everything it changes is changed by a `walls` command, which it shows before it runs it, so you can type the same later or put it in a script. A change that weakens the wall (a host or a preset on the list, no limits on the network, a folder a box can read or write, Slurm jobs on, a higher limit) is shown in full first, with the command, what it names and whether it is for this folder or all folders, and is made only after you type the word `yes`. The sections below say what each setting means; [Settings](settings.html) lists them all.
 
 ## Network
 
