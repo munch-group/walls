@@ -441,7 +441,7 @@ def main() -> None:
         mode, allow = _network_now()
         cfg = _cfg()
         more = len(cfg["mounts"]["ro"]) + len(cfg["mounts"]["rw"])
-        text = ["What Claude can do in a box. A number and Enter chooses; Enter alone goes back."]
+        text = ["What Claude can do in a box. Type a number and press Enter."]
         if os.path.realpath(str(C.walls_home())) != default_home:
             text.append(f"Settings file: {_safe(C.config_path())}")
         return choose("walls", text, [

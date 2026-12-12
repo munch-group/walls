@@ -132,7 +132,7 @@ walls copies the branch into a clone of its own under `~/.walls/push`, which no 
 ```
 walls
 -----
-What Claude can do in a box. A number and Enter chooses; Enter alone goes back.
+What Claude can do in a box. Type a number and press Enter.
 
    1. Network      limited to: claude, python, conda
    2. Folders      the folder a box is started in, and 0 more
