@@ -1,0 +1,76 @@
+---
+title: "Settings"
+---
+
+Every setting of walls, generated from the table the program itself reads (`walls.settings`). Change one with `walls config set KEY VALUE`, add `--global` for all folders; `walls menu` does the same with questions.
+
+## Network
+
+| Setting | Default | What it is |
+|---|---|---|
+| `apptainer.network` | `host` | How much of the network a box has. host: everything this machine reaches. relay: only the hosts on the list (network.allow). none: no network at all. The box of a Slurm job has a network only with host. One of: host, none, relay. For all folders only. |
+| `network.allow` | `(none)` | The hosts a box can reach. Counts with apptainer.network = relay. Each entry is a host and a port (pypi.org:443). A box can also send data to any host on it. 'walls net allow' adds named sets of hosts. For all folders only. |
+
+## Folders
+
+| Setting | Default | What it is |
+|---|---|---|
+| `mounts.ro` | `(none)` | More folders a box can read. Folders outside the walled folder that a box sees, read-only. |
+| `mounts.rw` | `(none)` | More folders a box can write. Folders outside the walled folder that a box can change and delete in. |
+| `mounts.workdir` | `host` | Where the walled folder is in the box. host: at the same path as outside. Or a path, such as /work, to hide where the folder really is. |
+| `path.mount_host_path` | `true` | Programs of this machine in a box. Makes the folders on your PATH readable in a box, so the programs you have outside work inside. |
+| `path.exclude` | `/bin, /sbin, /usr/*, /opt/apptainer*, /opt/singularity*` | PATH folders that are left out. Patterns of PATH folders that are not made readable in a box (the box has its own /bin and /usr). |
+| `path.parents` | `~/.pixi` | Whole folders around PATH folders. A program in .../bin often needs the folder around it. That folder is made readable only when it is one of these or lies in one: everything in it can be read in every box. For all folders only. Not changed in `walls menu`. |
+
+## Slurm jobs
+
+| Setting | Default | What it is |
+|---|---|---|
+| `slurm.enabled` | `false` | Slurm jobs from a box. Lets a box submit batch jobs, within the limits below. Each job runs in a box of its own on the same folder. |
+| `slurm.max_jobs` | `4` | Most jobs at once, per folder. Pending and running jobs that the boxes of one folder may have. A larger value lets boxes use more of the cluster in your name. |
+| `slurm.max_submissions_per_day` | `20` | Most submissions a day, per folder. How many jobs the boxes of one folder may submit in a day. A larger value lets boxes use more of the cluster in your name. |
+| `slurm.user_max_jobs` | `auto` | Most jobs at once, all folders. The same limit for all your boxes together. auto: the largest limit any one folder has. For all folders only. |
+| `slurm.user_max_submissions_per_day` | `auto` | Most submissions a day, all folders. The same limit for all your boxes together. auto: the largest limit any one folder has. For all folders only. |
+| `slurm.max_time` | `00:15:00` | Longest time of a job. As Slurm writes it: 00:15:00, or 1-00:00:00 for a day. A larger value lets boxes use more of the cluster in your name. |
+| `slurm.max_cpus` | `1` | Most CPUs of a job. A larger value lets boxes use more of the cluster in your name. |
+| `slurm.max_mem` | `1G` | Most memory of a job. As Slurm writes it: 1G, 500M. A larger value lets boxes use more of the cluster in your name. |
+| `slurm.max_array` | `4` | Most tasks in an array job. A larger value lets boxes use more of the cluster in your name. |
+| `slurm.partitions` | `(none)` | Partitions a job may name. None: jobs go to the cluster's default partition only. |
+| `slurm.account` | `(empty)` | The account jobs are charged to. Empty: your default account. |
+| `slurm.keep_days` | `14` | Days a finished job's record is kept. The record holds the job's script and Slurm's messages about it ('walls-job-log' in a box). For all folders only. |
+| `slurm.bin_dir` | `/usr/bin` | Where Slurm's programs are. The folder with sbatch and squeue on this cluster. For all folders only. Not changed in `walls menu`. |
+
+## The shell in a box
+
+| Setting | Default | What it is |
+|---|---|---|
+| `shell.import_aliases` | `false` | Your aliases in a box. Brings the aliases of your shell into the box. |
+| `shell.import_color_aliases` | `true` | Your colour aliases in a box. Brings aliases such as ls --color into the box. |
+| `shell.prompt` | `host` | The prompt in a box. host: your own prompt. Or the text of a prompt. |
+| `shell.prompt_prefix` | `\[\e[1;35m\][walls]\[\e[0m\] ` | What marks the prompt of a box. Put before the prompt, so a box is told from a plain shell. |
+| `shell.env_pass` | `TERM, COLORTERM, LS_COLORS, GREP_COLORS, GCC_COLORS, CLICOLOR, CLICOLOR_FORCE, NO_COLOR, FORCE_COLOR` | Environment variables a box gets. Names of variables of your shell that are handed to a box. Everything else is left out, so that logins and tokens in your environment stay outside. Not changed in `walls menu`. |
+
+## Image and Claude Code
+
+| Setting | Default | What it is |
+|---|---|---|
+| `image.default` | `ubuntu` | The image boxes start from. A name from 'walls image list'. |
+| `image.source` | `docker://mcr.microsoft.com/devcontainers/base:ubuntu26.04` | Where the first image comes from. What 'walls setup' and 'walls image pull' fetch. Not changed in `walls menu`. |
+| `image.source_name` | `ubuntu` | The name the first image is kept under. Not changed in `walls menu`. |
+| `claude.instructions` | `true` | Tell Claude that it is in a box. Puts a short file where Claude Code reads its instructions; it says that this is a walls box and where the limits are written. Off: Claude finds the limits out by running into them. |
+
+## Checks of walls, and where it keeps its files
+
+| Setting | Default | What it is |
+|---|---|---|
+| `slurm.allow_shared_pid` | `false` | Slurm in a box that shares the machine's processes. Such a box can signal the programs walls runs to keep the limits, so walls refuses it. true allows it. For all folders only. Not changed in `walls menu`. |
+| `apptainer.private_pid` | `true` | A process list of its own for a box. Off: a box sees, and can signal, your processes on this machine. A limited network and Slurm need it on. Not changed in `walls menu`. |
+| `apptainer.binary` | `auto` | The apptainer program. auto: found on PATH. Or its path. Not changed in `walls menu`. |
+| `apptainer.extra_args` | `(none)` | More arguments for apptainer. Only arguments that cannot add a mount are taken. Not changed in `walls menu`. |
+| `paths.home` | `~/.walls/home` | The home folder of boxes. What a box has as its home: shared by all boxes, and not your own home folder. For all folders only. Not changed in `walls menu`. |
+| `paths.work` | `~/.walls/work` | The scratch folders of boxes. Where a box's /tmp is kept, per walled folder. For all folders only. Not changed in `walls menu`. |
+| `paths.images` | `~/.walls/images` | Where images are kept. For all folders only. Not changed in `walls menu`. |
+| `install.allow_writable` | `false` | Run walls from a folder a box can write. walls refuses to start a box when its own programs lie where a box can change them. true switches that off (for developing walls itself). For all folders only. Not changed in `walls menu`. |
+| `launch.allow_shared_keyring` | `false` | Start a box that shares your session keyring. walls refuses to start a box that it cannot give a keyring of its own. true starts it with yours, and a warning. For all folders only. Not changed in `walls menu`. |
+| `push.allow_old_git` | `false` | walls push with an old git. walls push refuses a git from before the security release of May 2024. true allows it, for a system that patched its older git. For all folders only. Not changed in `walls menu`. |
+

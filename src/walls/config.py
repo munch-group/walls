@@ -137,6 +137,8 @@ GLOBAL_ONLY_KEYS = {"paths.home", "paths.work", "paths.images", "slurm.bin_dir",
 #: ``auto`` is worked out from (see `user_caps`).
 AUTO_KEYS = {"slurm.user_max_jobs": "slurm.max_jobs",
              "slurm.user_max_submissions_per_day": "slurm.max_submissions_per_day"}
+#: Keys that take one of a few words, with the words.
+CHOICES = {"apptainer.network": ("host", "none", "relay")}
 #: List keys where a folder's list replaces the global one instead of adding
 #: to it (an allowlist must be narrowable per folder).
 REPLACE_LIST_KEYS = {"slurm.partitions"}
@@ -369,8 +371,9 @@ def validate_table(table: Dict[str, Any], where: str, folder: bool = False) -> N
                     check_extra_args(value)
                 except ConfigError as exc:
                     raise ConfigError(f"{where}: {exc}") from exc
-            if key == "apptainer.network" and value not in ("host", "none", "relay"):
-                raise ConfigError(f"{where}: {key} must be 'host', 'none' or 'relay'")
+            if key in CHOICES and value not in CHOICES[key]:
+                words = [repr(w) for w in CHOICES[key]]
+                raise ConfigError(f"{where}: {key} must be {', '.join(words[:-1])} or {words[-1]}")
             if key == "mounts.workdir" and value != "host" and not value.startswith("/"):
                 raise ConfigError(
                     f"{where}: {key} must be 'host' or an absolute path"

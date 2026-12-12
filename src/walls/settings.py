@@ -1,0 +1,353 @@
+"""What each setting is, in words: one table for the help, the docs and the menu.
+
+`walls.config` holds the defaults, the types and the checks.  This module
+adds, per key, a label and a help text a person reads, the group it is
+shown in, and a function that says whether a change makes the wall
+weaker.  Nothing here decides what walls does: `walls config --help`, the
+settings page of the docs and `walls menu` read it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+from . import config as C
+
+#: What a change gives away, or None when it gives nothing away.
+Loosens = Callable[[Any, Any], Optional[str]]
+
+
+def _never(old: Any, new: Any) -> Optional[str]:
+    return None
+
+
+def _when_on(reason: str) -> Loosens:
+    return lambda old, new: reason if new and not old else None
+
+
+def _when_off(reason: str) -> Loosens:
+    return lambda old, new: reason if old and not new else None
+
+
+def _when_added(reason: str) -> Loosens:
+    def check(old: Any, new: Any) -> Optional[str]:
+        added = [v for v in (new or []) if v not in (old or [])]
+        return reason if added else None
+    return check
+
+
+def _when_removed(reason: str) -> Loosens:
+    def check(old: Any, new: Any) -> Optional[str]:
+        removed = [v for v in (old or []) if v not in (new or [])]
+        return reason if removed else None
+    return check
+
+
+def _when_larger(reason: str, size: Callable[[Any], float] = float) -> Loosens:
+    def check(old: Any, new: Any) -> Optional[str]:
+        try:
+            return reason if size(new) > size(old) else None
+        except Exception:      # a value that cannot be measured ("auto"): not known to be smaller
+            return reason if new != old else None
+    return check
+
+
+def _seconds(value: Any) -> float:
+    from . import slurm
+
+    return float(slurm.parse_time(str(value)))
+
+
+def _megabytes(value: Any) -> float:
+    from . import slurm
+
+    return float(slurm.parse_mem(str(value)))
+
+
+#: ``apptainer.network``, from the least a box reaches to the most.
+_NETWORK_ORDER = ("none", "relay", "host")
+
+
+def _network(old: Any, new: Any) -> Optional[str]:
+    try:
+        wider = _NETWORK_ORDER.index(new) > _NETWORK_ORDER.index(old)
+    except ValueError:
+        return "the network of boxes changes"
+    if not wider:
+        return None
+    return ("boxes reach everything this machine reaches, also programs of yours that listen on it"
+            if new == "host" else "boxes reach the hosts on the list")
+
+
+@dataclass(frozen=True)
+class Setting:
+    """One setting, for a reader."""
+
+    #: A few words: what it is.
+    label: str
+    #: One or two sentences: what it does, and what a larger value gives away.
+    help: str
+    #: The group it is shown in: a key of `GROUPS`.
+    group: str
+    #: Whether a change from one value to another weakens the wall, and how.
+    #: None: not known, so every change counts as weakening.
+    loosens: Optional[Loosens] = None
+    #: False: `walls menu` shows it with its command and does not change it.
+    #: These are the settings that switch a check of walls off or decide
+    #: where walls keeps its own files; they take a typed command.
+    menu: bool = True
+
+
+#: The groups, in the order they are shown, with a title for each.
+GROUPS: Dict[str, str] = {
+    "network": "Network",
+    "folders": "Folders",
+    "slurm": "Slurm jobs",
+    "shell": "The shell in a box",
+    "image": "Image and Claude Code",
+    "advanced": "Checks of walls, and where it keeps its files",
+}
+
+_COUNT = "A larger value lets boxes use more of the cluster in your name."
+
+SETTINGS: Dict[str, Setting] = {
+    # --- network
+    "apptainer.network": Setting(
+        "How much of the network a box has",
+        "host: everything this machine reaches. relay: only the hosts on the list (network.allow). "
+        "none: no network at all. The box of a Slurm job has a network only with host.",
+        "network", _network),
+    "network.allow": Setting(
+        "The hosts a box can reach",
+        "Counts with apptainer.network = relay. Each entry is a host and a port (pypi.org:443). A box can "
+        "also send data to any host on it. 'walls net allow' adds named sets of hosts.",
+        "network", _when_added("every box can reach the new hosts, and send data there")),
+    # --- folders
+    "mounts.ro": Setting(
+        "More folders a box can read",
+        "Folders outside the walled folder that a box sees, read-only.",
+        "folders", _when_added("boxes can read everything in the new folders")),
+    "mounts.rw": Setting(
+        "More folders a box can write",
+        "Folders outside the walled folder that a box can change and delete in.",
+        "folders", _when_added("boxes can change and delete everything in the new folders")),
+    "mounts.workdir": Setting(
+        "Where the walled folder is in the box",
+        "host: at the same path as outside. Or a path, such as /work, to hide where the folder really is.",
+        "folders", _never),
+    "path.mount_host_path": Setting(
+        "Programs of this machine in a box",
+        "Makes the folders on your PATH readable in a box, so the programs you have outside work inside.",
+        "folders", _when_on("boxes can read the folders on your PATH")),
+    "path.exclude": Setting(
+        "PATH folders that are left out",
+        "Patterns of PATH folders that are not made readable in a box (the box has its own /bin and /usr).",
+        "folders", _when_removed("boxes can read more of the folders on your PATH")),
+    "path.parents": Setting(
+        "Whole folders around PATH folders",
+        "A program in .../bin often needs the folder around it. That folder is made readable only when it is "
+        "one of these or lies in one: everything in it can be read in every box.",
+        "folders", _when_added("boxes can read everything in the new folders"), menu=False),
+    # --- slurm
+    "slurm.enabled": Setting(
+        "Slurm jobs from a box",
+        "Lets a box submit batch jobs, within the limits below. Each job runs in a box of its own on the "
+        "same folder.",
+        "slurm", _when_on("boxes can submit jobs in your name, within the limits")),
+    "slurm.max_jobs": Setting(
+        "Most jobs at once, per folder", "Pending and running jobs that the boxes of one folder may have. "
+        + _COUNT, "slurm", _when_larger("boxes can have more jobs at once")),
+    "slurm.max_submissions_per_day": Setting(
+        "Most submissions a day, per folder", "How many jobs the boxes of one folder may submit in a day. "
+        + _COUNT, "slurm", _when_larger("boxes can submit more jobs a day")),
+    "slurm.user_max_jobs": Setting(
+        "Most jobs at once, all folders", "The same limit for all your boxes together. "
+        "auto: the largest limit any one folder has.", "slurm", _when_larger("boxes can have more jobs at once")),
+    "slurm.user_max_submissions_per_day": Setting(
+        "Most submissions a day, all folders", "The same limit for all your boxes together. "
+        "auto: the largest limit any one folder has.", "slurm", _when_larger("boxes can submit more jobs a day")),
+    "slurm.max_time": Setting(
+        "Longest time of a job", "As Slurm writes it: 00:15:00, or 1-00:00:00 for a day. " + _COUNT,
+        "slurm", _when_larger("jobs can run longer", _seconds)),
+    "slurm.max_cpus": Setting(
+        "Most CPUs of a job", _COUNT, "slurm", _when_larger("jobs can take more CPUs")),
+    "slurm.max_mem": Setting(
+        "Most memory of a job", "As Slurm writes it: 1G, 500M. " + _COUNT,
+        "slurm", _when_larger("jobs can take more memory", _megabytes)),
+    "slurm.max_array": Setting(
+        "Most tasks in an array job", _COUNT, "slurm", _when_larger("array jobs can have more tasks")),
+    "slurm.partitions": Setting(
+        "Partitions a job may name", "None: jobs go to the cluster's default partition only.",
+        "slurm", _when_added("jobs can go to the new partitions")),
+    "slurm.account": Setting(
+        "The account jobs are charged to", "Empty: your default account.", "slurm"),
+    "slurm.keep_days": Setting(
+        "Days a finished job's record is kept",
+        "The record holds the job's script and Slurm's messages about it ('walls-job-log' in a box).",
+        "slurm", _never),
+    "slurm.bin_dir": Setting(
+        "Where Slurm's programs are", "The folder with sbatch and squeue on this cluster.",
+        "slurm", menu=False),
+    "slurm.allow_shared_pid": Setting(
+        "Slurm in a box that shares the machine's processes",
+        "Such a box can signal the programs walls runs to keep the limits, so walls refuses it. true "
+        "allows it.", "advanced", _when_on("a box could get around the limits on jobs"), menu=False),
+    # --- shell
+    "shell.import_aliases": Setting(
+        "Your aliases in a box", "Brings the aliases of your shell into the box.", "shell", _never),
+    "shell.import_color_aliases": Setting(
+        "Your colour aliases in a box", "Brings aliases such as ls --color into the box.", "shell", _never),
+    "shell.prompt": Setting(
+        "The prompt in a box", "host: your own prompt. Or the text of a prompt.", "shell", _never),
+    "shell.prompt_prefix": Setting(
+        "What marks the prompt of a box", "Put before the prompt, so a box is told from a plain shell.",
+        "shell", _never),
+    "shell.env_pass": Setting(
+        "Environment variables a box gets",
+        "Names of variables of your shell that are handed to a box. Everything else is left out, so that "
+        "logins and tokens in your environment stay outside.",
+        "shell", _when_added("boxes can read the new variables"), menu=False),
+    # --- image
+    "image.default": Setting(
+        "The image boxes start from", "A name from 'walls image list'.", "image", _never),
+    "image.source": Setting(
+        "Where the first image comes from", "What 'walls setup' and 'walls image pull' fetch.",
+        "image", menu=False),
+    "image.source_name": Setting(
+        "The name the first image is kept under", "", "image", _never, menu=False),
+    "claude.instructions": Setting(
+        "Tell Claude that it is in a box",
+        "Puts a short file where Claude Code reads its instructions; it says that this is a walls box and "
+        "where the limits are written. Off: Claude finds the limits out by running into them.",
+        "image", _never),
+    # --- advanced
+    "apptainer.private_pid": Setting(
+        "A process list of its own for a box",
+        "Off: a box sees, and can signal, your processes on this machine. A limited network and Slurm "
+        "need it on.", "advanced", _when_off("boxes can see and signal your processes"), menu=False),
+    "apptainer.binary": Setting(
+        "The apptainer program", "auto: found on PATH. Or its path.", "advanced", menu=False),
+    "apptainer.extra_args": Setting(
+        "More arguments for apptainer", "Only arguments that cannot add a mount are taken.",
+        "advanced", menu=False),
+    "paths.home": Setting(
+        "The home folder of boxes", "What a box has as its home: shared by all boxes, and not your own "
+        "home folder.", "advanced", menu=False),
+    "paths.work": Setting(
+        "The scratch folders of boxes", "Where a box's /tmp is kept, per walled folder.",
+        "advanced", menu=False),
+    "paths.images": Setting(
+        "Where images are kept", "", "advanced", menu=False),
+    "install.allow_writable": Setting(
+        "Run walls from a folder a box can write",
+        "walls refuses to start a box when its own programs lie where a box can change them. true "
+        "switches that off (for developing walls itself).",
+        "advanced", _when_on("a box could change what walls itself runs, outside any box"), menu=False),
+    "launch.allow_shared_keyring": Setting(
+        "Start a box that shares your session keyring",
+        "walls refuses to start a box that it cannot give a keyring of its own. true starts it with "
+        "yours, and a warning.",
+        "advanced", _when_on("a box could read keys in your session keyring, a Kerberos ticket for example"),
+        menu=False),
+    "push.allow_old_git": Setting(
+        "walls push with an old git",
+        "walls push refuses a git from before the security release of May 2024. true allows it, for a "
+        "system that patched its older git.",
+        "advanced", _when_on("an unpatched old git can be made to run code from the repository"), menu=False),
+}
+
+
+class SettingsError(Exception):
+    """A value that cannot be a setting."""
+
+
+def kind(key: str) -> str:
+    """What sort of value *key* holds: ``bool``, ``choice``, ``number``, ``list`` or ``text``.
+
+    From the type of the default and `walls.config.CHOICES`, not from this table.
+    """
+    if key in C.CHOICES:
+        return "choice"
+    default = C.default_of(key)
+    if isinstance(default, bool):
+        return "bool"
+    if isinstance(default, int) or key in C.AUTO_KEYS:
+        return "number"
+    if isinstance(default, list):
+        return "list"
+    return "text"
+
+
+def global_only(key: str) -> bool:
+    """Whether *key* counts for all folders only."""
+    return key in C.GLOBAL_ONLY_KEYS
+
+
+def loosens(key: str, old: Any, new: Any) -> Optional[str]:
+    """What changing *key* from *old* to *new* gives away, or None when nothing.
+
+    A key whose entry has no rule counts as loosening with every change.
+    """
+    if old == new:
+        return None
+    rule = SETTINGS[key].loosens
+    if rule is None:
+        return "walls cannot tell whether this weakens the wall"
+    return rule(old, new)
+
+
+def shown(value: Any) -> str:
+    """A value as `walls config` takes it."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, list):
+        return ", ".join(str(v) for v in value) if value else "(none)"
+    return str(value) if value != "" else "(empty)"
+
+
+def by_group() -> List[Tuple[str, str, List[str]]]:
+    """``(group, title, keys)`` for every group, keys in the order of the table."""
+    return [(group, title, [k for k, s in SETTINGS.items() if s.group == group]) for group, title in GROUPS.items()]
+
+
+def help_lines(width: int = 35) -> List[str]:
+    """The list of keys for ``walls config --help``: per group, a key and its label."""
+    lines: List[str] = []
+    for _group, title, keys in by_group():
+        lines.append(f"{title}:")
+        for key in keys:
+            lines.append(f"  {key:<{width}} {SETTINGS[key].label}" + ("  (all folders only)" if global_only(key) else ""))
+    return lines
+
+
+def page() -> str:
+    """The settings page of the docs, as Markdown."""
+    out = ["---", 'title: "Settings"', "---", "",
+           "Every setting of walls, generated from the table the program itself reads "
+           "(`walls.settings`). Change one with `walls config set KEY VALUE`, add `--global` for all folders; "
+           "`walls menu` does the same with questions.", ""]
+    for _group, title, keys in by_group():
+        out += [f"## {title}", "", "| Setting | Default | What it is |", "|---|---|---|"]
+        for key in keys:
+            s = SETTINGS[key]
+            default = shown(C.default_of(key)).replace("|", "\\|")
+            text = s.label + ". " + s.help if s.help else s.label + "."
+            notes = []
+            if key in C.CHOICES:
+                notes.append("One of: " + ", ".join(C.CHOICES[key]) + ".")
+            if global_only(key):
+                notes.append("For all folders only.")
+            if not s.menu:
+                notes.append("Not changed in `walls menu`.")
+            out.append(f"| `{key}` | `{default}` | {' '.join([text.replace('|', chr(92) + '|')] + notes)} |")
+        out.append("")
+    return "\n".join(out)
+
+
+def check(keys: Sequence[str]) -> None:
+    """Fail when the table and the defaults do not hold the same keys."""
+    missing = [k for k in keys if k not in SETTINGS]
+    extra = [k for k in SETTINGS if k not in keys]
+    if missing or extra:
+        raise SettingsError(f"settings without an entry: {missing}; entries without a setting: {extra}")

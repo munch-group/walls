@@ -1470,37 +1470,21 @@ def image_rm(name: str, yes: bool) -> None:
 
 
 
-@walls.group()
+def _config_help() -> str:
+    """The help of ``walls config``: the keys come from the table of settings."""
+    from . import settings as S
+
+    return ("Show and change settings in ~/.walls/config.toml.\n\n\b\n"
+            + "\n".join(S.help_lines()) + "\n\n"
+            "Changes apply to the current folder only (--folder DIR for another one); "
+            "add --global to make them apply to all folders. Folder settings are stored "
+            "in the global file, never in the folder itself. Lists from both levels "
+            "are combined. 'walls menu' changes the common settings with questions.")
+
+
+@walls.group(help=_config_help())
 def config() -> None:
-    """Show and change settings in ~/.walls/config.toml.
-
-    \b
-    Keys:
-      paths.home, paths.work, paths.images   (global only)
-      image.default, image.source, image.source_name
-      apptainer.binary, apptainer.private_pid, apptainer.extra_args
-      apptainer.network        (global only: host, none or relay)
-      network.allow            (global only: host:port a box may reach with apptainer.network relay)
-      mounts.ro, mounts.rw, mounts.workdir
-      shell.import_aliases, shell.import_color_aliases, shell.prompt,
-      shell.prompt_prefix, shell.env_pass
-      path.mount_host_path, path.exclude
-      path.parents             (global only)
-      install.allow_writable   (global only)
-      launch.allow_shared_keyring   (global only)
-      claude.instructions      (tell Claude Code in a box that it is in one; default true)
-      push.allow_old_git            (global only)
-      slurm.enabled, slurm.max_jobs, slurm.max_submissions_per_day,
-      slurm.max_time, slurm.max_cpus, slurm.max_mem, slurm.max_array,
-      slurm.partitions, slurm.account,
-      slurm.user_max_jobs, slurm.user_max_submissions_per_day,
-      slurm.bin_dir, slurm.keep_days, slurm.allow_shared_pid   (global only)
-
-    Changes apply to the current folder only (--folder DIR for another one);
-    add --global to make them apply to all folders. Folder settings are stored
-    in the global file, never in the folder itself. Lists from both levels
-    are combined.
-    """
+    pass
 
 
 @config.command("path")

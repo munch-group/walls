@@ -58,6 +58,7 @@ website:
       contents:
         - pages/overview.qmd
         - pages/technical.md
+        - pages/settings.qmd
         # - section: "Examples"
         #   contents:
         #     - pages/example.ipynb                   
