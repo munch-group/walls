@@ -858,9 +858,9 @@ def seed_record() -> None:
 #: ways around a private process namespace are not named, because the relay is
 #: refused without one and the next advice would be to give up the limit.
 NO_PRIVATE_PID_RELAY = (
-    "Start walls on a compute node: 'srun --pty walls'. This host does not let a box have its own "
-    "process list (typical for a cluster front end), and a box whose network is limited "
-    "(apptainer.network is 'relay') is not started without one.")
+    "Start walls on a compute node: 'srun --pty walls'. (A box with a limited network cannot start on "
+    "this host: it does not let a box have its own process list, which is typical for a cluster front "
+    "end. apptainer.network is 'relay'.)")
 
 #: Why a box with its own process namespace cannot be started on this host.
 NO_PRIVATE_PID = (

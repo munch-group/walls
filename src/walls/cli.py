@@ -525,13 +525,12 @@ def _as_written(entries: Sequence[str]) -> List[str]:
 
 def _net_note(network: str) -> None:
     if network != "relay":
-        click.echo(f"Note: apptainer.network is '{network}', so the list counts for nothing now"
-                   + (": boxes reach everything this machine reaches." if network == "host" else
-                      ": boxes have no network.")
-                   + " To make boxes reach only the list: walls config set apptainer.network relay --global")
+        click.echo("Note: " + ("the network of boxes is not limited now" if network == "host" else
+                               "boxes have no network at all now")
+                   + f" (apptainer.network is '{network}'), so this list has no effect. To limit boxes to the "
+                     "list: walls config set apptainer.network relay --global")
     else:
-        click.echo("It counts for boxes started after this. In Claude: leave it, start it again, "
-                   "and go on with 'claude --continue'.")
+        click.echo("This applies to boxes started from now on. Quit Claude (/exit) and close its box, then start it the way you did before with --continue added (claude --continue).")
 
 
 @net_group.command("allow")
@@ -583,7 +582,8 @@ def net_allow(names: Sequence[str], yes: bool) -> None:
     if ask and not yes:
         click.echo("Every box of every folder could send data there, also folders with other data than this one.")
         if not click.confirm("Allow it?", default=False):
-            _fail("nothing was changed")
+            click.echo("Nothing was changed.")
+            sys.exit(1)
     _edit(C.add_values, None, "network.allow", adding)
     click.echo(f"added to network.allow (global): {', '.join(adding)}")
     _net_note(network)
@@ -643,8 +643,9 @@ def net_list(show_presets: bool) -> None:
             click.echo(f"{name}: {preset.label}  [{mark}]")
             click.echo(f"  {preset.opens}")
             for entry in preset.entries:
-                click.echo(f"    {entry}" + ("" if entry in allow else "    (not on the list)"))
-            click.echo(f"  walls net allow {name}")
+                click.echo(f"    {entry}")
+            if PR.state(name, allow) != "all":
+                click.echo(f"  walls net allow {name}")
         return
     said = {"host": "everything this machine reaches (apptainer.network is 'host'; the list below counts for nothing)",
             "none": "nothing (apptainer.network is 'none'; the list below counts for nothing)",
@@ -709,6 +710,7 @@ def net_log(count: int, here: bool, summary: bool) -> None:
         status = e.get("status") or "-"
         click.echo(f"{B.printable(str(e.get('time', '')))}  {status!s:>3}  {target}  "
                    f"{B.printable(str(e.get('reason', '')))}  ({B.printable(str(e.get('folder', '')))})")
+    click.echo("What these are and what to do: walls net log --summary")
 
 
 def _net_summary(entries: Sequence[dict]) -> None:
@@ -735,9 +737,11 @@ def _net_summary(entries: Sequence[dict]) -> None:
     if not targets:
         click.echo("Nothing was refused for not being on the list.")
         return
-    click.echo("Refused because it is not on the list. A box chooses what it asks for: if Claude asked you "
-               "to allow something, treat it as a request from a stranger.")
+    click.echo("Refused because it is not on the list. Claude can be misled by text it reads (a web page, a "
+               "README, a package): before you allow a site it asks for, check that you know the site and "
+               "why the work needs it.")
     offered: List[str] = []
+    unknown = False
     for target in sorted(targets):
         said, preset = PR.describe(target, allow)
         where = targets[target]
@@ -748,9 +752,17 @@ def _net_summary(entries: Sequence[dict]) -> None:
                    + ("  [asked for while installing or updating Claude Code]" if by_install else ""))
         if preset and preset not in offered:
             offered.append(preset)
+        unknown = unknown or said.startswith("not known to walls")
     for name in offered:
         click.echo(f"To allow the preset '{name}': walls net allow {name}    ('walls net list --presets' "
                    "shows what it opens)")
+    if unknown:
+        # fixed words: never a command that holds a name a box chose
+        click.echo("A host walls does not know: if you recognise the site and it is spelled right, "
+                   "'walls net allow HOST' adds it. A site often uses several hosts: expect to allow, start "
+                   "Claude again and look here two or three times.\n"
+                   "R packages need no new host: they install with conda (r-NAME, bioconductor-NAME).")
+    click.echo("Run 'walls net ...' in a terminal outside the box.")
 
 
 @slurm_group.command("prune")
@@ -928,13 +940,16 @@ def _network_unset(raw: C.Config) -> bool:
 
 def _own_process_list(cfg: C.Config, private_pid: Optional[bool]) -> str:
     """Why a box with a limited network cannot start here and where it can, or "" when it can."""
-    where = "A box with a limited network needs a process list of its own. "
     if private_pid is False or not cfg["apptainer"]["private_pid"]:
-        return (where + "This one would share the host's (--no-private-pid, or apptainer.private_pid false).\n"
-                "Run it without that on a compute node:  srun --pty walls setup")
+        return ("Setup with a limited network must run without --no-private-pid, on a compute node. Run:\n"
+                "    srun --pty walls setup\n"
+                "(A box with a limited network needs a process list of its own; with --no-private-pid, or "
+                "apptainer.private_pid false, it would share the host's.)")
     if private_pid_supported() is False:
-        return (where + "This host does not let a box have one (typical for a cluster front end).\n"
-                "Run setup on a compute node:  srun --pty walls setup")
+        return ("Setup must run on a compute node, not on the front end. Run:\n"
+                "    srun --pty walls setup\n"
+                "(This host cannot give a box with a limited network what it needs: a process list of "
+                "its own.)")
     return ""
 
 
@@ -956,10 +971,12 @@ def _setup_network(new: bool, flag: Optional[str], yes: bool, ask: bool = True) 
     if choice is None and _at_terminal() and not yes and ask:
         asked = True
         click.echo("\nHow much of the network may Claude use in a box?\n"
-                   "  1. Only its own service. It cannot install packages or read web pages.\n"
-                   "  2. Also download Python and conda packages (PyPI, conda-forge, bioconda).\n"
+                   "  1. Only Anthropic's service, which Claude needs to work. No packages, no web pages.\n"
+                   "  2. Also Python and conda packages (PyPI, conda-forge, bioconda). Still no web pages, "
+                   "no GitHub.\n"
                    + ("  3. No limits: Claude reaches everything you reach from this machine, also programs of "
-                      "yours\n     that listen on it (a Jupyter server, for example). This is how it is now."
+                      "yours\n     that listen on it (a Jupyter server, for example). This is how it is now.\n"
+                      "With 1 or 2, start walls on a compute node from then on (srun --pty walls)."
                       if not new else ""))
         valid = ["1", "2"] + ([] if new else ["3"])
         answer = click.prompt("Choose", type=click.Choice(valid), default="2" if new else "3", show_choices=True)
@@ -984,21 +1001,20 @@ def _setup_network(new: bool, flag: Optional[str], yes: bool, ask: bool = True) 
     if adding:
         _edit(C.add_values, None, "network.allow", adding)
     others = [e for e in have if not any(e in PR.PRESETS[name].entries for name in wanted)]
-    click.echo("network: boxes reach only these (apptainer.network = relay): "
-               + ", ".join(f"{name} ({PR.PRESETS[name].label})" for name in wanted)
+    click.echo("Network: Claude reaches only " + ", ".join(PR.PRESETS[name].label for name in wanted)
                + (_shown(", and what was on the list before: " + ", ".join(others)) if others else "")
-               + ".\n  'walls net list' shows the hosts, 'walls net allow NAME' adds more, "
-                 "'walls net log --summary' shows what was refused."
-                 "\n  The box of a Slurm job has no network.")
+               + ".\n  Jobs that Claude submits to Slurm get no network.")
     if asked and PR.state("github", have + adding) != "all":
         github = PR.PRESETS["github"]
-        click.echo(f"\nGitHub is not included. {github.opens}")
+        click.echo("\nGitHub is not included, so Claude cannot clone or download from GitHub.\n"
+                   "If you allow it, Claude could also upload anything it can read to any GitHub account.\n"
+                   "You can publish your own work either way: 'walls push', run outside the box.")
         if click.confirm("Also let boxes reach GitHub?", default=False):
             more = [e for e in github.entries if e not in have + adding]
             _edit(C.add_values, None, "network.allow", more)
             click.echo("added: github")
         else:
-            click.echo("Not added. Later: walls net allow github")
+            click.echo("Not added. To add it later: walls net allow github")
 
 
 @walls.command()
@@ -1025,8 +1041,6 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], pr
     _setup_migrate(yes)
     raw = _load_raw()
     cfg = C.effective(raw)
-    for p in P.ensure_dirs(cfg):
-        click.echo(f"created {p}")
     new = not C.config_path().exists()
     unset = _network_unset(raw)
     limited = network in ("own", "packages") or (
@@ -1035,9 +1049,12 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], pr
     if own_list and limited:
         # said before anything is asked or written: with a limited network no box starts on this host
         if new or network:
-            _fail(own_list + ("\nIf this machine is not part of a cluster: 'walls setup --network all' sets walls "
-                              "up without limits on the network." if new and not network else ""))
+            _fail(own_list + "\nNothing was set up."
+                  + (" Not on a cluster at all? See 'walls setup --help', option --network."
+                     if new and not network else ""))
         click.echo(own_list)
+    for p in P.ensure_dirs(cfg):
+        click.echo(f"created {p}")
     # the network first, the file after: a setup that is left at the question is still a new one next time
     _setup_network(new, network, yes, ask=not own_list)
     if new:
@@ -1077,7 +1094,11 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], pr
                 _fail_box(exc, "walls setup")
             if rc != 0:
                 _fail("Claude Code installation failed")
-    click.echo("\nDone. cd into a project and run 'walls'.")
+    start = ("srun --pty " if shutil.which("srun") else "") + "walls -- claude"
+    click.echo("\nDone.\n"
+               f"Start Claude in a project:   cd your-project\n"
+               f"                             {start}\n"
+               "What Claude may reach, and what it was refused:   walls net list     walls net log --summary")
 
 
 @walls.command()

@@ -49,7 +49,7 @@ report("before setup a start says that the network was never chosen", "was never
 code, out, err = walls("setup", "--network", "packages", "--yes")
 claude = os.path.join(home, "home", ".local", "bin", "claude")
 report("walls setup --network packages --yes: the relay with claude, python and conda, and Claude Code "
-       "installed in a box under it", code == 0 and "boxes reach only these" in out and os.path.lexists(claude)
+       "installed in a box under it", code == 0 and "Claude reaches only Claude Code itself" in out and os.path.lexists(claude)
        and "Claude Code is installed at" in out and "Let this one box" not in out, out[-500:] + err[-300:])
 
 code, out, err = walls("net", "list")
@@ -91,7 +91,7 @@ report("walls net log --summary names github.com as part of the preset github an
 code, out, err = walls("net", "allow", "github", input="\n")
 no = code != 0 and "Allow it?" in out
 code, out, err = walls("net", "allow", "127.0.0.1:8888", "--yes")
-address = code != 0 and "IP address" in err
+address = code != 0 and "an address, not a name" in err
 code, out, err = walls("net", "allow", "github", input="y\n")
 report("walls net allow github asks (default no) and adds it on a yes; an IP address is not taken",
        no and address and code == 0 and "added to network.allow (global)" in out, out[-300:] + err[-200:])

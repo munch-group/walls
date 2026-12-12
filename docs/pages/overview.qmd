@@ -44,10 +44,11 @@ The one-time setup command creates the `~/.walls` folder, asks how much of the n
 srun --pty walls setup
 ```
 
-Now you can `cd` to the folder you want to work in and run a shell in the default container:
+Now you can `cd` to the folder you want to work in and start Claude there, or a shell:
 
 ```bash
-srun --pty walls  # opens a bash shell in a container; the folder is at the same path
+srun --pty walls -- claude   # Claude Code in a box; the folder is at the same path
+srun --pty walls             # a bash shell in a box
 ```
 
 walls refuses to wall in `/` or your whole home folder, and never gives a container write access to its own supporting folders.
@@ -66,7 +67,7 @@ Replace `claude` with `pixi run claude` to run `claude` in a pixi environment de
 
 ### What Claude is told about the box
 
-Claude in a box knows that it is in one. walls puts a short file where Claude Code reads instructions for every session (`/etc/claude-code/CLAUDE.md` in the box). It says that this is a walls box and that `/walls/info/info.txt` holds what the box allows. That file is written at each start from the settings in force: which folders can be written, which hosts can be reached, whether Slurm commands work, why `git push` does not, and the command you would run on the host to allow more. So Claude can tell you "this needs `github.com:443` on the list" instead of trying one thing after another.
+Claude in a box knows that it is in one. walls puts a short file where Claude Code reads instructions for every session (`/etc/claude-code/CLAUDE.md` in the box). It says that this is a walls box and that `/walls/info/info.txt` holds what the box allows. That file is written at each start from the settings in force: which folders can be written, which hosts can be reached, whether Slurm commands work, why `git push` does not, and the command you would run on the host to allow more. So Claude can tell you "this needs the `github` preset: `walls net allow github`" instead of trying one thing after another.
 
 ```bash
 walls --dry-run         # on the host: shows the text a box started here would get
@@ -76,7 +77,7 @@ walls-info              # in a box: prints it
 A few things to know:
 
 - Nothing is written to your project or your real home, and a Claude that you run outside a box is told nothing.
-- The file tells Claude that lifting a limit is your decision, and that commands starting with `walls` are yours to run, outside the box. Read a command before you run it because Claude asked: `walls config add network.allow ... --global` opens a host to every box of every folder, and `walls net log` shows what a box really asked for.
+- The file tells Claude that lifting a limit is your decision, and that commands starting with `walls` are yours to run, outside the box. Read a command before you run it because Claude asked: `walls net allow HOST` opens a host to every box of every folder, and `walls net log` shows what a box really asked for.
 - The box of a Slurm job gets a text of its own.
 - Every box has `WALLS_BOX=1` in its environment, for scripts and other agents.
 - An image that brings its own `/etc/claude-code` has it covered. To leave it alone, or to tell Claude nothing: `walls config set claude.instructions false --global` (or `--folder DIR`). `/walls/info` is in the box either way.
@@ -130,9 +131,11 @@ walls copies the branch into a clone of its own under `~/.walls/push`, which no 
 
 ```
 How much of the network may Claude use in a box?
-  1. Only its own service. It cannot install packages or read web pages.
-  2. Also download Python and conda packages (PyPI, conda-forge, bioconda).
+  1. Only Anthropic's service, which Claude needs to work. No packages, no web pages.
+  2. Also Python and conda packages (PyPI, conda-forge, bioconda). Still no web pages, no GitHub.
 ```
+
+Enter takes 2. Setup then asks separately whether boxes may reach GitHub; Enter says no.
 
 Either way a box reaches only the hosts on a list. Hosts for common work come in presets, so you do not have to know their names:
 
@@ -152,13 +155,15 @@ walls net log --summary       # what boxes asked for and did not get
 | `conda` | `conda`, `mamba` and `pixi` downloading from conda-forge, bioconda and Anaconda's repository |
 | `github` | fetching from GitHub, **and sending to it** |
 
-A change counts for boxes started after it. If Claude is running: leave it, start it again, and go on with `claude --continue`.
+Run these commands in a terminal outside the box (on a cluster: the front end). A change applies to boxes started after it. If Claude is running: quit it (`/exit`), close its box, and start it the way you did before with `--continue` added (`claude --continue`), which picks up the conversation in a new box.
+
+When something Claude tried was refused, `walls net log --summary` lists what it asked for. For a site that is in no preset, `walls net allow HOST` adds it; a site often uses several hosts, so expect to allow, restart and look two or three times. R packages need no new host: they install with conda (`r-NAME` from conda-forge, `bioconductor-NAME` from bioconda).
 
 Three things to know before you allow something:
 
 - **The list cannot tell reading from writing.** A box can send what it reads to any host on the list that takes it. The package presets hold download hosts only. `github` is different, and `walls net allow github` asks first: anything Claude can read in a box could be uploaded to any GitHub account. To publish your own work you do not need it: `walls push` does that from outside the box.
 - **The list is for all folders.** A host you allow while working on one project is reachable from every box, also one in a folder with other data.
-- **A box chooses what it asks for.** `walls net log --summary` says what walls knows about each refused host and names a command only for presets. When Claude asks you to allow a host that walls does not know, treat it as a request from a stranger: `walls net allow` says so and asks.
+- **A box chooses what it asks for.** `walls net log --summary` says what walls knows about each refused host and names a command only for presets. Claude can be misled by text it reads (a web page, a README, a package). Before you allow a site it asks for, check that you know the site and why the work needs it: `walls net allow` asks first for a host that walls does not know.
 
 If walls was set up before version 0.4.7, nothing was changed: a box still has the whole network of its host, including every service that listens on the host's `localhost`, and every start says so in one line. `walls setup` asks once, or say it outright:
 
@@ -351,6 +356,6 @@ Jobs are single-node batch jobs: there is no `srun` or `salloc` and no GPUs. `sb
 On the host, `walls slurm jobs` lists what boxes have submitted, `walls slurm log` shows every request and why any was refused, and `walls doctor` tells whether Slurm access works for the current folder.
 
 ::: {.callout-note}
-On a front end, where a box needs `--no-private-pid`, the box can see the host's processes. Start boxes on a compute node when you can.
+On a front end, where a box needs `--no-private-pid`, the box can see the host's processes, and a box with a limited network does not start there at all. Start boxes on a compute node.
 :::
 

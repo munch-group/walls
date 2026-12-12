@@ -1462,3 +1462,18 @@ on Python 3.13, 3.9 and 3.10 (one skipped on the older two), and
 `test/cluster/setupnet.py` holds again, 12 of 12, in a fresh folder.
 Not run for real: `walls setup` on a front end (stand-in for the probe).
 
+A usability review of release A (same day) read only what a user sees:
+a transcript of walls' output, the guide and the changelog. Its findings
+were about words and order and are applied: setup ends with the command
+that starts Claude; the restart after `walls net allow` is spelled out
+(quit, close the box, same command with `--continue`); the summary says
+what to do about a host walls does not know and that R packages come
+with conda; a misspelled preset is helped and given no command to copy;
+on a front end setup says the command first and creates nothing; the
+setup question says what option 2 still does not open; Claude's
+instructions say to try what is allowed before asking. Not done, would
+need building: presets for R and Hugging Face, `walls net` refusing to
+run in a box, a setup that sends itself through `srun`. Not done, a
+choice of words for the owner: "site" for an internet host, one name
+for the list and for the limit throughout.
+

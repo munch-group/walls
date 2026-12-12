@@ -53,14 +53,14 @@ def test_the_presets_are_entries_of_the_list_and_hold_no_upload_host() -> None:
 
 def test_what_net_allow_takes_as_a_host() -> None:
     assert PR.entry_for("Example.ORG.") == "example.org:443" and PR.entry_for("example.org:443") == "example.org:443"
-    for bad, why in (("127.0.0.1", "IP address"), ("127.0.0.1:8888", "IP address"), ("[::1]:443", "IP address"),
-                     ("10.1.2.3:443", "IP address"), ("example.org:22", "not port 443"),
-                     ("example.org:80", "not port 443"), ("*.example.org", "not a host"), ("a b", "not a host"),
-                     ("https://example.org", "not a host"), ("", "not a host")):
+    for bad, why in (("127.0.0.1", "an address, not a name"), ("127.0.0.1:8888", "an address, not a name"), ("[::1]:443", "an address, not a name"),
+                     ("10.1.2.3:443", "an address, not a name"), ("example.org:22", "not port 443"),
+                     ("example.org:80", "not port 443"), ("*.example.org", "neither a preset nor a host name"), ("a b", "neither a preset nor a host name"),
+                     ("https://example.org", "neither a preset nor a host name"), ("", "neither a preset nor a host name")):
         with pytest.raises(PR.PresetError, match=why):
             PR.entry_for(bad)
-    # the refusal of an address names the command that does take it, so it is a decision and not a dead end
-    with pytest.raises(PR.PresetError, match="walls config add network.allow 127.0.0.1:8888 --global"):
+    # the refusal of an address names the command that does take it, but nothing to copy without a thought
+    with pytest.raises(PR.PresetError, match="goes on the list with 'walls config add network.allow', when you know"):
         PR.entry_for("127.0.0.1:8888")
 
 
@@ -68,7 +68,7 @@ def test_allow_list_and_remove(env: dict) -> None:
     out = run("net", "allow", "python")
     assert out.exit_code == 0, out.output
     assert "pypi.org:443" in out.output and "Python packages" in out.output
-    assert "apptainer.network is 'host', so the list counts for nothing now" in out.output
+    assert "is not limited now (apptainer.network is 'host'), so this list has no effect" in out.output
     assert allowed() == ["files.pythonhosted.org:443", "pypi.org:443"]
     assert run("config", "set", "apptainer.network", "relay", "--global").exit_code == 0
     again = run("net", "allow", "python", "conda")
@@ -140,7 +140,7 @@ def test_the_summary_of_what_was_refused_offers_presets_only(env: dict) -> None:
         fh.write("not json\n")
     out = run("net", "log", "--summary").output
     lines = out.splitlines()
-    assert "treat it as a request from a stranger" in lines[0]
+    assert "Claude can be misled by text it reads" in lines[0]
     targets = [ln.split()[0] for ln in lines if ln.startswith("  ")]
     assert targets == sorted(targets) and len(targets) == 8          # by name, each once; the 502, 405 and junk are not there
     assert "gone.example" not in out and "\x1b" not in out and "not a target" not in out
@@ -153,7 +153,9 @@ def test_the_summary_of_what_was_refused_offers_presets_only(env: dict) -> None:
     assert "a" * 60 + ".example:443" in out                          # a long name is shown whole
     # a command is named for presets, and for nothing a box chose
     commands = [ln for ln in lines if "walls net allow" in ln]
-    assert len(commands) == 2 and all(c.startswith("To allow the preset '") for c in commands)
+    assert len(commands) == 3 and all(c.startswith("To allow the preset '") for c in commands[:2])
+    assert "walls net allow HOST" in commands[2] and "evil.example" not in commands[2]      # fixed words only
+    assert "conda (r-NAME, bioconductor-NAME)" in out and "outside the box" in lines[-1]
     assert "walls net allow python " in commands[1] or "walls net allow python " in commands[0]
     assert "evil.example" not in " ".join(commands) and "127.0.0.1" not in " ".join(commands)
     assert run("net", "allow", "python").exit_code == 0
@@ -183,7 +185,7 @@ def test_a_new_setup_is_limited_without_being_asked(env: dict, no_box) -> None:
     assert out.exit_code == 0, out.output
     mode, allow = network()
     assert mode == "relay" and set(allow) == {e for n in ("claude", "python", "conda") for e in PR.PRESETS[n].entries}
-    assert "github.com:443" not in allow and "boxes reach only these" in out.output and "walls net allow" in out.output
+    assert "github.com:443" not in allow and "Claude reaches only Claude Code itself, Python packages" in out.output and "walls net log --summary" in out.output
     assert "apptainer" in C.load_raw() and "How much" not in out.output
     again = no_box("--yes")                                          # chosen now: not touched, not mentioned
     assert network() == (mode, allow) and "network" not in again.output.lower().replace("no network", "")
@@ -194,7 +196,8 @@ def test_a_person_is_asked_once_and_github_by_name(env: dict, no_box) -> None:
     assert out.exit_code == 0, out.output
     assert "How much of the network may Claude use in a box?" in out.output
     assert "3." not in out.output.split("Choose")[0]                 # no limits is not offered to a new setup
-    assert "could be uploaded to any GitHub account" in out.output and "Later: walls net allow github" in out.output
+    assert "upload anything it can read to any GitHub account" in out.output and "To add it later: walls net allow github" in out.output
+    assert "walls push" in out.output and "walls -- claude" in out.output.split("Done.")[1]
     mode, allow = network()
     assert mode == "relay" and "pypi.org:443" in allow and "github.com:443" not in allow
     assert "How much" not in no_box(terminal=True).output            # not asked again
@@ -244,7 +247,7 @@ def test_setup_installs_under_the_relay_and_says_where_to_go_on_a_front_end(env:
     # said before anything is asked or written, and the setup is still a new one afterwards
     assert out.exit_code != 0 and "srun --pty walls setup" in out.output and not ran and not started
     assert not C.config_path().exists() and "How much" not in out.output and "Pull" not in out.output
-    assert "walls setup --network all" in out.output
+    assert "Nothing was set up." in out.output and "created" not in out.output and not (env["home"] / ".walls/home").exists()
     assert run("setup", "--network", "own").exit_code != 0 and not C.config_path().exists()
     monkeypatch.setattr(cli, "private_pid_supported", lambda: True)              # a compute node
     flag = run("setup", "--yes", "--no-private-pid")
@@ -366,9 +369,19 @@ def test_every_option_named_with_a_command_exists() -> None:
                 command, path_taken = sub, path_taken + [word]
             if not path_taken or hasattr(command, "commands"):
                 continue                                             # prose, or a group: nothing to hold against
+            if option == "--help":
+                continue
             options = {o for p in command.params for o in [*p.opts, *p.secondary_opts]}
             assert option in options, f"{path.name}: walls {' '.join(path_taken)} {option}"
             seen.add((" ".join(path_taken), option))
     assert {("net log", "--summary"), ("net list", "--presets"), ("setup", "--network"),
             ("claude install", "--with-network")} <= seen, seen
+
+
+def test_a_misspelled_preset_is_helped_and_given_no_command_to_copy() -> None:
+    with pytest.raises(PR.PresetError) as said:
+        PR.entry_for("pyton")
+    text = str(said.value)
+    assert "'pyton' is neither a preset nor a host name" in text and "did you mean python?" in text
+    assert "claude, python, conda, github" in text and "pyton:443" not in text and "--global" not in text
 

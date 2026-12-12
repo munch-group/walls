@@ -58,12 +58,15 @@ starting with "walls:". Work inside the current folder needs none of it.
 
 Everything the box allows is yours to use: every folder listed as read-write,
 /tmp, the home folder, every listed host, installing into the project or the
-home folder. When that is not enough, do not look for another route. Stop
-that part and tell the user which limit it was. Lifting a limit is the user's
+home folder. When something is refused, first see whether what is allowed
+serves the same thing (an R package from conda as r-NAME or
+bioconductor-NAME; a Python package from PyPI rather than from GitHub). Do
+not try to get around a limit. If nothing allowed serves it, stop that part
+and tell the user which limit it was. Lifting a limit is the user's
 decision: name the command from the file only when work the user asked for
-needs it. Commands that start with "walls " are for the user to run outside
-the box; inside it they change nothing. A change counts for a box started
-after it.
+needs it. Commands that start with "walls " are for the user to run in a
+terminal outside the box; inside it they change nothing. A change counts for
+a box started after it.
 """
 
 #: ``walls-info``: prints the file.  ``-p`` and builtins only, so that nothing
@@ -241,9 +244,11 @@ def render(facts: Facts) -> str:
         add("Either counts for every box of every folder afterwards, and the relay")
         add("cannot tell reading from writing: data can be sent to a host that is")
         add("allowed. Say which preset or host the work needs and why; do not ask for")
-        add("more than that.")
-        add("After the change the user leaves Claude, starts it again in a new box,")
-        add("and goes on with 'claude --continue'.")
+        add("more than that. For one file or repository the user can instead download")
+        add("it outside the box into this folder; offer that as the alternative.")
+        add("The user runs these in a terminal outside the box. After the change the")
+        add("user quits Claude and closes its box, then starts it again the same way")
+        add("with --continue added (claude --continue): that is a new box.")
     else:
         if f.job:
             add("None. The box of a job has no network when the box that submitted it")

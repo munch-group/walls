@@ -18,6 +18,7 @@ listed as required by the tool's own documentation; none is a guess.
 """
 from __future__ import annotations
 
+import difflib
 import ipaddress
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
@@ -109,10 +110,13 @@ def entry_for(text: str) -> str:
     PresetError
     """
     given = text.strip()
+    near = difflib.get_close_matches(given.lower(), list(PRESETS), n=1, cutoff=0.7)
+    no_name = (f"'{given}' is neither a preset nor a host name. Presets: {', '.join(PRESETS)}"
+               + (f" (did you mean {near[0]}?)" if near else "") + ". A host name looks like example.org.")
     try:
         entry = relay.check_entry(given if given.startswith("[") or ":" in given else given + ":443")
-    except ValueError as exc:
-        raise PresetError(f"{text!r} is not the name of a preset ({', '.join(PRESETS)}) and not a host: {exc}") from None
+    except ValueError:
+        raise PresetError(no_name) from None
     host, _, port = entry.rpartition(":")
     literal = host.strip("[]")
     try:
@@ -121,9 +125,9 @@ def entry_for(text: str) -> str:
         pass
     else:
         raise PresetError(
-            f"{entry} is an IP address. 'walls net allow' takes host names only: an address on the list is "
-            "connected to as it stands, also one of this machine or of the cluster's own network. If you "
-            f"mean it: walls config add network.allow {entry} --global")
+            f"{entry} is an address, not a name. 'walls net allow' takes names only, because an address can "
+            "also be this machine or the cluster itself (your Jupyter server, for example). An address goes "
+            "on the list with 'walls config add network.allow', when you know what answers there.")
     if port != "443":
         raise PresetError(
             f"{entry} is not port 443 (https). 'walls net allow' takes https hosts only. If you mean it: "
@@ -132,10 +136,9 @@ def entry_for(text: str) -> str:
     if len(labels) < 2 or host == "localhost" or any(
             label.isdigit() or label.lower().startswith("0x") for label in labels):
         # names a resolver may read as an address, or that mean a machine of this site
-        raise PresetError(
-            f"{entry} is not a full host name (such as example.org). 'walls net allow' does not take a "
-            "name of the local network or one that can be read as an address. If you mean it: "
-            f"walls config add network.allow {entry} --global")
+        # no command to copy here: most often this is a misspelled preset
+        raise PresetError(no_name + ("" if near else " A machine of your own site goes on the list with "
+                                     "'walls config add network.allow', when you know what answers there."))
     return entry
 
 
@@ -230,7 +233,7 @@ def describe(target: str, allow: Iterable[str] = ()) -> Tuple[str, Optional[str]
     if target in have:
         return "on the list now", None
     if target in NOT_NEEDED:
-        return f"{NOT_NEEDED[target]}: not needed, leave it", None
+        return f"{NOT_NEEDED[target]}: not needed, nothing to do", None
     holders = presets_of(target)
     if holders:
         name = holders[0]
