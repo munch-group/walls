@@ -5,6 +5,30 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-12: `sbatch --group FILE` from a box (group-submission.md)
+
+`python test/cluster/group.py DIR` on a compute node through `srun`.
+
+- A group of an array of two tasks and a job with `--dependency=afterok:%1`,
+  the script in a subfolder and the group file with a space in its name:
+  two ids came back (12666121, 12666122), neither job was held afterwards,
+  the second showed `afterok:12666121_*`, and its output held both tasks'
+  lines. The count of submissions rose by two.
+- A second line over `slurm.max_time`: "refused (never) ... line 2 of the
+  group", exit 77, nothing submitted or counted.
+- Five lines where four jobs are allowed: "refused (later)", exit 75,
+  nothing submitted or counted.
+- A second line that Slurm rejects ("Invalid feature specification"): the
+  first line's job (12666148) was stopped, no job of the group was in the
+  queue afterwards, no output file was written, the third line was never
+  submitted, and the count rose by one.
+- `--test-only --group`: "to start at" for each line, exit 0, nothing
+  submitted or counted.
+
+Unit tests only: a release that fails or releases half, a line Slurm does
+not answer, the read-back stopping a group, and a group left held by a
+broker that died (given up by the next count after 30 minutes).
+
 ## 2026-12-12: a box across midnight UTC (plan B1)
 
 `python test/cluster/limits.py DIR midnight` as a batch job of its own

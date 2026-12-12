@@ -10,6 +10,7 @@ Going back is limited: 0.3.4 refuses to start on a `~/.walls/config.toml` that h
 
 ### Other changes
 
+- `sbatch --group FILE` in a box submits several jobs together or none of them. FILE holds one `sbatch` command line per line. Every line and the sum of all lines are checked against the limits first; the lines are then submitted held and released together when Slurm has taken them all. If a line is refused on the way, the lines before it are stopped before they run. `--dependency=afterok:%1` on a line names the job of line 1. `--test-only --group FILE` checks without submitting. See the Slurm paragraph of the README.
 - The glibc warning at launch says how many host programs it is about, from what `walls doctor` last found, and is not shown when doctor found none. A launch still opens no program file itself.
 - A warning at every launch when a folder on your host `PATH` can be written by a box: walls runs nothing from there, but your own shell does.
 - `walls doctor` has a `network:` line that names your own programs listening on the host (program and port), since a box with the host's network can connect to them.

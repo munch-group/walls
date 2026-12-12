@@ -25,6 +25,7 @@ written. They run walls from this checkout's `src` with `python -P`.
     python test/cluster/upgrade.py DIR OLD_SRC NEW_SRC   # B10: a job submitted by one version, started by the other (compute node, two test jobs)
     python test/cluster/untried.py DIR [PART ...]  # B9: pseudo-terminal cases, a mount changed before a job starts, APPTAINER_BIND, a build to its end (compute node; part srunpty from the front end)
     python test/cluster/limits.py DIR [CASE ...]   # B1: the Slurm limits with stand-ins around the real commands (compute node, 30 minutes; 'midnight' takes until 00:03 UTC)
+    python test/cluster/group.py DIR              # sbatch --group: a group that runs, three that are refused, --test-only (compute node, up to four short test jobs)
     python test/cluster/proxyjob.py DIR       # a job from a box has the proxy variables of its box (compute node, one test job, fresh DIR)
     python test/cluster/proxy.py DIR          # proxy variables and what reaches the internet, host and box
     python test/cluster/requeue.py DIR        # a job from a box is not requeued into a second run (one test job)

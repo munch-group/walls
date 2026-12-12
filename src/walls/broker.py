@@ -104,6 +104,12 @@ UNREAD = "\0unread"
 #: run its script, and the text of one that says it may not.
 CLAIM = "claim"
 ABANDONED = "abandoned"
+#: In the folder of a job of a group (``sbatch --group``) from its submission,
+#: held, until the group is released.  A live job that still has it after
+#: `GROUP_HELD_FOR` seconds is of a group whose broker died before the
+#: release: the next count gives it up.
+GROUP_HELD = "group-held"
+GROUP_HELD_FOR = 1800.0
 #: Memory a job gets per CPU when it asks for none, in megabytes (see `walls.slurm.plan_sbatch`).
 DEFAULT_MEM_PER_CPU = 1024
 #: Where a refusal points for the numbers behind it.
@@ -385,6 +391,56 @@ def _note_job_id(job_dir: Path, job_id: str) -> None:
 def _now() -> float:
     """Seconds since the epoch (replaced in tests)."""
     return time.time()
+
+
+def _bare(text: str) -> str:
+    """A refusal's text without the ``walls: sbatch: `` or ``sbatch: `` in front, for use inside another."""
+    for lead in ("walls: sbatch: ", "sbatch: error: ", "sbatch: "):
+        if text.startswith(lead):
+            return text[len(lead):]
+    return text
+
+
+def _with_ids(option: str, ids: Dict[str, str]) -> str:
+    """*option* with the stand-in ids of a group's earlier lines replaced by their job ids."""
+    if option.startswith("--dependency="):
+        for stand_in, job_id in ids.items():
+            option = option.replace(stand_in, job_id)
+    return option
+
+
+def _without_stand_ins(option: str, stand_ins: Dict[str, int]) -> str:
+    """*option* without the parts of a ``--dependency`` that name a stand-in id; "" if nothing is left."""
+    if not option.startswith("--dependency="):
+        return option
+    parts = []
+    for part in option[len("--dependency="):].split(","):
+        kind, *ids = part.split(":")
+        ids = [i for i in ids if i.split("_")[0] not in stand_ins]
+        if ids:
+            parts.append(":".join([kind, *ids]))
+    return "--dependency=" + ",".join(parts) if parts else ""
+
+
+def _group_left_held(job_dir: Path) -> bool:
+    """Give up a job of a group that was never released; True if it was given up now.
+
+    A job of ``sbatch --group`` is submitted held and released when the
+    whole group stands.  If the broker died in between, the job stays held
+    for ever and would count as live.  The mark `GROUP_HELD` in its folder,
+    older than `GROUP_HELD_FOR`, says so; the job is then given up through
+    its claim, as a job that Slurm took late is.
+    """
+    try:
+        age = time.time() - (job_dir / GROUP_HELD).stat().st_mtime
+    except OSError:
+        return False
+    if age < GROUP_HELD_FOR:
+        return False
+    try:
+        return create_claim(job_dir, ABANDONED) or claim_state(job_dir)[0] == "abandoned"
+    except OSError:
+        return False
 
 
 def create_claim(job_dir: Path, text: str) -> bool:
@@ -1327,6 +1383,8 @@ class Broker:
         if not cwd.startswith("/") or any(c in cwd for c in "\n\r\0"):
             raise Refused("walls: sbatch: the working directory is not an absolute path", kind="never")
         cmd = slurm.parse_sbatch(args)
+        if "group" in cmd.options:
+            return self._sbatch_group(cwd, args, cmd, env, ask_script, receipt)
         script: Optional[str] = None
         try:
             if cmd.source == "file":
@@ -1383,6 +1441,212 @@ class Broker:
             self._note_unsettled_locked(digest, job_id)
         return self._wait(job_id, peer)
 
+    # --- several submissions that stand or fall together --------------------
+
+    def _sbatch_group(self, cwd: str, args: List[str], cmd: slurm.SbatchCommand, env: List[Tuple[str, str]],
+                      ask_script: Callable[[str], str], receipt: Dict[str, str]) -> Tuple[int, bytes, bytes]:
+        """``sbatch --group FILE``: submit every line of FILE, or none.
+
+        The lines are checked one by one as single submissions are, and
+        together against the counts, before anything is submitted.  Then
+        each is submitted held (``--hold``), so that none can start; when
+        all are accepted and read back within the limits, they are released
+        together.  If a line fails on the way, the lines before it are given
+        up through their claims and cancelled: held, they have not started,
+        so their scripts never run.  They still count as submissions.
+
+        Raises
+        ------
+        Refused
+            ``never`` for a line that can never be accepted (the line is
+            named), ``later`` or ``tomorrow`` for the counts, ``unknown``
+            when a job of the group may exist that could not be stopped.
+        """
+        extra = sorted(set(cmd.options) - {"group", "test-only", "parsable"})
+        if extra or cmd.source != "stdin" or cmd.ignored:
+            what = f"--{extra[0]}" if extra else (cmd.ignored[0] if cmd.ignored else "a script or --wrap")
+            raise Refused(f"walls: sbatch: --group takes only --test-only and --parsable beside it, not {what}: "
+                          "the options of a submission stand on its line of the group file", kind="never")
+
+        def fetch(path: str, what: str) -> str:
+            if not path or any(c in path for c in "\n\r\0") or len(path.encode("utf-8", "surrogateescape")) > 4096:
+                raise Refused(f"walls: sbatch: {what} has a name that cannot be used", kind="never")
+            try:
+                asked = base64.b64encode(path.encode("utf-8", "surrogateescape")).decode("ascii")
+                return ask_script("want path " + asked)
+            except NoScript as exc:
+                raise Refused("sbatch: error: Unable to open file " + printable(path[:LOG_ARG]),
+                              kind="never") from exc
+
+        text = fetch(cmd.options["group"] or "", "the group file")
+        lines = slurm.parse_group(text)
+        fixed_all: List[List[str]] = []
+        plans: List[slurm.SbatchPlan] = []
+        envs: List[str] = []
+        scripts: List[Optional[str]] = []
+        warnings = b""
+        for n, words in enumerate(lines, 1):
+            try:
+                one = slurm.parse_sbatch(slurm.group_refs(words, n))
+                refused = [o for o in slurm.GROUP_LINE_REFUSED if o in one.options]
+                if refused:
+                    raise slurm.PolicyError(f"walls: sbatch: --{refused[0]} cannot stand on a line of a group")
+                if one.source == "stdin":
+                    raise slurm.PolicyError("walls: sbatch: the line names neither a script nor --wrap")
+                script = fetch(one.script_path, "the script") if one.source == "file" else None
+                plan = slurm.plan_sbatch(one, script, self.limits)
+                self._check_fits(plan)
+            except (Refused, slurm.PolicyError) as exc:
+                kind = "never" if isinstance(exc, slurm.PolicyError) else exc.kind
+                raise Refused(f"walls: sbatch: line {n} of the group: {_bare(str(exc))}", kind=kind or "never") from exc
+            plans.append(plan)
+            scripts.append(script)
+            envs.append(slurm.render_env_file(slurm.job_environment(plan.export, env)))
+            fixed_all.append(["--export=NIL", "--no-requeue", "--nodes=1", f"--job-name={plan.job_name}"])
+            warnings += "".join(f"{w} (line {n} of the group)\n" for w in plan.warnings).encode()
+        stand_ins = {slurm.group_placeholder(n): n for n in range(1, len(plans) + 1)}
+        outside = [d for plan in plans for d in plan.dependencies if d not in stand_ins]
+        njobs = sum(plan.njobs for plan in plans)
+
+        def check(live: List[slurm.LiveJob], ghosts: Optional[List[str]] = None) -> None:
+            self._check_dependencies(list(dict.fromkeys(outside)), live)
+            usage = self._usage(live)
+            if ghosts is not None:
+                ghosts.extend(usage.ghosts)
+            self._check_counts(njobs, usage, submissions=len(plans))
+
+        if "test-only" in cmd.options:
+            check(self.live_jobs())
+            said = b""
+            for n, (plan, fixed) in enumerate(zip(plans, fixed_all), 1):
+                # a dependency on an earlier line cannot be tried: that job does not exist
+                options = [o for o in (_without_stand_ins(o, stand_ins) for o in plan.options) if o]
+                code, _out, err = self._run([self.tools["sbatch"], "--test-only", *fixed, *options,
+                                             f"--chdir={self.root}", str(self.wrapper), str(self.root)])
+                said += b"".join(b"line %d of the group: %s\n" % (n, part) for part in err.splitlines())
+                if code != 0:
+                    return code, b"", warnings + said
+            return 0, b"", warnings + said
+
+        digest = self._digest(cwd, args, json.dumps([text, scripts]), env)
+        after: Dict[str, object] = {"ghosts": [], "abandoned": None}
+        done: List[Tuple[str, Path]] = []        # (job id, job folder) of the lines submitted so far
+        failure: Optional[Tuple[int, bytes, Optional[Refused]]] = None
+        slurm_said = b""
+        try:
+            with self._locked():
+                self._check_unsettled(digest)
+                check(self.live_jobs(), after["ghosts"])  # type: ignore[arg-type]
+                for n, (plan, fixed, job_env) in enumerate(zip(plans, fixed_all, envs), 1):
+                    ids = {stand_in: done[line - 1][0] for stand_in, line in stand_ins.items() if line <= len(done)}
+                    real = dataclasses.replace(plan, options=[_with_ids(o, ids) for o in plan.options])
+                    try:
+                        job_id, number, job_dir, err = self._submit(cwd, real, job_env, [*fixed, "--hold"],
+                                                                    digest, after, held=True)
+                    except Refused as exc:
+                        failure = (n, b"", exc)
+                        break
+                    if not job_id:
+                        failure = (number, err, None)      # Slurm's own refusal, with its exit code
+                        failed_line = n
+                        break
+                    slurm_said += err
+                    done.append((job_id, job_dir))
+        finally:
+            self._cancel_given_up(after)
+        if failure is not None:
+            code, err, exc = failure
+            if exc is None:
+                stopped = self._give_up_group(done, digest)
+                return code, b"", (warnings + f"walls: sbatch: line {failed_line} of the group was not taken by "
+                                   f"Slurm, so nothing of the group runs. {stopped}\n".encode() + err)
+            raise self._group_refusal(f"line {code} of the group: {_bare(str(exc))}", exc.kind, done, digest)
+        for n, (job_id, job_dir) in enumerate(done, 1):
+            problem = self._read_back(job_id)
+            if problem is UNREAD:
+                raise self._group_refusal(f"line {n} of the group: job {job_id} could not be checked against the "
+                                          "limits as Slurm has it (squeue failed)", "later", done, digest)
+            if problem:
+                raise self._group_refusal(f"line {n} of the group: job {job_id} is over a limit ({problem})",
+                                          "never", done, digest)
+        ids = [job_id for job_id, _ in done]
+        try:
+            code, _out, err = self._run([self.tools["scontrol"], "release", ",".join(ids)])
+        except OSError as exc:
+            code, err = 1, str(exc).encode()
+        if code != 0:
+            # some may be released and some not: what has not started is stopped, the rest is named
+            raise self._group_refusal("the jobs of the group were submitted held, and Slurm did not release them "
+                                      f"({printable(err.decode('utf-8', 'replace').strip()[:200]) or 'no answer in time'})",
+                                      "later", done, digest)
+        for _job_id, job_dir in done:
+            try:
+                (job_dir / GROUP_HELD).unlink()
+            except OSError:
+                pass
+        if "parsable" in cmd.options:
+            out = "".join(f"{i}\n" for i in ids).encode()
+            hint = b""
+        else:
+            out = "".join(f"Submitted batch job {i}\n" for i in ids).encode()
+            hint = ("walls: messages from Slurm about these jobs (time limit, memory) are not in their output "
+                    f"files; see them with: walls-job-log JOBID\n").encode()
+        receipt.update(digest=digest, job_id=",".join(ids))
+        return 0, out, warnings + slurm_said + hint
+
+    def _give_up_group(self, done: Sequence[Tuple[str, Path]], digest: str) -> str:
+        """Give up the submitted jobs of a group that does not stand, and say what became of them.
+
+        Each is given up through its claim, then all are cancelled.  A job
+        whose claim says it started (it was released, by a release that
+        failed half way) cannot be given up; it is cancelled and named, and
+        the group is noted as a request whose outcome is not known.
+
+        Returns
+        -------
+        :
+            A sentence for the box.  It holds ``may have run`` when a job
+            could not be stopped before it started.
+        """
+        if not done:
+            return "No job of the group had been submitted."
+        stopped: List[str] = []
+        ran: List[str] = []
+        for job_id, job_dir in done:
+            try:
+                gone = create_claim(job_dir, ABANDONED) or claim_state(job_dir)[0] == "abandoned"
+            except OSError:
+                gone = False
+            (stopped if gone else ran).append(job_id)
+        try:
+            cancelled = self._run([self.tools["scancel"], *(i for i, _ in done)])[0] == 0
+        except OSError:
+            cancelled = False
+        said = ""
+        if stopped:
+            said = (f"The job(s) of the group submitted before that ({', '.join(stopped)}) were stopped before "
+                    "they ran" + ("" if cancelled else ", though Slurm did not cancel them yet: they will not "
+                                  "run their scripts") + "; each counts as one of today's submissions.")
+        if ran:
+            self._note_unsettled_locked(digest, ran[0])
+            said += (f" Job(s) {', '.join(ran)} of the group may have run: they had started before they could "
+                     "be stopped. " + ("They were cancelled." if cancelled else
+                                       f"They could not be cancelled; cancel them with: scancel {' '.join(ran)}"))
+        return said.strip()
+
+    def _group_refusal(self, reason: str, kind: Optional[str], done: Sequence[Tuple[str, Path]],
+                       digest: str) -> Refused:
+        """The refusal for a group that failed at *reason*, after its submitted jobs were given up."""
+        said = self._give_up_group(done, digest)
+        if "may have run" in said or kind == "unknown":
+            ids = ", ".join(i for i, _ in done) or "none with a known id"
+            if kind != "unknown":
+                kind = "unknown"
+            else:
+                self._note_unsettled_locked(digest, done[0][0] if done else "")
+            said += f" Jobs of the group that may exist: {ids}. Look with squeue before submitting it again."
+        return Refused(f"walls: sbatch: {reason}. Nothing of the group runs. {said}".rstrip(), kind=kind or "never")
+
     def _check_now(self, plan: slurm.SbatchPlan, live: List[slurm.LiveJob],
                    ghosts: Optional[List[str]] = None) -> None:
         """Check a submission against the user's live jobs and the counts.
@@ -1397,9 +1661,17 @@ class Broker:
         Refused
             ``never``, ``later`` or ``tomorrow``.
         """
+        self._check_dependencies(plan.dependencies, live)
+        usage = self._usage(live)
+        if ghosts is not None:
+            ghosts.extend(usage.ghosts)
+        self._check_counts(plan.njobs, usage)
+
+    def _check_dependencies(self, dependencies: Sequence[str], live: List[slurm.LiveJob]) -> None:
+        """Refuse (``never``) a job id in ``--dependency`` that is neither the user's nor from a box."""
         mine = {j.job_id for j in live}
         index: Optional[Dict[str, Path]] = None
-        for dep in plan.dependencies:
+        for dep in dependencies:
             if dep in mine:
                 continue
             if index is None:  # read the ledger once, however many ids are named
@@ -1408,14 +1680,13 @@ class Broker:
             if dep not in index:
                 raise Refused(f"walls: sbatch: job {dep} in --dependency is neither one of your pending "
                               "or running jobs nor a job submitted from a box", kind="never")
-        usage = self._usage(live)
-        if ghosts is not None:
-            ghosts.extend(usage.ghosts)
-        self._check_counts(plan.njobs, usage)
 
     def _submit(self, cwd: str, plan: slurm.SbatchPlan, job_env: str, fixed: List[str], digest: str,
-                after: Dict[str, object]) -> Tuple[str, int, Path, bytes]:
+                after: Dict[str, object], held: bool = False) -> Tuple[str, int, Path, bytes]:
         """Hand a checked submission to Slurm and record it.  The caller holds the lock.
+
+        With *held* (a line of a group, submitted with ``--hold``) the job
+        folder gets the mark `GROUP_HELD` before Slurm is asked.
 
         Returns
         -------
@@ -1462,6 +1733,8 @@ class Broker:
             _write_atomic(job_dir / "env", job_env, 0o400)
             _write_atomic(job_dir / "rcfile", self.template.rcfile_text, 0o400)
             _write_atomic(job_dir / "spec.json", json.dumps(spec), 0o400)
+            if held:
+                _write_atomic(job_dir / GROUP_HELD, "", 0o600)
             log = "wrapper-%A_%a.log" if plan.is_array else "wrapper-%j.log"
             argv = [self.tools["sbatch"], "--parsable", *fixed, f"--chdir={job_dir}", f"--output={log}",
                     f"--error={log}", f"--comment={slurm.COMMENT_PREFIX}{number}", *plan.options,
@@ -1557,7 +1830,7 @@ class Broker:
                 usage.user_live += job.tasks
                 continue
             job_dir = jobs / str(job.number)
-            if claim_state(job_dir)[0] == "abandoned":
+            if claim_state(job_dir)[0] == "abandoned" or _group_left_held(job_dir):
                 usage.ghosts.append(job.job_id)
                 continue
             usage.user_live += job.tasks
@@ -1567,8 +1840,8 @@ class Broker:
         usage.today = folders.get(self.box_folder, 0)
         return usage
 
-    def _check_counts(self, njobs: int, usage: "Usage") -> None:
-        """Refuse a submission of *njobs* jobs that the counts do not allow right now.
+    def _check_counts(self, njobs: int, usage: "Usage", submissions: int = 1) -> None:
+        """Refuse *submissions* submissions of *njobs* jobs together that the counts do not allow right now.
 
         Raises
         ------
@@ -1592,12 +1865,13 @@ class Broker:
         if over:
             raise Refused("sbatch: " + "; and ".join(over) + "." + SEE_LIMITS + " Wait for jobs to finish, or "
                           "raise the limit: " + " And: ".join(how), kind="later")
-        if usage.today >= lim.max_submissions_per_day:
-            over.append(f"{usage.today} submissions were made from this folder's boxes today, the folder's "
+        more = f" and this would add {submissions}, over" if submissions > 1 else ","
+        if usage.today + submissions > lim.max_submissions_per_day:
+            over.append(f"{usage.today} submissions were made from this folder's boxes today{more} the folder's "
                         f"limit (slurm.max_submissions_per_day = {lim.max_submissions_per_day})")
             how.append(slurm.on_the_host("set slurm.max_submissions_per_day VALUE"))
-        if usage.user_today >= lim.user_submissions_per_day:
-            over.append(f"{usage.user_today} submissions were made from all your boxes today, the limit for "
+        if usage.user_today + submissions > lim.user_submissions_per_day:
+            over.append(f"{usage.user_today} submissions were made from all your boxes today{more} the limit for "
                         f"all boxes together (slurm.user_max_submissions_per_day = "
                         f"{lim.user_submissions_per_day})")
             how.append(slurm.on_the_host("set slurm.user_max_submissions_per_day VALUE", global_only=True))

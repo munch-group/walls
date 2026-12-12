@@ -99,6 +99,19 @@ while (my $line = <$sock>) {
             print $sock "noscript ", b64("sbatch: error: Unable to open file $shown"), "\n";
         }
         $sock->flush();
+    } elsif ($line =~ /^want path (.*)$/) {
+        # a file named in the group file of 'sbatch --group', or that file itself
+        my $path = unb64($1);
+        if (open(my $fh, "<", $path)) {
+            binmode($fh);
+            local $/;
+            my $data = <$fh>;
+            close($fh);
+            print $sock "script ", b64($data), "\n";
+        } else {
+            print $sock "noscript ", b64("sbatch: error: Unable to open file $path"), "\n";
+        }
+        $sock->flush();
     } elsif ($line eq "want stdin") {
         binmode(STDIN);
         local $/;

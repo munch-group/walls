@@ -304,6 +304,7 @@ SBATCH = _table(
     Opt("constraint", "C", check=_constraint),
     Opt("wrap", check=_text(65536), limit=65536),
     Opt("parsable", arg="no"),
+    Opt("group", limit=4096),
     Opt("test-only", arg="no"),
     Opt("wait", "W", arg="no"),
     Opt("quiet", "Q", arg="no", action="drop"),
@@ -1079,6 +1080,104 @@ def parse_sbatch(args: Sequence[str]) -> SbatchCommand:
     return SbatchCommand(opts, ignored, "stdin")
 
 
+#: Most lines (submissions) one ``sbatch --group`` file may hold.
+MAX_GROUP_LINES = 32
+#: What may not stand on a line of a group, or in the ``#SBATCH`` lines of its script.
+GROUP_LINE_REFUSED = ("group", "wait", "test-only", "parsable")
+_GROUP_REF = re.compile(r"%([0-9]{1,4})")
+
+
+def parse_group(text: str) -> List[List[str]]:
+    """Split the file of ``sbatch --group`` into the arguments of each submission.
+
+    One ``sbatch`` command line per line, with or without the word
+    ``sbatch`` in front; empty lines and lines that start with ``#`` are
+    passed over.  Words are split as a shell does, and nothing else of a
+    shell is done: no variables, no globbing, no line continuation.
+
+    Raises
+    ------
+    PolicyError
+        For a line that cannot be split, a file without a submission, or
+        one with more than `MAX_GROUP_LINES`.
+    """
+    if len(text.encode("utf-8", "surrogateescape")) > MAX_SCRIPT or "\0" in text:
+        raise PolicyError("walls: sbatch: the group file is too large or holds a NUL character")
+    lines: List[List[str]] = []
+    for raw in text.split("\n"):
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        number = len(lines) + 1
+        try:
+            words = shlex.split(raw)
+        except ValueError as exc:
+            raise PolicyError(f"walls: sbatch: line {number} of the group cannot be read: {exc}") from exc
+        if words and words[0] == "sbatch":
+            words = words[1:]
+        if not words:
+            raise PolicyError(f"walls: sbatch: line {number} of the group names nothing to submit")
+        lines.append(words)
+        if len(lines) > MAX_GROUP_LINES:
+            raise PolicyError(f"walls: sbatch: a group may hold at most {MAX_GROUP_LINES} submissions")
+    if not lines:
+        raise PolicyError("walls: sbatch: the group file holds no submission")
+    return lines
+
+
+def group_placeholder(line: int) -> str:
+    """The stand-in job id for line *line* of a group, until that line has a real one."""
+    return f"9999999{line:05d}"
+
+
+def group_refs(args: Sequence[str], line: int) -> List[str]:
+    """Replace ``%N`` in the ``--dependency`` of a group's line by the stand-in id of line N.
+
+    ``%N`` names the job of an earlier line of the same group (N counts the
+    submissions from 1).  It is read only in the value of ``--dependency``
+    or ``-d`` on the line itself, not in the ``#SBATCH`` lines of a script.
+
+    Raises
+    ------
+    PolicyError
+        If N is not the number of an earlier line.
+    """
+    def swap(value: str) -> str:
+        def one(match: "re.Match[str]") -> str:
+            n = int(match.group(1))
+            if not 1 <= n < line:
+                raise PolicyError(f"walls: sbatch: line {line} of the group: %{n} in --dependency does not "
+                                  f"name an earlier line of the group")
+            return group_placeholder(n)
+        return _GROUP_REF.sub(one, value)
+
+    long = SBATCH
+    short = {o.short: o for o in SBATCH.values() if o.short}
+    out: List[str] = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        i += 1
+        if arg == "--" or not arg.startswith("-") or arg == "-":
+            out.extend(args[i - 1:])    # the script and its arguments: not sbatch's to read
+            break
+        if arg.startswith("--"):
+            name, eq, value = arg[2:].partition("=")
+            takes = name in long and long[name].arg == "yes"
+            if name == "dependency" and eq:
+                arg = "--dependency=" + swap(value)
+        else:
+            name, eq, value = arg[1:2], "=" if len(arg) > 2 else "", arg[2:]
+            takes = name in short and short[name].arg == "yes"
+            if name == "d" and eq:
+                arg = "-d" + swap(value)
+            name = "dependency" if name == "d" else name
+        out.append(arg)
+        if takes and not eq and i < len(args):
+            out.append(swap(args[i]) if name == "dependency" else args[i])
+            i += 1
+    return out
+
+
 def script_directives(script: str) -> List[str]:
     """Return the option words of the ``#SBATCH`` lines of *script*.
 
@@ -1151,9 +1250,9 @@ def plan_sbatch(cmd: SbatchCommand, script: Optional[str], limits: Limits) -> Sb
         in_script, ignored, extra, _ = parse_options("sbatch", script_directives(script), SBATCH)
         if extra:
             raise PolicyError(f"walls: sbatch: unexpected word {extra[0]!r} in a #SBATCH line")
-        if any(n in ("wrap", "test-only", "parsable", "wait") for n, _ in in_script):
-            raise PolicyError("walls: sbatch: --wrap, --test-only, --parsable and --wait cannot be given "
-                              "in a #SBATCH line")
+        if any(n in ("wrap", "test-only", "parsable", "wait", "group") for n, _ in in_script):
+            raise PolicyError("walls: sbatch: --wrap, --test-only, --parsable, --wait and --group cannot be "
+                              "given in a #SBATCH line")
         warnings += [f"walls: sbatch: {o} (in the script) is ignored for jobs submitted from a box" for o in ignored]
         opts = {**dict(in_script), **opts}  # the command line wins
         default_name = cmd.script_path.rsplit("/", 1)[-1] if cmd.source == "file" else "sbatch"

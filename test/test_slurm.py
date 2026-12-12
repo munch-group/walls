@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import dataclasses
 import json
 import os
 import pathlib
@@ -2833,4 +2835,311 @@ def test_a_job_folder_that_cannot_be_made_is_a_refusal(broker, monkeypatch):
     with pytest.raises(B.Refused) as info:
         _sbatch(broker, ["job.sh"])
     assert info.value.kind == "later" and "nothing was submitted" in str(info.value)
+    assert not broker.fake.of("sbatch")
+
+
+# --- sbatch --group FILE: several submissions that stand or fall together (group-submission.md) ---
+
+def group(b, text, args=("--parsable",), files=None, answer=False):
+    """Submit the group *text*; *files* are the scripts a line may name.  Returns (code, out, err)."""
+    files = {"group.txt": text, "job.sh": SCRIPT, **(files or {})}
+    asked = []
+
+    def ask(question):
+        kind, _, value = question.partition(" path ")
+        assert kind == "want", question
+        name = base64.b64decode(value).decode()
+        asked.append(name)
+        if name not in files:
+            raise B.NoScript("the box could not open the script file", kind="never")
+        return files[name]
+
+    call = b.answer if answer else b.handle
+    code, out, err = call("sbatch", "/proj", ["--group", "group.txt", *args], [("A", "1")], ask)
+    return code, out.decode(), err.decode()
+
+
+def kind_of(err):
+    found = B.REFUSAL_RE.findall(err)
+    return (found[0][1] or "unknown") if len(found) == 1 else None
+
+
+def counts(b):
+    path = b.root / "submissions.json"
+    return json.loads(path.read_text())["total"] if path.exists() else 0
+
+
+def folders(b):
+    return sorted((b.root / "jobs").iterdir(), key=lambda p: int(p.name))
+
+
+def failing(b, nth, answer):
+    """Let the *nth* real sbatch call (from 1) get *answer* instead of Slurm's."""
+    fake, seen = b.fake, []
+
+    def run(argv):
+        if os.path.basename(argv[0]) == "sbatch" and "--test-only" not in argv:
+            seen.append(argv)
+            if len(seen) == nth:
+                fake.calls.append(argv)
+                return answer
+        return fake(argv)
+
+    b._run = run
+
+
+# --- the file -----------------------------------------------------------------
+
+def test_parse_group():
+    text = "# two jobs\n\nsbatch --wrap 'echo a b'\n   -J x job.sh 1 2  \n"
+    assert S.parse_group(text) == [["--wrap", "echo a b"], ["-J", "x", "job.sh", "1", "2"]]
+    for bad in ("", "# nothing\n", "sbatch\n", "--wrap 'open\n", "a\0b\n", "--wrap x\n" * (S.MAX_GROUP_LINES + 1)):
+        with pytest.raises(S.PolicyError):
+            S.parse_group(bad)
+
+
+def test_group_refs():
+    got = S.group_refs(["-J", "n", "--time", "5", "--dependency=afterok:%1:77", "-d", "after:%2", "job.sh", "-d", "%1"], 3)
+    assert got == ["-J", "n", "--time", "5", f"--dependency=afterok:{S.group_placeholder(1)}:77", "-d",
+                   f"after:{S.group_placeholder(2)}", "job.sh", "-d", "%1"]      # the script's arguments are its own
+    assert S.group_refs(["-dafterok:%1", "--wrap", "echo %1"], 2) == [f"-dafterok:{S.group_placeholder(1)}",
+                                                                      "--wrap", "echo %1"]
+    for args, line in ((["-d", "afterok:%2"], 2), (["--dependency=afterok:%0"], 2), (["-dafterok:%1"], 1)):
+        with pytest.raises(S.PolicyError, match="earlier line"):
+            S.group_refs(args, line)
+
+
+# --- the seven cases of the request -----------------------------------------------
+
+def test_1_two_lines_within_the_limits(broker):
+    code, out, err = group(broker, "sbatch --wrap 'echo one'\nsbatch --array=1-2 -J second job.sh arg\n")
+    assert (code, out) == (0, "501\n502\n"), err
+    first, second = broker.fake.of("sbatch")
+    assert "--hold" in first and "--hold" in second and "--array=1-2" in second and "--job-name=second" in second
+    release = [c for c in broker.fake.of("scontrol") if "release" in c]
+    assert release == [["/usr/bin/scontrol", "release", "501,502"]]
+    # in order: both submitted, both read back, then released
+    order = [os.path.basename(c[0]) + (":release" if "release" in c else "") for c in broker.fake.calls
+             if os.path.basename(c[0]) in ("sbatch", "scontrol") or "--format=%l|%C|%D|%m" in c]
+    assert order == ["sbatch", "sbatch", "squeue", "squeue", "scontrol:release"]
+    assert counts(broker) == 2
+    dirs = folders(broker)
+    assert [(d / "jobid").read_text() for d in dirs] == ["501\n", "502\n"]
+    assert not any((d / B.GROUP_HELD).exists() or (d / B.CLAIM).exists() for d in dirs)
+    assert json.loads((dirs[1] / "spec.json").read_text())["args"] == ["arg"]
+    # without --parsable: sbatch's own line per job
+    code, out, err = group(broker, "--wrap true\n", args=())
+    assert out == "Submitted batch job 503\n" and "walls-job-log" in err
+    # the jobs count as live: two tasks of the array and the two single ones
+    broker.fake.queue = "501|PENDING|walls:1\n502_1|PENDING|walls:2\n502_2|PENDING|walls:2\n503|PENDING|walls:3\n"
+    code, out, err = group(broker, "--wrap true\n", answer=True)
+    assert code == 75 and kind_of(err) == "later"
+
+
+def test_2_a_line_slurm_rejects_leaves_no_job(broker):
+    failing(broker, 2, (1, b"", b"sbatch: error: Batch job submission failed: Invalid qos specification\n"))
+    broker.fake.scancel_fails = True
+    code, out, err = group(broker, "--wrap one\n--wrap two\n--wrap three\n", answer=True)
+    assert code == 1 and out == "" and "line 2 of the group was not taken by Slurm" in err
+    assert "Invalid qos" in err and "501" in err and "stopped before they ran" in err
+    assert len(broker.fake.of("sbatch")) == 2                       # the third line was never submitted
+    assert not [c for c in broker.fake.of("scontrol") if "release" in c]
+    assert ["/usr/bin/scancel", "501"] in broker.fake.of("scancel")
+    (only,) = folders(broker)                                       # the rejected line's folder is gone
+    assert B.claim_state(only)[0] == "abandoned"                    # its script never runs, whatever scancel did
+    assert counts(broker) == 1                                      # the first line counts, the second does not
+    # and a job that was given up is not counted as live
+    broker.fake.queue = "501|PENDING|walls:1\n"
+    assert broker._usage(broker.live_jobs()).live == 0
+
+
+@pytest.mark.parametrize("limits,queue,done,text,kind", [
+    ({}, "", 0, "--array=1-3 --wrap a\n--wrap b\n", "later"),                       # 4 jobs, the folder allows 3
+    ({"max_jobs": 9, "user_max_jobs": 3}, "", 0, "--wrap a\n--wrap b\n--wrap c\n--wrap d\n", "later"),
+    ({}, "7|RUNNING|walls:9\n8|RUNNING|walls:9\n", 0, "--wrap a\n--wrap b\n", "later"),
+    ({}, "", 3, "--wrap a\n--wrap b\n", "tomorrow"),                                # 3 of 4 made, the group is 2
+    ({"max_submissions_per_day": 9, "user_max_submissions_per_day": 4}, "", 3, "--wrap a\n--wrap b\n", "tomorrow"),
+])
+def test_3_over_the_counts_nothing_is_submitted(broker, limits, queue, done, text, kind):
+    broker.limits = dataclasses.replace(broker.limits, **limits)
+    broker.fake.queue = queue
+    if done:
+        (broker.root / "submissions.json").write_text(json.dumps(
+            {"date": B._today(), "count": done, "total": done, "folders": {broker.box_folder: done}}))
+    code, out, err = group(broker, text, answer=True)
+    assert kind_of(err) == kind and code == B.EXIT_CODES[kind], err
+    assert not broker.fake.of("sbatch") and counts(broker) == done and folders(broker) == []
+    if kind == "tomorrow":
+        assert "would add 2" in err
+
+
+@pytest.mark.parametrize("text,said", [
+    ("--wrap ok\n--time=600 --wrap long\n", "line 2 of the group: the job asks for a time limit"),
+    ("--cpus-per-task=64 --wrap big\n--wrap ok\n", "line 1 of the group"),
+    ("--wrap ok\n--wait --wrap x\n", "line 2 of the group: --wait cannot stand on a line"),
+    ("--wrap ok\n--parsable --wrap x\n", "line 2 of the group: --parsable"),
+    ("--wrap ok\n--test-only --wrap x\n", "line 2 of the group: --test-only"),
+    ("--wrap ok\n--group other.txt\n", "line 2 of the group: --group"),
+    ("--wrap ok\n-J only-options\n", "line 2 of the group: the line names neither a script nor --wrap"),
+    ("--wrap ok\nmissing.sh\n", "line 2 of the group: Unable to open file missing.sh"),
+    ("--wrap ok\n--no-such-option --wrap x\n", "line 2 of the group"),
+    ("--wrap ok\n--partition=gpu --wrap x\n", "line 2 of the group: partition gpu is not allowed"),
+])
+def test_4_one_bad_line_refuses_the_group(broker, text, said):
+    code, out, err = group(broker, text, answer=True)
+    assert code == 77 and kind_of(err) == "never" and said in err, err
+    assert not broker.fake.of("sbatch") and counts(broker) == 0 and folders(broker) == []
+
+
+def test_5_a_dependency_on_an_earlier_line(broker):
+    code, out, err = group(broker, "--wrap a\n--dependency=afterok:%1 --wrap b\n-d afterany:%1:%2 job.sh\n")
+    assert (code, out) == (0, "501\n502\n503\n"), err
+    first, second, third = broker.fake.of("sbatch")
+    assert not any(a.startswith("--dependency") for a in first)
+    assert "--dependency=afterok:501" in second and "--dependency=afterany:501:502" in third
+    assert S.group_placeholder(1) not in " ".join(second + third)
+    for text in ("--wrap a\n--dependency=afterok:%3 --wrap b\n", "--dependency=afterok:%2 --wrap a\n--wrap b\n",
+                 "--dependency=afterok:%1 --wrap a\n"):
+        code, out, err = group(broker, text, answer=True)
+        assert code == 77 and "does not name an earlier line" in err
+    assert len(broker.fake.of("sbatch")) == 3
+    # a job that is not the user's is refused as for a single submission, a job of a box is fine
+    code, out, err = group(broker, "--wrap a\n-d afterok:424242:%1 --wrap b\n", answer=True)
+    assert code == 77 and "424242 in --dependency" in err and len(broker.fake.of("sbatch")) == 3
+    code, out, err = group(broker, "-d afterok:501 --wrap a\n")
+    assert code == 0 and "--dependency=afterok:501" in broker.fake.of("sbatch")[-1]
+
+
+def test_6_a_line_slurm_does_not_answer(broker, monkeypatch):
+    # the claim can be made: the late line is given up, and so is the first: it is safe to try again
+    failing(broker, 2, (B.TIMED_OUT, b"", b"walls: sbatch did not answer in time\n"))
+    code, out, err = group(broker, "--wrap one\n--wrap two\n", answer=True)
+    assert code == 75 and kind_of(err) == "later" and "line 2 of the group" in err and "501" in err
+    first, second = folders(broker)
+    assert B.claim_state(first)[0] == "abandoned" and B.claim_state(second)[0] == "abandoned"
+    assert ["/usr/bin/scancel", "501"] in broker.fake.of("scancel")
+    # the claim can neither be made nor read: nobody knows, and the same group is refused for a while
+    failing(broker, 2, (B.TIMED_OUT, b"", b"walls: sbatch did not answer in time\n"))
+
+    def no_claim(job_dir, text):
+        if text == B.ABANDONED and int(job_dir.name) == 4:
+            raise OSError(5, "Input/output error")
+        return real_claim(job_dir, text)
+
+    real_claim = B.create_claim
+    monkeypatch.setattr(B, "create_claim", no_claim)
+    monkeypatch.setattr(B, "claim_state", lambda d, real=B.claim_state: ("unreadable", "") if int(d.name) == 4 else real(d))
+    code, out, err = group(broker, "--wrap one\n--wrap two\n", answer=True)
+    assert code == 74 and kind_of(err) == "unknown", err
+    assert "Jobs of the group that may exist: 502" in err and "Look with squeue" in err
+    assert B.claim_state(folders(broker)[2])[0] == "abandoned"      # line 1 of this group was given up
+    made = len(broker.fake.of("sbatch"))
+    code, out, err = group(broker, "--wrap one\n--wrap two\n", answer=True)
+    assert code == 74 and "identical submission" in err and len(broker.fake.of("sbatch")) == made
+    code, out, err = group(broker, "--wrap one\n--wrap other\n", answer=True)      # another group is not held up
+    assert "identical submission" not in err
+
+
+def test_7_test_only_submits_and_counts_nothing(broker):
+    text = "--wrap a\n--dependency=afterok:%1,afterany:77 --array=1-2 --wrap b\n"
+    broker.fake.queue = "77|RUNNING|(null)\n"
+    code, out, err = group(broker, text, args=("--test-only",), answer=True)
+    assert code == 0 and err.count("to start at") == 2 and "line 2 of the group: " in err
+    tried = broker.fake.of("sbatch")
+    assert len(tried) == 2 and all("--test-only" in c and "--hold" not in c for c in tried)
+    assert "--dependency=afterany:77" in tried[1]                   # the earlier line's job does not exist yet
+    assert counts(broker) == 0 and folders(broker) == [] and not broker.fake.of("scontrol")
+    # the same answers as the real group would get
+    for bad, code_, kind in (("--wrap a\n--time=600 --wrap b\n", 77, "never"),
+                             ("--array=1-3 --wrap a\n--wrap b\n", 75, "later")):
+        for args in (("--test-only",), ()):
+            code, out, err = group(broker, bad, args=args, answer=True)
+            assert (code, kind_of(err)) == (code_, kind)
+    assert len(broker.fake.of("sbatch")) == 2
+    # Slurm's own verdict on a line is the group's
+    fake, tried = broker.fake, []
+
+    def second_fails(argv):
+        if "--test-only" in argv:
+            tried.append(argv)
+            if len(tried) == 2:
+                return 1, b"", b"allocation failure: Invalid account\n"
+        return fake(argv)
+
+    broker._run = second_fails
+    code, out, err = group(broker, "--wrap a\n--wrap b\n--wrap c\n", args=("--test-only",), answer=True)
+    assert code == 1 and "line 2 of the group: allocation failure: Invalid account" in err and len(tried) == 2
+    assert counts(broker) == 0 and folders(broker) == []
+
+
+# --- held, then released ----------------------------------------------------------
+
+def test_a_job_over_a_limit_as_slurm_has_it_stops_the_group(broker):
+    broker.fake.readback = "2:00:00|1|1|1G"
+    code, out, err = group(broker, "--wrap a\n--wrap b\n", answer=True)
+    assert code == 77 and kind_of(err) == "never" and "line 1 of the group: job 501 is over a limit" in err
+    assert not [c for c in broker.fake.of("scontrol") if "release" in c]
+    assert all(B.claim_state(d)[0] == "abandoned" for d in folders(broker)) and len(folders(broker)) == 2
+    assert ["/usr/bin/scancel", "501", "502"] in broker.fake.of("scancel") and counts(broker) == 2
+
+
+def test_a_release_that_fails_stops_the_group(broker):
+    fake = broker.fake
+    broker._run = lambda argv: (1, b"", b"slurm_update error: Access denied\n") if "release" in argv else fake(argv)
+    code, out, err = group(broker, "--wrap a\n--wrap b\n", answer=True)
+    assert code == 75 and kind_of(err) == "later" and "did not release them" in err and "Access denied" in err
+    assert all(B.claim_state(d)[0] == "abandoned" for d in folders(broker))
+    # half released: one job had started before it could be given up
+    def started(argv):
+        if "release" in argv:
+            B.create_claim(folders(broker)[2], "started 503\n")       # line 1 of this group runs already
+            return 1, b"", b"slurm_update error: timeout\n"
+        return fake(argv)
+
+    broker._run = started
+    code, out, err = group(broker, "--wrap c\n--wrap d\n", answer=True)
+    assert code == 74 and kind_of(err) == "unknown" and "503 of the group may have run" in err
+    assert "Jobs of the group that may exist: 503, 504" in err
+    code, out, err = group(broker, "--wrap c\n--wrap d\n", answer=True)
+    assert code == 74 and "identical submission" in err
+
+
+def test_a_group_left_held_is_given_up_by_the_next_count(broker):
+    """The broker died between submitting and releasing: the jobs stay held, and must not count for ever."""
+    fake = broker.fake
+
+    def dies(argv):
+        if "release" in argv:
+            raise KeyboardInterrupt
+        return fake(argv)
+
+    broker._run = dies
+    with pytest.raises(KeyboardInterrupt):
+        group(broker, "--wrap a\n--wrap b\n")
+    broker._run = fake
+    fake.queue = "501|PENDING|walls:1\n502|PENDING|walls:2\n"
+    first, second = folders(broker)
+    assert (first / B.GROUP_HELD).exists() and broker._usage(broker.live_jobs()).live == 2
+    old = time.time() - B.GROUP_HELD_FOR - 5
+    os.utime(first / B.GROUP_HELD, (old, old))
+    os.utime(second / B.GROUP_HELD, (old, old))
+    usage = broker._usage(broker.live_jobs())
+    assert usage.live == 0 and usage.ghosts == ["501", "502"]
+    assert B.claim_state(first)[0] == "abandoned"
+    code, out, err = group(broker, "--wrap c\n")                     # and the next submission cancels them
+    assert code == 0 and ["/usr/bin/scancel", "501", "502"] in fake.of("scancel")
+
+
+def test_what_stands_beside_group(broker):
+    for args, said in ((("--wait",), "not --wait"), (("--time=5",), "not --time"), (("--wrap", "x"), "not --wrap")):
+        code, out, err = group(broker, "--wrap a\n", args=args, answer=True)
+        assert code == 77 and said in err, err
+    files = {"job.sh": SCRIPT}
+    code, out, err = broker.answer("sbatch", "/proj", ["--group", "group.txt", "job.sh"], [], lambda q: files["job.sh"])
+    assert code == 77 and "a script or --wrap" in err.decode()
+    code, out, err = broker.answer("sbatch", "/proj", ["--group", "gone.txt"], [],
+                                   lambda q: (_ for _ in ()).throw(B.NoScript("no", kind="never")))
+    assert code == 77 and "Unable to open file gone.txt" in err.decode()
+    with pytest.raises(S.PolicyError, match="cannot be"):
+        S.plan_sbatch(S.parse_sbatch(["job.sh"]), "#!/bin/sh\n#SBATCH --group=x\n", broker.limits)
     assert not broker.fake.of("sbatch")
