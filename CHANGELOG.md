@@ -4,7 +4,7 @@ Written by hand: add the notes of a change here with the change.
 
 ## 0.4.5 (not yet released)
 
-- Claude Code was run under `apptainer.network = relay` with `api.anthropic.com:443` as the only entry of `network.allow`: it starts and answers. This was listed as not yet run in 0.4.4; the overview says so now.
+- Claude Code was run under `apptainer.network = relay` with `api.anthropic.com:443` as the only entry of `network.allow`: it starts and answers. This was listed as not yet run in 0.4.4; the overview says so now. `git` over https works through the relay with the repository's host on the list (`github.com:443`).
 
 ## 0.4.4 (2026-12-12)
 

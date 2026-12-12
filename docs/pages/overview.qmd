@@ -119,7 +119,7 @@ walls config set apptainer.network relay --global    # only the hosts on a list
 walls config add network.allow api.anthropic.com:443 --global
 ```
 
-The one entry above is what Claude Code needs to run and answer in a box under `relay`.
+The one entry above is what Claude Code needs to run and answer in a box under `relay`. For `git` over https, add the host of the repository, such as `github.com:443`.
 
 With `none`, a box and the jobs it submits have no network at all. The Slurm commands in a box keep working.
 

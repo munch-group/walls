@@ -51,8 +51,10 @@ Claude Code under the relay, by the owner with the installed 0.4.4
 `network.allow`, `srun --pty walls -- claude` on a compute node started,
 answered a prompt normally and did not ask for a login; `curl` to
 `https://github.com` from inside it was refused ("CONNECT tunnel failed,
-response 403"). Not tried: `git` over https through the relay, and the
-direct path on a host without a proxy.
+response 403"). With `github.com:443` added to the list,
+`walls -- git ls-remote https://github.com/munch-group/walls HEAD` on a
+compute node printed the commit of `HEAD` (dc3cd2d, the release commit of
+0.4.4). Not tried: the direct path on a host without a proxy.
 
 ## 2026-12-12: `sbatch --group FILE` from a box (group-submission.md)
 
