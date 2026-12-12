@@ -57,6 +57,7 @@ website:
       align: left
       contents:
         - pages/overview.qmd
+        - pages/technical.md
         # - section: "Examples"
         #   contents:
         #     - pages/example.ipynb                   
