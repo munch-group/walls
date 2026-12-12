@@ -312,6 +312,7 @@ class FakeSlurm:
         self.states = []          # answers to 'squeue --format=%T', one per call; then empty
         self.sacct = ""
         self.scontrol = ""
+        self.reason = "JobHeldUser"   # answer to 'squeue --format=%r'
 
     def __call__(self, argv):
         self.calls.append(argv)
@@ -332,6 +333,8 @@ class FakeSlurm:
         if tool == "squeue":
             if any(a.startswith("--jobs=") for a in argv) and "--format=%l|%C|%D|%m" in argv:
                 return 0, (self.readback + "\n").encode(), b""
+            if "--format=%r" in argv:
+                return 0, (self.reason + "\n").encode(), b""
             if "--format=%T" in argv:
                 return 0, (self.states.pop(0) if self.states else "").encode(), b""
             if self.squeue_fails:
@@ -2899,11 +2902,13 @@ def test_parse_group():
 
 
 def test_group_refs():
-    got = S.group_refs(["-J", "n", "--time", "5", "--dependency=afterok:%1:77", "-d", "after:%2", "job.sh", "-d", "%1"], 3)
-    assert got == ["-J", "n", "--time", "5", f"--dependency=afterok:{S.group_placeholder(1)}:77", "-d",
+    got, named = S.group_refs(["-J", "n", "--time", "5", "--dependency=afterok:%1:77", "-d", "after:%2", "job.sh", "-d", "%1"], 3)
+    assert named == [1, 2] and got == ["-J", "n", "--time", "5", f"--dependency=afterok:{S.group_placeholder(1)}:77", "-d",
                    f"after:{S.group_placeholder(2)}", "job.sh", "-d", "%1"]      # the script's arguments are its own
-    assert S.group_refs(["-dafterok:%1", "--wrap", "echo %1"], 2) == [f"-dafterok:{S.group_placeholder(1)}",
-                                                                      "--wrap", "echo %1"]
+    assert S.group_refs(["-dafterok:%1", "--wrap", "echo %1"], 2) == ([f"-dafterok:{S.group_placeholder(1)}",
+                                                                       "--wrap", "echo %1"], [1])
+    assert S.group_refs(["-J", "x", "--wrap", "true"], 2)[1] == []
+    assert S.is_group_placeholder(S.group_placeholder(7) + "_3") and not S.is_group_placeholder("501")
     for args, line in ((["-d", "afterok:%2"], 2), (["--dependency=afterok:%0"], 2), (["-dafterok:%1"], 1)):
         with pytest.raises(S.PolicyError, match="earlier line"):
             S.group_refs(args, line)
@@ -3143,3 +3148,134 @@ def test_what_stands_beside_group(broker):
     with pytest.raises(S.PolicyError, match="cannot be"):
         S.plan_sbatch(S.parse_sbatch(["job.sh"]), "#!/bin/sh\n#SBATCH --group=x\n", broker.limits)
     assert not broker.fake.of("sbatch")
+
+
+# --- what the review of the group submission found (2026-12-12) ---------------
+
+def test_a_stand_in_id_written_by_the_box_is_refused(broker):
+    """Only %N puts a stand-in id into a line; the same digits typed by the box name no job."""
+    one, two = S.group_placeholder(1), S.group_placeholder(2)
+    script = f"#!/bin/sh\n#SBATCH --dependency=afterok:{one}\ntrue\n"
+    for text, files in ((f"-d afterok:{two} --wrap a\n--wrap b\n", None),           # a later line, by its digits
+                        (f"-d afterok:{one} --wrap a\n", None),                       # itself
+                        (f"--wrap a\n-d afterok:{one} --wrap b\n", None),            # an earlier line, but not by %1
+                        ("--wrap a\nlate.sh\n", {"late.sh": script}),                # in a #SBATCH line
+                        (f"--wrap a\n--wrap b\n-d afterok:%1:{two} --wrap c\n", None)):
+        for args in ((), ("--test-only",)):                                          # the same answer both ways
+            code, out, err = group(broker, text, args=args, files=files, answer=True)
+            assert code == 77 and "is not a job id" in err, (text, err)
+    assert not broker.fake.of("sbatch") and folders(broker) == []
+    code, out, err = _answer_sbatch(broker, ["-d", f"afterok:{one}", "--wrap", "true"])    # and outside a group
+    assert code == 77 and not broker.fake.of("sbatch")
+
+
+def test_a_group_too_large_is_refused(broker, monkeypatch):
+    monkeypatch.setattr(S, "MAX_GROUP_BYTES", 2000)
+    big = "#!/bin/sh\n" + "# padding\n" * 150
+    code, out, err = group(broker, "a.sh\nb.sh\n", files={"a.sh": big, "b.sh": big}, answer=True)
+    assert code == 77 and "larger together" in err and "line 2 of the group" in err and not broker.fake.of("sbatch")
+
+
+def test_a_failure_of_walls_on_a_later_line_gives_up_the_earlier(broker, monkeypatch):
+    """The record cannot be written for line 2 (a full quota): line 1 is not left held."""
+    real = B._write_atomic
+
+    def full(path, text, mode):
+        if path.name == "script" and path.parent.name == "2":
+            raise OSError(122, "Disk quota exceeded")
+        return real(path, text, mode)
+
+    monkeypatch.setattr(B, "_write_atomic", full)
+    code, out, err = group(broker, "--wrap one\n--wrap two\n", answer=True)
+    assert code == 75 and kind_of(err) == "later" and "line 2 of the group" in err and "internal error" not in err
+    (first,) = folders(broker)
+    assert B.claim_state(first)[0] == "abandoned" and ["/usr/bin/scancel", "501"] in broker.fake.of("scancel")
+    assert "501" in err and "stopped before they ran" in err
+
+
+def test_a_line_whose_job_exists_but_is_not_recorded_is_given_up_too(broker, monkeypatch):
+    calls = []
+
+    def count(self):
+        calls.append(1)
+        if len(calls) == 2:
+            raise OSError(5, "Input/output error")
+        return real(self)
+
+    real = B.Broker._count_submission
+    monkeypatch.setattr(B.Broker, "_count_submission", count)
+    code, out, err = group(broker, "--wrap one\n--wrap two\n--wrap three\n", answer=True)
+    assert code == 74 and kind_of(err) == "unknown" and "Jobs of the group that may exist: 501, 502" in err
+    first, second = folders(broker)
+    assert B.claim_state(first)[0] == "abandoned" and B.claim_state(second)[0] == "abandoned"
+    assert ["/usr/bin/scancel", "501", "502"] in broker.fake.of("scancel") and len(broker.fake.of("sbatch")) == 2
+
+
+def test_a_job_that_cannot_be_read_back_stops_the_group(broker, monkeypatch):
+    monkeypatch.setattr(B, "READ_BACK_PAUSE", 0.0)
+    fake = broker.fake
+    broker._run = lambda argv: ((1, b"", b"squeue: error\n") if "--format=%l|%C|%D|%m" in argv else fake(argv))
+    code, out, err = group(broker, "--wrap one\n--wrap two\n", answer=True)
+    assert code == 75 and kind_of(err) == "later" and "could not be checked" in err
+    assert all(B.claim_state(d)[0] == "abandoned" for d in folders(broker))
+    assert not [c for c in fake.of("scontrol") if "release" in c]
+    # and anything else going wrong there gives the group up as well
+    monkeypatch.setattr(B.Broker, "_read_back", lambda self, job_id: (_ for _ in ()).throw(RuntimeError("boom")))
+    code, out, err = group(broker, "--wrap three\n--wrap four\n", answer=True)
+    assert code == 75 and "walls failed while the group was checked" in err and "internal error" not in err
+    assert all(B.claim_state(d)[0] == "abandoned" for d in folders(broker)) and len(folders(broker)) == 4
+
+
+def test_a_count_during_a_group_does_not_let_it_succeed_half(broker):
+    """Another request counts while line 2 is submitted, and line 1's mark looks old to it."""
+    fake, seen = broker.fake, []
+
+    def run(argv):
+        if os.path.basename(argv[0]) == "sbatch":
+            seen.append(argv)
+            if len(seen) == 2:                      # line 1 is submitted and held; make its mark old, and count
+                first = folders(broker)[0]
+                old = time.time() - B.GROUP_HELD_FOR - 5
+                os.utime(first / B.GROUP_HELD, (old, old))
+                fake.queue = "501|PENDING|walls:1\n"
+                broker._usage(broker.live_jobs())
+                fake.queue = ""
+        return fake(argv)
+
+    broker._run = run
+    code, out, err = group(broker, "--wrap one\n--wrap two\n", answer=True)
+    assert code != 0 and "501" in err and "given up while the group was being submitted" in err, (code, out, err)
+    assert all(B.claim_state(d)[0] == "abandoned" for d in folders(broker))
+
+
+def test_marks_are_kept_fresh_and_an_old_mark_on_a_released_job_is_only_removed(broker):
+    fake, ages = broker.fake, []
+
+    def run(argv):
+        if "release" in argv:
+            ages.extend(time.time() - (d / B.GROUP_HELD).stat().st_mtime for d in folders(broker))
+            raise KeyboardInterrupt                 # the broker ends here: released or not, the marks stay
+        if os.path.basename(argv[0]) == "sbatch":
+            for d in folders(broker):               # each step finds the earlier marks old and makes them new
+                old = time.time() - 1000
+                os.utime(d / B.GROUP_HELD, (old, old))
+        return fake(argv)
+
+    broker._run = run
+    with pytest.raises(KeyboardInterrupt):
+        group(broker, "--wrap one\n--wrap two\n--wrap three\n")
+    assert len(ages) == 3 and max(ages) < 60
+    broker._run = fake
+    first, second, third = folders(broker)
+    old = time.time() - B.GROUP_HELD_FOR - 5
+    for d in (first, second, third):
+        os.utime(d / B.GROUP_HELD, (old, old))
+    fake.queue = "501|PENDING|walls:1\n"
+    fake.reason = "Priority"                        # Slurm released it: it waits its turn like any job
+    usage = broker._usage(broker.live_jobs())
+    assert usage.live == 1 and usage.ghosts == [] and B.claim_state(first)[0] == "none"
+    assert not (first / B.GROUP_HELD).exists() and (second / B.GROUP_HELD).exists()
+    fake.queue = "502|PENDING|walls:2\n"
+    # Slurm does not say: nothing is given up
+    broker._run = lambda argv: (1, b"", b"") if "--format=%r" in argv else fake(argv)
+    assert broker._usage(broker.live_jobs()).live == 1 and B.claim_state(second)[0] == "none"

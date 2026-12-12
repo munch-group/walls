@@ -55,7 +55,8 @@ def write(name, text):
 
 
 with open(os.path.join(home, "config.toml"), "a") as fh:
-    fh.write('\n[slurm]\nenabled = true\naccount = "xy-drive"\nmax_time = "00:05:00"\n')
+    # user_max_jobs: jobs from the user's other boxes count toward it; the folder's limit (4) is what is tried here
+    fh.write('\n[slurm]\nenabled = true\naccount = "xy-drive"\nmax_time = "00:05:00"\nuser_max_jobs = 200\n')
 os.makedirs(ledger, exist_ok=True)
 with open(os.path.join(ledger, "last-job-number"), "w") as fh:
     fh.write("990000\n")

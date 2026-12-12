@@ -393,6 +393,15 @@ def _now() -> float:
     return time.time()
 
 
+def _touch_marks(done: Sequence[Tuple[str, Path]]) -> None:
+    """Make the marks `GROUP_HELD` of a group's submitted jobs new again: its broker is alive and at work."""
+    for _job_id, job_dir in done:
+        try:
+            os.utime(job_dir / GROUP_HELD)
+        except OSError:
+            pass
+
+
 def _bare(text: str) -> str:
     """A refusal's text without the ``walls: sbatch: `` or ``sbatch: `` in front, for use inside another."""
     for lead in ("walls: sbatch: ", "sbatch: error: ", "sbatch: "):
@@ -422,23 +431,16 @@ def _without_stand_ins(option: str, stand_ins: Dict[str, int]) -> str:
     return "--dependency=" + ",".join(parts) if parts else ""
 
 
-def _group_left_held(job_dir: Path) -> bool:
-    """Give up a job of a group that was never released; True if it was given up now.
+def _group_mark_is_old(job_dir: Path) -> bool:
+    """Whether the job folder has the mark `GROUP_HELD`, older than `GROUP_HELD_FOR`.
 
     A job of ``sbatch --group`` is submitted held and released when the
-    whole group stands.  If the broker died in between, the job stays held
-    for ever and would count as live.  The mark `GROUP_HELD` in its folder,
-    older than `GROUP_HELD_FOR`, says so; the job is then given up through
-    its claim, as a job that Slurm took late is.
+    whole group stands; its broker keeps the mark fresh until then and
+    removes it after the release.  An old mark means the broker died on the
+    way (see `Broker._left_held`).
     """
     try:
-        age = time.time() - (job_dir / GROUP_HELD).stat().st_mtime
-    except OSError:
-        return False
-    if age < GROUP_HELD_FOR:
-        return False
-    try:
-        return create_claim(job_dir, ABANDONED) or claim_state(job_dir)[0] == "abandoned"
+        return time.time() - (job_dir / GROUP_HELD).stat().st_mtime >= GROUP_HELD_FOR
     except OSError:
         return False
 
@@ -1480,6 +1482,7 @@ class Broker:
 
         text = fetch(cmd.options["group"] or "", "the group file")
         lines = slurm.parse_group(text)
+        size = len(text)
         fixed_all: List[List[str]] = []
         plans: List[slurm.SbatchPlan] = []
         envs: List[str] = []
@@ -1487,14 +1490,25 @@ class Broker:
         warnings = b""
         for n, words in enumerate(lines, 1):
             try:
-                one = slurm.parse_sbatch(slurm.group_refs(words, n))
+                words, named = slurm.group_refs(words, n)
+                one = slurm.parse_sbatch(words)
                 refused = [o for o in slurm.GROUP_LINE_REFUSED if o in one.options]
                 if refused:
                     raise slurm.PolicyError(f"walls: sbatch: --{refused[0]} cannot stand on a line of a group")
                 if one.source == "stdin":
                     raise slurm.PolicyError("walls: sbatch: the line names neither a script nor --wrap")
                 script = fetch(one.script_path, "the script") if one.source == "file" else None
+                size += len(script or "")
+                if size > slurm.MAX_GROUP_BYTES:
+                    raise slurm.PolicyError("walls: sbatch: the group file and the scripts of its lines are "
+                                            f"larger together than a group may be ({slurm.MAX_GROUP_BYTES >> 20} MiB)")
                 plan = slurm.plan_sbatch(one, script, self.limits)
+                # a stand-in id is walls' own: one that %N did not put there was written by the box
+                allowed = {slurm.group_placeholder(k) for k in named}
+                forged = [d for d in plan.dependencies if slurm.is_group_placeholder(d) and d not in allowed]
+                if forged:
+                    raise slurm.PolicyError(f"walls: sbatch: job {forged[0]} in --dependency is not a job id; "
+                                            "name an earlier line of the group as %N")
                 self._check_fits(plan)
             except (Refused, slurm.PolicyError) as exc:
                 kind = "never" if isinstance(exc, slurm.PolicyError) else exc.kind
@@ -1540,11 +1554,18 @@ class Broker:
                 for n, (plan, fixed, job_env) in enumerate(zip(plans, fixed_all, envs), 1):
                     ids = {stand_in: done[line - 1][0] for stand_in, line in stand_ins.items() if line <= len(done)}
                     real = dataclasses.replace(plan, options=[_with_ids(o, ids) for o in plan.options])
+                    _touch_marks(done)
                     try:
                         job_id, number, job_dir, err = self._submit(cwd, real, job_env, [*fixed, "--hold"],
                                                                     digest, after, held=True)
                     except Refused as exc:
+                        if getattr(exc, "job", None):
+                            done.append(exc.job)        # type: ignore[attr-defined]  # it exists: given up below
                         failure = (n, b"", exc)
+                        break
+                    except Exception as exc:  # nothing was submitted for this line (see `_submit`)
+                        failure = (n, b"", Refused(f"walls could not make the record of the job ({exc!r})",
+                                                   kind="later"))
                         break
                     if not job_id:
                         failure = (number, err, None)      # Slurm's own refusal, with its exit code
@@ -1561,24 +1582,38 @@ class Broker:
                 return code, b"", (warnings + f"walls: sbatch: line {failed_line} of the group was not taken by "
                                    f"Slurm, so nothing of the group runs. {stopped}\n".encode() + err)
             raise self._group_refusal(f"line {code} of the group: {_bare(str(exc))}", exc.kind, done, digest)
-        for n, (job_id, job_dir) in enumerate(done, 1):
-            problem = self._read_back(job_id)
-            if problem is UNREAD:
-                raise self._group_refusal(f"line {n} of the group: job {job_id} could not be checked against the "
-                                          "limits as Slurm has it (squeue failed)", "later", done, digest)
-            if problem:
-                raise self._group_refusal(f"line {n} of the group: job {job_id} is over a limit ({problem})",
-                                          "never", done, digest)
         ids = [job_id for job_id, _ in done]
         try:
-            code, _out, err = self._run([self.tools["scontrol"], "release", ",".join(ids)])
-        except OSError as exc:
-            code, err = 1, str(exc).encode()
-        if code != 0:
-            # some may be released and some not: what has not started is stopped, the rest is named
-            raise self._group_refusal("the jobs of the group were submitted held, and Slurm did not release them "
-                                      f"({printable(err.decode('utf-8', 'replace').strip()[:200]) or 'no answer in time'})",
-                                      "later", done, digest)
+            for n, (job_id, job_dir) in enumerate(done, 1):
+                _touch_marks(done)
+                problem = self._read_back(job_id)
+                if problem is UNREAD:
+                    raise self._group_refusal(f"line {n} of the group: job {job_id} could not be checked against "
+                                              "the limits as Slurm has it (squeue failed)", "later", done, digest)
+                if problem:
+                    raise self._group_refusal(f"line {n} of the group: job {job_id} is over a limit ({problem})",
+                                              "never", done, digest)
+            _touch_marks(done)
+            try:
+                code, _out, err = self._run([self.tools["scontrol"], "release", ",".join(ids)])
+            except OSError as exc:
+                code, err = 1, str(exc).encode()
+            if code != 0:
+                # some may be released and some not: what has not started is stopped, the rest is named
+                shown = printable(err.decode("utf-8", "replace").strip()[:200]) or "no answer in time"
+                raise self._group_refusal("the jobs of the group were submitted held, and Slurm did not release "
+                                          f"them ({shown})", "later", done, digest)
+            # A job given up meanwhile (by a count that took its mark for an old one) will never
+            # run: the group does not stand, whatever the release said.
+            gone = [job_id for job_id, job_dir in done if claim_state(job_dir)[0] == "abandoned"]
+            if gone:
+                raise self._group_refusal(f"job(s) {', '.join(gone)} of the group were given up while the group "
+                                          "was being submitted", "later", done, digest)
+        except Refused:
+            raise
+        except Exception as exc:  # whatever went wrong: no job of the group is left held and uncounted for
+            raise self._group_refusal(f"walls failed while the group was checked and released ({exc!r})",
+                                      "later", done, digest) from exc
         for _job_id, job_dir in done:
             try:
                 (job_dir / GROUP_HELD).unlink()
@@ -1620,7 +1655,7 @@ class Broker:
             (stopped if gone else ran).append(job_id)
         try:
             cancelled = self._run([self.tools["scancel"], *(i for i, _ in done)])[0] == 0
-        except OSError:
+        except Exception:
             cancelled = False
         said = ""
         if stopped:
@@ -1761,9 +1796,11 @@ class Broker:
             # Slurm has the job, so "it failed" would be wrong and invite a second submission.
             _note_job_id(job_dir, job_id)
             self._note_unsettled(digest, job_id)
-            raise Refused(
+            unrecorded = Refused(
                 f"sbatch: job {job_id} was submitted, but walls could not record it ({exc!r}). Look "
-                f"with 'squeue -j {job_id}' before submitting anything again.", kind="unknown") from exc
+                f"with 'squeue -j {job_id}' before submitting anything again.", kind="unknown")
+            unrecorded.job = (job_id, job_dir)      # type: ignore[attr-defined]  # for a group, which gives it up
+            raise unrecorded from exc
         finally:
             if not keep:
                 shutil.rmtree(job_dir, ignore_errors=True)
@@ -1830,7 +1867,7 @@ class Broker:
                 usage.user_live += job.tasks
                 continue
             job_dir = jobs / str(job.number)
-            if claim_state(job_dir)[0] == "abandoned" or _group_left_held(job_dir):
+            if claim_state(job_dir)[0] == "abandoned" or self._left_held(job.job_id, job_dir):
                 usage.ghosts.append(job.job_id)
                 continue
             usage.user_live += job.tasks
@@ -1839,6 +1876,36 @@ class Broker:
         _date, usage.user_today, folders = self._read_counts()
         usage.today = folders.get(self.box_folder, 0)
         return usage
+
+    def _left_held(self, job_id: str, job_dir: Path) -> bool:
+        """Give up a job of a group that was never released; True if it was given up now.
+
+        Only a job with an old mark (`_group_mark_is_old`) that Slurm still
+        holds for the user is given up: its broker died between submitting
+        and releasing, and nobody will release it.  A job with an old mark
+        that is not held was released, and the mark was only not removed:
+        it is removed now and the job is left alone.  When Slurm does not
+        say, nothing is done.
+        """
+        if not _group_mark_is_old(job_dir):
+            return False
+        try:
+            code, out, _err = self._run([self.tools["squeue"], "--noheader", f"--jobs={job_id}", "--format=%r"])
+        except OSError:
+            return False
+        reasons = {line.strip() for line in out.decode("utf-8", "replace").splitlines() if line.strip()}
+        if code != 0 or not reasons:
+            return False
+        if reasons != {"JobHeldUser"}:
+            try:
+                (job_dir / GROUP_HELD).unlink()
+            except OSError:
+                pass
+            return False
+        try:
+            return create_claim(job_dir, ABANDONED) or claim_state(job_dir)[0] == "abandoned"
+        except OSError:
+            return False
 
     def _check_counts(self, njobs: int, usage: "Usage", submissions: int = 1) -> None:
         """Refuse *submissions* submissions of *njobs* jobs together that the counts do not allow right now.

@@ -1082,6 +1082,8 @@ def parse_sbatch(args: Sequence[str]) -> SbatchCommand:
 
 #: Most lines (submissions) one ``sbatch --group`` file may hold.
 MAX_GROUP_LINES = 32
+#: Most bytes the group file and the scripts its lines name may have together.
+MAX_GROUP_BYTES = 2 * MAX_SCRIPT
 #: What may not stand on a line of a group, or in the ``#SBATCH`` lines of its script.
 GROUP_LINE_REFUSED = ("group", "wait", "test-only", "parsable")
 _GROUP_REF = re.compile(r"%([0-9]{1,4})")
@@ -1129,24 +1131,39 @@ def group_placeholder(line: int) -> str:
     return f"9999999{line:05d}"
 
 
-def group_refs(args: Sequence[str], line: int) -> List[str]:
+def is_group_placeholder(job_id: str) -> bool:
+    """Whether *job_id* (with or without an array task) has the form of a stand-in id."""
+    return re.fullmatch(r"9999999[0-9]{5}", job_id.split("_")[0]) is not None
+
+
+def group_refs(args: Sequence[str], line: int) -> Tuple[List[str], List[int]]:
     """Replace ``%N`` in the ``--dependency`` of a group's line by the stand-in id of line N.
 
     ``%N`` names the job of an earlier line of the same group (N counts the
     submissions from 1).  It is read only in the value of ``--dependency``
     or ``-d`` on the line itself, not in the ``#SBATCH`` lines of a script.
 
+    Returns
+    -------
+    :
+        ``(arguments, the lines named)``.  A stand-in id that is not of a
+        line named here was written by the box itself, and the caller
+        refuses it.
+
     Raises
     ------
     PolicyError
         If N is not the number of an earlier line.
     """
+    named: List[int] = []
+
     def swap(value: str) -> str:
         def one(match: "re.Match[str]") -> str:
             n = int(match.group(1))
             if not 1 <= n < line:
                 raise PolicyError(f"walls: sbatch: line {line} of the group: %{n} in --dependency does not "
                                   f"name an earlier line of the group")
+            named.append(n)
             return group_placeholder(n)
         return _GROUP_REF.sub(one, value)
 
@@ -1175,7 +1192,7 @@ def group_refs(args: Sequence[str], line: int) -> List[str]:
         if takes and not eq and i < len(args):
             out.append(swap(args[i]) if name == "dependency" else args[i])
             i += 1
-    return out
+    return out, named
 
 
 def script_directives(script: str) -> List[str]:
