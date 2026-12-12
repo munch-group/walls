@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.4.1] - 2026-12-12
+### Tests
+- [`7188d9d`](https://github.com/munch-group/walls/commit/7188d9d63e348472024818a7869abd72c71dc118) - do not depend on the length of pytest's temporary folder *(commit by [@kaspermunch](https://github.com/kaspermunch))*
+
+
 ## 0.4.0 (not yet released)
 
 ### Upgrading from 0.3.x
@@ -74,3 +79,4 @@ Going back is limited: 0.3.4 refuses to start on a `~/.walls/config.toml` that h
 - A job that Slurm accepted was reported as an internal error, and its record lost, when walls could not write the record.
 - A script file that could not be opened was reported with text supplied by the box.
 - The Slurm commands in a box died without a message when the broker was serving as many requests as it can and the request was large.
+[v0.4.1]: https://github.com/munch-group/walls/compare/v0.3.4...v0.4.1
