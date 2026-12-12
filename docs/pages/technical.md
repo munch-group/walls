@@ -437,6 +437,49 @@ host it is asked for, and it carries https and other protocols that work
 through `CONNECT`; `git` and `ssh` over port 22 work only where the
 site's proxy passes that port and the program is told to use the proxy.
 
+### What a box is told about itself
+
+Every box has `/walls/info` (read-only): `info.txt`, written from the
+launch, and `bin/walls-info`, which prints it. Unless
+`claude.instructions` is off, a folder with the one file `CLAUDE.md` is
+mounted read-only at `/etc/claude-code`, where Claude Code reads
+instructions for every session. None of this is a control: the mounts,
+the relay and the broker are, and none of them reads these files. What
+was looked at:
+
+- **Text a box chose must not become instructions.** A box can make a
+  folder with any name, and you may mount it later. `CLAUDE.md` is a
+  constant of the walls version and holds nothing of a launch. In
+  `info.txt` every value from outside walls (a path, an image name, a
+  list entry) is in double quotes, with everything outside printable
+  ASCII written as `\uXXXX`, and a value over 300 characters is not
+  shown at all; a path that walls mounts cannot hold a double quote. The
+  text says that quoted text is data. The text of a job's box is made
+  before any job is submitted and holds nothing of a request.
+- **A running box keeps its text.** The folders are in
+  `~/.walls/info/<hash of their content>`, which no box is given. A
+  folder is written under another name, renamed, and never changed;
+  walls refuses to use one that does not hold what it wrote. A second
+  box with other options gets another folder. Nothing removes them: they
+  are a few kilobytes, and a job submitted today may start next week.
+- **A box cannot change what the next box reads.** Both mounts are
+  read-only folders, so a box can neither write the file nor put a
+  `managed-settings.json` beside it. It can cover the mount for its own
+  processes; that reaches no other box.
+- **The shared box home is still a way to mislead a later box**, as it
+  was before: a box can write `~/.claude/CLAUDE.md` or `~/.bashrc`
+  there. That is why the instructions name a file to read, not a command
+  to run (a shell function can take the name of any command, also one
+  given by its full path), and why `walls-info` is `bash -p` with
+  builtins only. What walls itself says is shown on the host by
+  `walls --dry-run`.
+- **An agent asking for a limit to be lifted.** The text names the host
+  commands, which an agent that was talked into something can repeat to
+  you. It therefore says that the commands are yours to decide, that
+  `--global` counts for every box, and to name one only when work you
+  asked for needs it; in the box they change nothing, because the
+  configuration is not there.
+
 ### Without a setting
 
 - Do not run services that act without a token on a host where a box is

@@ -295,6 +295,10 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
     if dry_run:
         click.echo(_shown(f"# rcfile {launch.rcfile} (bound read-only at /walls/bashrc):"))
         click.echo(_shown(launch.rcfile_text))
+        click.echo("# what the box is told about itself (/walls/info/info.txt"
+                   + (", and /etc/claude-code/CLAUDE.md points Claude Code to it" if launch.instructions
+                      else "; claude.instructions is off") + "):")
+        click.echo(_shown(launch.info_text))
         click.echo("# command:")
         click.echo(_shown(launch.shell_command()))
         return
@@ -1047,6 +1051,7 @@ def config() -> None:
       path.parents             (global only)
       install.allow_writable   (global only)
       launch.allow_shared_keyring   (global only)
+      claude.instructions      (tell Claude Code in a box that it is in one; default true)
       push.allow_old_git            (global only)
       slurm.enabled, slurm.max_jobs, slurm.max_submissions_per_day,
       slurm.max_time, slurm.max_cpus, slurm.max_mem, slurm.max_array,

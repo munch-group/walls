@@ -84,6 +84,12 @@ DEFAULTS: Config = {
     "launch": {
         "allow_shared_keyring": False,
     },
+    # instructions: put a short file where Claude Code reads instructions for
+    # every session (/etc/claude-code/CLAUDE.md in the box); it says that this
+    # is a walls box and that /walls/info/info.txt holds what the box allows.
+    "claude": {
+        "instructions": True,
+    },
     # With apptainer.network = "relay": the host:port a box may connect to.
     "network": {
         "allow": [],

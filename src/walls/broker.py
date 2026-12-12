@@ -48,7 +48,7 @@ from typing import Callable, Dict, Iterable, Iterator, List, Optional, Sequence,
 from . import hostenv, shim, slurm, walled
 from . import config as C
 from .config import Config, cache_dir, walls_home
-from .launch import Launch, LaunchError, RCFILE_IN_BOX, fresh_session_keyring, supervise
+from .launch import Launch, LaunchError, RCFILE_IN_BOX, fresh_session_keyring, supervise, write_info
 from .shellenv import _is_within
 
 #: Where the broker's socket folder and the commands appear in a box.
@@ -3200,8 +3200,12 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
             "Use an image that has it, or 'walls --no-slurm'.")
     _root, _wrapper, stubs = ensure_ledger()
     job = build(slurm_bin=str(stubs), pass_env=False, command=(), aliases=[], host_prompt="",
-                apptainer=apptainer, private_pid=True, relay=False)   # a job's box gets no relay
+                apptainer=apptainer, private_pid=True, relay=False,   # a job's box gets no relay
+                job=True)
     check_safe(job, tools, apptainer, cfg)      # what a job is started from is what was checked
+    if not dry_run:
+        # what a job's box is told about itself: mounted from WALLS_HOME when the job starts
+        write_info(job)
     template = JobTemplate(argv=job.box_argv, rcfile_text=job.rcfile_text, scaffold=job.scaffold,
                            path_mounts=list(job.path_mounts), allow_shared_keyring=job.allow_shared_keyring)
     run_dir = make_run_dir([str(probe.cwd), *probe.mounts], cfg)

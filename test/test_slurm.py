@@ -611,7 +611,7 @@ def test_build_command_slurm_binds(env):
     assert "/walls/slurm" not in " ".join(plain.argv) and "/walls/slurm" not in plain.rcfile_text
     launch = _launch(env, slurm_bin="/r/bin", slurm_run="/r/run", pass_env=False)
     assert "/r/bin:/walls/slurm/bin:ro" in launch.argv and "/r/run:/walls/slurm/run:ro" in launch.argv
-    assert 'export PATH=/walls/slurm/bin:"$PATH"' in launch.rcfile_text
+    assert 'export PATH=/walls/slurm/bin:/walls/info/bin:"$PATH"' in launch.rcfile_text
     assert "TERM=xterm" in plain.argv and "TERM=xterm" not in launch.argv
     assert launch.box_argv == launch.argv[:len(launch.box_argv)] and launch.box_argv[-1].endswith(".sif")
 

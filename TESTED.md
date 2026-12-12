@@ -1357,3 +1357,38 @@ open (plan E5).
 ### Conda channel
 
 `walls` is on PyPI (0.3.4, seen 2026-12-10).
+
+## What a box is told about itself (2026-12-12)
+
+`test/cluster/info.py` on a compute node, test image and a `WALLS_HOME` of
+its own, Claude Code 2.1.346 from the test installation (no login).
+Holds, 10 of 10:
+
+- In a box `/walls/info/info.txt` is there, `walls-info` prints the same,
+  it is the first `walls-info` on `PATH`, and `WALLS_BOX` is 1.
+- `/etc/claude-code` holds `CLAUDE.md` with the constant text and nothing
+  else. Appending to either file, adding `managed-settings.json`, moving
+  the folder and removing the file all fail.
+- `walls --dry-run` on the host prints the same text.
+- A second box of the same folder, started with `--rw` while the first
+  ran: each read its own text.
+- With `claude.instructions = false`: no `/etc/claude-code`, `/walls/info`
+  as before.
+- The same two mounts in a second image (27.04).
+- Claude Code started through walls opened and read
+  `/etc/claude-code/CLAUDE.md` (watched from the host with inotify), then
+  stopped at "Not logged in". That it acts on the text is not shown by
+  this.
+- Under the relay with Slurm access the text named the list entry and the
+  Slurm commands. The box of the job it submitted had a text of its own
+  ("started for a Slurm job", no network, cannot submit, the list entry
+  not in it), the same instructions, `WALLS_BOX=1`, and could not write
+  them.
+- `WALLS_HOME/info` held six folders named by their content and nothing
+  half-made.
+
+Before the design, same day: a box can write under `/etc`, `/opt` and `/`
+(lost when the box ends); `/tmp` outlives the box and is shared by the
+boxes of one folder; a write beside the walled folder answers "Read-only
+file system"; the host's `walls` is on the box `PATH`.
+

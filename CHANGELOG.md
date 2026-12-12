@@ -4,6 +4,8 @@ Written by hand: add the notes of a change here with the change.
 
 ## 0.4.5 (not yet released)
 
+- Claude Code in a box is told that it is in one. A short, fixed file at `/etc/claude-code/CLAUDE.md` in the box (where Claude Code reads instructions for every session) points to `/walls/info/info.txt`, which says what this box allows under the settings it was started with: folders, network, Slurm, git, and the command you would run on the host to allow more. `walls-info` prints it in a box, and `walls --dry-run` shows it on the host. The box of a job has a text of its own. Turn the instructions file off with `claude.instructions = false`. Every box has `WALLS_BOX=1`.
+  - Known limits: that Claude acts on the file was not yet tried with a login (it opens and reads it). An image's own `/etc/claude-code` is covered while the setting is on. Folders under `~/.walls/info` are not removed.
 - `walls net log` shows what boxes asked the network relay for and did not get: the time, the target as `host:port`, the reason and the walled folder. With it you can see which entry a program needs in `network.allow`. A target is recorded once per box and connections that were made are not recorded. The log is `~/.walls/net/relay.log`.
 - Claude Code was run under `apptainer.network = relay` with `api.anthropic.com:443` as the only entry of `network.allow`: it starts and answers. This was listed as not yet run in 0.4.4; the overview says so now. `git` over https works through the relay with the repository's host on the list (`github.com:443`).
 

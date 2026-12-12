@@ -64,6 +64,23 @@ alias claude='srun -t 7-00:00:00 --mem-per-cpu 8G -J claude-$(date +"%F-%H:%M:%S
 
 Replace `claude` with `pixi run claude` to run `claude` in a pixi environment defined in the folder. To run your walled claude under a particular Slurm account, you run `SLURM_ACCOUNT=account-name claude`, or add `export SLURM_ACCOUNT=account-name` to your `~/.bashrc`.
 
+### What Claude is told about the box
+
+Claude in a box knows that it is in one. walls puts a short file where Claude Code reads instructions for every session (`/etc/claude-code/CLAUDE.md` in the box). It says that this is a walls box and that `/walls/info/info.txt` holds what the box allows. That file is written at each start from the settings in force: which folders can be written, which hosts can be reached, whether Slurm commands work, why `git push` does not, and the command you would run on the host to allow more. So Claude can tell you "this needs `github.com:443` on the list" instead of trying one thing after another.
+
+```bash
+walls --dry-run         # on the host: shows the text a box started here would get
+walls-info              # in a box: prints it
+```
+
+A few things to know:
+
+- Nothing is written to your project or your real home, and a Claude that you run outside a box is told nothing.
+- The file tells Claude that lifting a limit is your decision, and that commands starting with `walls` are yours to run, outside the box. Read a command before you run it because Claude asked: `walls config add network.allow ... --global` opens a host to every box of every folder, and `walls net log` shows what a box really asked for.
+- The box of a Slurm job gets a text of its own.
+- Every box has `WALLS_BOX=1` in its environment, for scripts and other agents.
+- An image that brings its own `/etc/claude-code` has it covered. To leave it alone, or to tell Claude nothing: `walls config set claude.instructions false --global` (or `--folder DIR`). `/walls/info` is in the box either way.
+
 ## Settings
 
 Settings live in `~/.walls/config.toml`, and can be set per folder (default) or globally:

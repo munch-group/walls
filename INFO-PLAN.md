@@ -1,6 +1,6 @@
 # Plan: `walls-info`, and telling Claude Code about it
 
-Status: reviewed twice (security; correctness and use), 2026-12-12. Both said: build with changes. The section "After the reviews" below is what is built; where it differs from the text after it, it wins.
+Status: built and run on a compute node (2026-12-12, `TESTED.md`). Reviewed twice (security; correctness and use), 2026-12-12. Both said: build with changes. The section "After the reviews" below is what is built; where it differs from the text after it, it wins.
 
 ## After the reviews
 

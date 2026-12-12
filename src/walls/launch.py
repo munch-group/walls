@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import hostenv, selfcheck, walled
+from . import info as INFO
 from .config import Config, ConfigError, check_extra_args, expand, load_raw, walls_home
 from .shellenv import (
     _is_within, box_prompt, capture_host_shell, color_aliases, host_path_mounts, render_rcfile,
@@ -89,6 +90,12 @@ class Launch:
     allow_writable_install: bool = False
     #: The setting ``launch.allow_shared_keyring``.
     allow_shared_keyring: bool = False
+    #: What the box is told about itself (`walls.info`): the text of
+    #: ``/walls/info/info.txt``, the folder in ``WALLS_HOME`` it is mounted
+    #: from (made by `write_info`), and the setting ``claude.instructions``.
+    info_text: str = ""
+    info_dir: Optional[Path] = None
+    instructions: bool = False
 
     def env(self) -> Dict[str, str]:
         """The environment to start Apptainer with."""
@@ -406,6 +413,7 @@ def build_command(
     net_run: Optional[str] = None,
     pass_env: bool = True,
     inside_walls_home: bool = False,
+    job: bool = False,
 ) -> Launch:
     """Build the command that starts a box in *cwd*.
 
@@ -446,6 +454,9 @@ def build_command(
         on the box ``PATH``) and ``/walls/slurm/run``: the Slurm commands of
         a box with Slurm access and the folder with the broker's socket
         (see `walls.broker`).
+    job
+        The launch is for the box of a Slurm job: what the box is told
+        about itself (`walls.info`) says so.
     net_bin, net_run
         With ``apptainer.network = relay``: the host folders of a running
         relay (see `walls.relay`), mounted read-only at ``/walls/net/bin``
@@ -591,7 +602,7 @@ def build_command(
 
     prompt = box_prompt(cfg["shell"]["prompt"], cfg["shell"]["prompt_prefix"], host_prompt)
     rc_text = render_rcfile(display, prompt, path_in_box, aliases,
-                            path_prepend=["/walls/slurm/bin"] if slurm_bin else [])
+                            path_prepend=[*(["/walls/slurm/bin"] if slurm_bin else []), INFO.INFO_IN_BOX + "/bin"])
 
     # --- argv -------------------------------------------------------------
     argv = [
@@ -608,6 +619,7 @@ def build_command(
         "--writable-tmpfs",
         "--env", f"PREPEND_PATH={box_home}/.local/bin",
         "--env", f"BOX={display}",
+        "--env", "WALLS_BOX=1",
     ]
     zone = time_zone(environ)
     if zone:
@@ -716,6 +728,28 @@ def build_command(
 
         argv += ["--bind", f"{net_run}:{R.RUN_IN_BOX}:ro", "--bind", f"{net_bin}:{R.BIN_IN_BOX}:ro"]
         handed.update(R.BOX_ENV)
+    # What the box is told about itself (`walls.info`): two folders in
+    # WALLS_HOME that are named by their content and never rewritten.
+    from . import __version__
+
+    logins = sorted(name for name, value in environ.items() if hostenv.holds_login(name, value))
+    facts = INFO.Facts(
+        folder=str(cwd), folder_in_box=work_at,
+        rw=[p for p, mode in modes.items() if mode == "rw" and p != str(cwd)],
+        ro=[p for p, mode in modes.items() if mode == "ro"],
+        home_in_box=box_home,
+        network="none" if job and no_network else network,
+        allow=[str(e) for e in cfg.get("network", {}).get("allow", [])] if network == "relay" and not job else [],
+        proxy_left_out=bool(logins) and not no_network,
+        slurm=bool(slurm_bin) and not job, job=job,
+        private_pid=bool(cfg["apptainer"]["private_pid"]),
+        image=img.name, version=__version__, path_alone=[str(entry) for entry, _parent in alone])
+    info_text = INFO.render(facts)
+    instructions = bool(cfg.get("claude", {}).get("instructions", True))
+    info_dir = INFO.folder_for(Path(os.path.realpath(walls_home())) / "info", info_text, instructions)
+    argv += ["--bind", f"{info_dir / 'info'}:{INFO.INFO_IN_BOX}:ro"]
+    if instructions:
+        argv += ["--bind", f"{info_dir / 'claude'}:{INFO.CLAUDE_IN_BOX}:ro"]
     argv += list(cfg["apptainer"]["extra_args"])
     argv.append(str(img))
     # Apptainer's own environment: built from a list, so that nothing set in
@@ -723,7 +757,6 @@ def build_command(
     # reaches it.  Singularity reads the hand-over under its own prefix.
     prefix = "SINGULARITYENV_" if os.path.basename(argv[0]).startswith("singularity") else "APPTAINERENV_"
     left_out: List[str] = []
-    logins = sorted(name for name, value in environ.items() if hostenv.holds_login(name, value))
     if logins and not relayed:
         warnings.append(f"{', '.join(logins)} not passed into the box: the value holds a login for the "
                         "proxy (text before an '@'), which the box could read. A box that needs the "
@@ -764,7 +797,26 @@ def build_command(
         left_out=left_out,
         allow_writable_install=bool(cfg.get("install", {}).get("allow_writable", False)),
         allow_shared_keyring=bool(cfg.get("launch", {}).get("allow_shared_keyring", False)),
+        info_text=info_text,
+        info_dir=info_dir,
+        instructions=instructions,
     )
+
+
+def write_info(launch: Launch) -> None:
+    """Make the folders a box of *launch* is told about itself from (see `walls.info`).
+
+    Raises
+    ------
+    LaunchError
+        If they cannot be made.
+    """
+    if launch.info_dir is None:
+        return
+    try:
+        INFO.write(launch.info_dir, launch.info_text, launch.instructions)
+    except OSError as exc:
+        raise LaunchError(f"cannot write what the box is told about itself: {exc}") from exc
 
 
 def seed_record() -> None:
@@ -981,6 +1033,7 @@ def prepare(launch: Launch) -> None:
                 f"{walled.printable(part)} in the box's scratch folder is a link or not a folder. walls "
                 "made it as a plain folder; remove it (or the scratch folder) and start again.")
     write_plain(launch.rcfile, launch.rcfile_text)
+    write_info(launch)
     own_keyring(launch.allow_shared_keyring)
 
 

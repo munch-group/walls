@@ -20,6 +20,7 @@ walls.launch.build_command(
     net_run=None,
     pass_env=True,
     inside_walls_home=False,
+    job=False,
 )
 ```
 
@@ -83,6 +84,10 @@ checks made here ask that record.
 <code>[**slurm_run**]{.parameter-name} [:]{.parameter-annotation-sep} [[Optional](`typing.Optional`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [None]{.parameter-default}</code>
 
 :   Host folders to mount read-only at ``/walls/slurm/bin`` (put first on the box ``PATH``) and ``/walls/slurm/run``: the Slurm commands of a box with Slurm access and the folder with the broker's socket (see `walls.broker`).
+
+<code>[**job**]{.parameter-name} [:]{.parameter-annotation-sep} [[bool](`bool`)]{.parameter-annotation} [ = ]{.parameter-default-sep} [False]{.parameter-default}</code>
+
+:   The launch is for the box of a Slurm job: what the box is told about itself (`walls.info`) says so.
 
 <code>[**net_bin**]{.parameter-name} [:]{.parameter-annotation-sep} [[Optional](`typing.Optional`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [None]{.parameter-default}</code>
 
