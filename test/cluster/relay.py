@@ -120,6 +120,10 @@ code, out, err = box(f"{CURL} https://github.com/ 2>&1; echo \" rc=$?\"; "
                      f"{CURL} -k https://160.79.104.10/ 2>&1; echo \" rc=$?\"")
 report("a host that is not on the list, another port of the allowed host, plain http and an IP address are refused",
        out.count("rc=0") <= 1 and "http=200" not in out and ("403" in out or "405" in out), out)
+code, out, err = walls("net", "log")
+report("'walls net log' names what was refused, once each, and not the host that was reached",
+       all(t in out for t in ("403  github.com:443", "403  api.anthropic.com:8443", "403  160.79.104.10:443", "405  -"))
+       and out.count("github.com:443") == 1 and "api.anthropic.com:443" not in out and proj in out, out)
 
 code, out, err = box(f"{CURL} --noproxy '*' http://127.0.0.1:{port}/ 2>&1; echo \" rc=$?\"; "
                      f"{CURL} -p -x http://127.0.0.1:3128 http://127.0.0.1:{port}/ 2>&1; echo \" rc=$?\"; "

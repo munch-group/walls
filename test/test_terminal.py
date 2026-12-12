@@ -117,7 +117,8 @@ def test_the_same_with_output_redirected(tmp_path):
     assert rc == 0, shown
     outer = shown.split("OUTER ")[1].split()[0]
     assert shown.split("TTY ")[1].split()[1] == "None"          # stdout is the file
-    assert outer not in shown.split("OUTER ")[0]                # the box never names our terminal
+    # the box never names our terminal (as a whole word: /dev/pts/3 is not /dev/pts/38)
+    assert outer not in shown.split("OUTER ")[0].split()
     assert "LEFT b''" in shown, shown
 
 

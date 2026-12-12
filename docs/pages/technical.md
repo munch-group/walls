@@ -411,6 +411,15 @@ under `none`, and walls runs a relay for it on the host:
 - **Bounds.** 64 connections at once; a request must be complete within
   30 seconds; a connection that stands may stay open for long, as an API
   connection does.
+- **A log of refusals.** What the relay did not carry out is written to
+  `~/.walls/net/relay.log`, which no box is given, and shown by
+  `walls net log`: the time, the walled folder, the target and the reason.
+  The target is written only after it was read as a host and a port, so
+  nothing else of what a box sent gets into the file: no path, no header,
+  no request that could not be read. Each different refusal is written
+  once per relay and at most 200 of them, and the file is moved aside at
+  1 MiB, so a box cannot fill it. Connections that were made are not
+  recorded.
 - **Jobs.** The box of a job that a relay box submits has no network and
   no relay, as under `none`, and is not handed the box's proxy variables.
 - **Refused** in a box that shares the host's processes

@@ -56,6 +56,13 @@ response 403"). With `github.com:443` added to the list,
 compute node printed the commit of `HEAD` (dc3cd2d, the release commit of
 0.4.4). Not tried: the direct path on a host without a proxy.
 
+The log of refusals (`walls net log`), same day, `test/cluster/relay.py`
+on a compute node with the check added: after the box's four refused
+requests the log named `github.com:443`, `api.anthropic.com:8443` and
+`160.79.104.10:443` with 403, and the plain http request with 405 and no
+target, each once, with the walled folder; the host that was reached was
+not in it. The other seven results as before.
+
 ## 2026-12-12: `sbatch --group FILE` from a box (group-submission.md)
 
 `python test/cluster/group.py DIR` on a compute node through `srun`.

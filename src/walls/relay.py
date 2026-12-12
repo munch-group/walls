@@ -62,6 +62,10 @@ CONNECT_TIMEOUT = 30.0
 MAX_CONNECTIONS = 64
 #: Connections that are being told "too many" at once; further ones are closed without a word.
 MAX_REFUSALS = 16
+#: The relay's log is moved aside (one old copy is kept) when it is larger than this.
+MAX_LOG = 1 << 20
+#: Different refusals one relay writes to the log; after that it writes one closing line and no more.
+MAX_LOGGED = 200
 #: Seconds `start` waits for the relay to say it listens.
 START_TIMEOUT = 20.0
 
@@ -291,6 +295,83 @@ def address_refusal(address: str, own: Sequence[str] = ()) -> Optional[str]:
     return None
 
 
+def log_path() -> Path:
+    """The log of what relays refused: ``<WALLS_HOME>/net/relay.log``, which no box is given."""
+    from .config import walls_home
+
+    return walls_home() / "net" / "relay.log"
+
+
+class Log:
+    """What a relay did not carry out, written to a file on the host for the owner to read.
+
+    One JSON object per line: the time, the walled folder of the box, the
+    target as ``host:port``, the status answered and walls' own reason.  A
+    target is written only after it was read as a host and a port, so the
+    file holds letters, digits and ``. - : [ ]`` from a box and nothing else
+    of what it sent.  Each different refusal is written once per relay, and
+    at most `MAX_LOGGED` of them: a box cannot fill the file by repeating or
+    by varying its requests.  Nothing of a connection that was made is
+    written.  A log that cannot be written is done without.
+
+    Parameters
+    ----------
+    path
+        The log file; its folder is made (mode 0700) when it is missing.
+    folder
+        The walled folder of the box this relay serves.
+    """
+
+    def __init__(self, path: os.PathLike, folder: str = "") -> None:
+        self.path = Path(path)
+        self.folder = folder
+        self._seen: set = set()
+        self._lock = threading.Lock()
+
+    def note(self, target: str, status: int, reason: str) -> None:
+        """Record that *target* (``host:port``, or empty when the request named none) was answered *status*."""
+        with self._lock:
+            key = (target, status)
+            if key in self._seen or len(self._seen) > MAX_LOGGED:
+                return
+            self._seen.add(key)
+            if len(self._seen) > MAX_LOGGED:
+                target, status, reason = "", 0, "more was refused for this box and is not recorded"
+            entry = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "folder": self.folder, "target": target,
+                     "status": status, "reason": reason}
+            try:
+                self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                if self.path.exists() and self.path.stat().st_size > MAX_LOG:
+                    os.replace(self.path, self.path.with_name(self.path.name + ".1"))
+                # one write of one short line: lines of several relays do not run into each other
+                fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+                try:
+                    os.write(fd, (json.dumps(entry) + "\n").encode("ascii", "replace"))
+                finally:
+                    os.close(fd)
+            except OSError:
+                pass
+
+
+def read_log(path: Optional[os.PathLike] = None) -> List[Dict[str, object]]:
+    """The entries of the relay log, oldest first (the old copy, then the current file)."""
+    path = Path(path) if path is not None else log_path()
+    entries: List[Dict[str, object]] = []
+    for one in (path.with_name(path.name + ".1"), path):
+        try:
+            lines = one.read_text(errors="replace").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(entry, dict):
+                entries.append(entry)
+    return entries
+
+
 class Relay:
     """The relay's server: accepts connections on a unix socket and carries out the rule.
 
@@ -307,10 +388,13 @@ class Relay:
         The host's own addresses (see `own_addresses`).
     resolve
         ``socket.getaddrinfo`` (replaced in tests).
+    log
+        Where refusals are recorded, or None.
     """
 
     def __init__(self, allow: Sequence[str], proxy: Optional[Proxy] = None, no_proxy: str = "",
-                 own: Sequence[str] = (), resolve=socket.getaddrinfo) -> None:
+                 own: Sequence[str] = (), resolve=socket.getaddrinfo, log: Optional[Log] = None) -> None:
+        self.log = log
         self.allow = frozenset(allow)
         self.proxy = proxy
         self.no_proxy = no_proxy
@@ -335,6 +419,7 @@ class Relay:
             if not self._slots.acquire(blocking=False):
                 # Said in a thread of its own, so that a box that leaves refused connections open
                 # does not hold up the accepting; when too many are being told, the rest are closed.
+                self._note("", 503, "too many connections at once")
                 if self._refusals.acquire(blocking=False):
                     self._start(self._turn_away, conn, self._refusals)
                 else:
@@ -353,6 +438,10 @@ class Relay:
                 pass
             place.release()
 
+    def _note(self, target: str, status: int, reason: str) -> None:
+        if self.log is not None:
+            self.log.note(target, status, reason)
+
     def _turn_away(self, conn: socket.socket) -> None:
         """Tell one connection that there are too many, and close it."""
         try:
@@ -363,15 +452,19 @@ class Relay:
 
     def _handle(self, conn: socket.socket) -> None:
         onward = None
+        target = ""                         # set once the request was read as a host and a port
         try:
             header, rest = _read_header(conn, HEADER_DEADLINE)
             host, port = parse_connect(header)
+            target = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
             onward, first = self.open(host, port)
             conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n" + first)
             if rest:
                 onward.sendall(rest)        # held back until the onward connection stands
             _join(conn, onward)
         except Refused as exc:
+            if exc.status != 408:           # a connection that sent nothing, or too slowly, asked for nothing
+                self._note(target, exc.status, exc.reason)
             _answer(conn, exc.status, exc.reason)
         except OSError:
             pass
@@ -560,7 +653,8 @@ def main(config_fd: int) -> None:
         line += chunk
     settings = json.loads(line)
     proxy = parse_proxy(settings["proxy"]) if settings.get("proxy") else None
-    relay = Relay(settings["allow"], proxy, settings.get("no_proxy", ""), own_addresses())
+    log = Log(settings["log"], settings.get("folder", "")) if settings.get("log") else None
+    relay = Relay(settings["allow"], proxy, settings.get("no_proxy", ""), own_addresses(), log=log)
     path = settings["socket"]
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     old = os.umask(0o077)
@@ -651,7 +745,8 @@ def make_folder(avoid: Sequence[str] = ()) -> Path:
                      "box can reach, and so is /tmp. Set TMPDIR to a folder outside them.")
 
 
-def start(allow: Sequence[str], environ: Dict[str, str], avoid: Sequence[str] = ()) -> Running:
+def start(allow: Sequence[str], environ: Dict[str, str], avoid: Sequence[str] = (),
+          log: Optional[os.PathLike] = None, box_folder: str = "") -> Running:
     """Start the relay beside a box that is about to be started.
 
     Parameters
@@ -662,6 +757,9 @@ def start(allow: Sequence[str], environ: Dict[str, str], avoid: Sequence[str] = 
         The host's environment, for its proxy settings.
     avoid
         See `make_folder`.
+    log, box_folder
+        The file refusals are recorded in (see `Log`), and the walled
+        folder of the box, which each line names.
 
     Raises
     ------
@@ -691,7 +789,8 @@ def start(allow: Sequence[str], environ: Dict[str, str], avoid: Sequence[str] = 
         os.close(read_end)
     os.set_inheritable(write_end, False)
     running = Running(process, folder, write_end)
-    settings = {"socket": str(running.run / SOCKET_NAME), "allow": entries, "proxy": proxy, "no_proxy": no_proxy}
+    settings = {"socket": str(running.run / SOCKET_NAME), "allow": entries, "proxy": proxy, "no_proxy": no_proxy,
+                "log": str(log) if log is not None else None, "folder": box_folder}
     try:
         os.write(write_end, (json.dumps(settings) + "\n").encode())
         ready, _, _ = select.select([process.stdout], [], [], START_TIMEOUT)

@@ -342,7 +342,7 @@ def test_refused_connections_left_open_do_not_hold_up_the_relay(tmp_path: Path, 
     began = time.monotonic()
     try:
         answer = ask(path, b"CONNECT other.example:443 HTTP/1.1\r\n\r\n")
-    except ConnectionResetError:                    # closed without a word: enough are being told already
+    except OSError:                                 # closed without a word: enough are being told already
         answer = b""
     assert time.monotonic() - began < 3             # not after the seconds each refusal may take
     assert answer == b"" or answer.startswith(b"HTTP/1.1 503")
@@ -582,8 +582,9 @@ def test_the_relay_s_folder_is_kept_out_of_everything_the_box_gets_mounted(env: 
                        "apptainer": {"network": "relay"}, "network": {"allow": ["a.example:443"]}}, str(env["proj"]))
     seen = {}
 
-    def start(allow, environ, avoid=()):
+    def start(allow, environ, avoid=(), log=None, box_folder=""):
         seen["avoid"] = list(avoid)
+        seen["log"], seen["folder"] = log, box_folder
         raise R.RelayError("stopped here by the test")
 
     def build(**kw):
@@ -596,6 +597,7 @@ def test_the_relay_s_folder_is_kept_out_of_everything_the_box_gets_mounted(env: 
     with pytest.raises(LaunchError, match="stopped here"):
         cli._start_relay(cfg, str(env["proj"]), build, False)
     assert {str(data), str(ref), str(env["proj"])} <= set(seen["avoid"])
+    assert seen["log"] == env["home"] / ".walls/net/relay.log" and seen["folder"] == C.folder_key(env["proj"])
     # and with a temporary folder inside a mount, no folder is made there
     monkeypatch.undo()
     monkeypatch.setenv("TMPDIR", str(ref / "tmp"))
@@ -608,3 +610,80 @@ def test_the_relay_s_folder_is_kept_out_of_everything_the_box_gets_mounted(env: 
     monkeypatch.setattr(B, "image_has_perl", lambda *a, **kw: False)
     with pytest.raises(LaunchError, match="has no perl"):
         cli._start_relay(cfg, str(env["proj"]), build, False)
+
+
+# --- the log of what was refused -------------------------------------------------
+
+def test_refusals_are_recorded_and_connections_are_not(tmp_path: Path) -> None:
+    echo = Echo()
+    log = R.Log(tmp_path / "net" / "relay.log", "/the/walled/folder")
+    def resolve(host, port, **kw):
+        if host != "127.0.0.1":
+            raise OSError("no name service in a test")
+        return socket.getaddrinfo(host, port, **kw)
+
+    relay = R.Relay([f"127.0.0.1:{echo.port}", "gone.example:443"], log=log, resolve=resolve)
+    path = served(relay, tmp_path)
+    assert ask(path, b"CONNECT 127.0.0.1:%d HTTP/1.1\r\n\r\n" % echo.port, b"abc").endswith(b"ABC")   # carried out
+    for _ in range(3):                                               # the same refusal three times: one line
+        assert ask(path, b"CONNECT GitHub.com.:443 HTTP/1.1\r\n\r\n").startswith(b"HTTP/1.1 403")
+    ask(path, b"CONNECT github.com:22 HTTP/1.1\r\n\r\n")
+    ask(path, b"CONNECT [2001:db8::1]:443 HTTP/1.1\r\n\r\n")
+    ask(path, b"GET http://plain.example/secret-path?token=abc HTTP/1.1\r\n\r\n")       # plain http: no target kept
+    ask(path, b"CONNECT bad host name with spaces HTTP/1.1\r\n\r\n")
+    ask(path, b"CONNECT gone.example:443 HTTP/1.1\r\n\r\n")                             # allowed, not reached
+    entries = R.read_log(log.path)
+    assert [(e["target"], e["status"]) for e in entries] == [
+        ("github.com:443", 403), ("github.com:22", 403), ("[2001:db8::1]:443", 403), ("", 405), ("", 400),
+        ("gone.example:443", 502)]
+    assert all(e["folder"] == "/the/walled/folder" and e["time"][:2] == "20" for e in entries)
+    text = log.path.read_text()
+    assert "secret-path" not in text and "token" not in text and "spaces" not in text and "127.0.0.1" not in text
+    assert (log.path.stat().st_mode & 0o777) == 0o600 and (log.path.parent.stat().st_mode & 0o777) == 0o700
+
+
+def test_a_box_cannot_fill_the_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(R, "MAX_LOGGED", 5)
+    log = R.Log(tmp_path / "relay.log", "/f")
+    for n in range(50):
+        log.note(f"host{n}.example:443", 403, "not on the list (network.allow)")
+    entries = R.read_log(log.path)
+    assert len(entries) == 6 and entries[-1]["target"] == "" and "not recorded" in entries[-1]["reason"]
+    # the file is moved aside when it is large, and one old copy is kept and read
+    monkeypatch.setattr(R, "MAX_LOG", 200)
+    other = R.Log(tmp_path / "relay.log", "/g")
+    other.note("late.example:443", 403, "not on the list (network.allow)")
+    assert (tmp_path / "relay.log.1").exists() and len(R.read_log(log.path)) == 7
+    assert [e["target"] for e in R.read_log(log.path)][-1] == "late.example:443"
+    # a log that cannot be written is done without, and a link in its place is not followed
+    (tmp_path / "elsewhere").write_text("")
+    (tmp_path / "linked.log").symlink_to(tmp_path / "elsewhere")
+    R.Log(tmp_path / "linked.log").note("a.example:443", 403, "x")
+    (tmp_path / "file").write_text("")
+    R.Log(tmp_path / "file" / "relay.log").note("a.example:443", 403, "x")      # its folder cannot be made
+    assert (tmp_path / "elsewhere").read_text() == ""
+
+
+def test_the_process_writes_the_log_and_walls_net_log_shows_it(env: dict, tmp_path: Path,
+                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    running = R.start(["allowed.example:443"], {}, log=R.log_path(), box_folder=C.folder_key(env["proj"]))
+    try:
+        sock = str(running.run / R.SOCKET_NAME)
+        assert ask(sock, b"CONNECT other.example:443 HTTP/1.1\r\n\r\n").startswith(b"HTTP/1.1 403")
+    finally:
+        running.close()
+    assert R.log_path() == env["home"] / ".walls/net/relay.log"
+    (entry,) = R.read_log()
+    assert entry["target"] == "other.example:443" and entry["folder"] == C.folder_key(env["proj"])
+    shown = CliRunner().invoke(walls, ["net", "log"])
+    assert shown.exit_code == 0 and "403  other.example:443  not on the list" in shown.output
+    assert CliRunner().invoke(walls, ["net", "log", "--here"]).output == shown.output
+    # what a box put there is printed without anything a terminal acts on
+    with open(R.log_path(), "a") as fh:
+        fh.write('{"time": "t", "folder": "/x", "target": "evil\\u001b]0;title\\u0007:1", "status": 403, "reason": "r"}\n')
+    out = CliRunner().invoke(walls, ["net", "log"]).output
+    assert "\x1b" not in out and "\x07" not in out and "evil?" in out
+    monkeypatch.chdir(tmp_path)
+    assert "Nothing recorded." in CliRunner().invoke(walls, ["net", "log", "--here"]).output
+

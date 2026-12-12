@@ -483,6 +483,46 @@ def slurm_log(count: int, refused: bool) -> None:
                 click.echo(f"    {B.printable(part)}")
 
 
+@walls.group("net")
+def net_group() -> None:
+    """Look at what the network relay refused.
+
+    With apptainer.network = relay a box reaches only the hosts of
+    network.allow.  What a box asked for and did not get is recorded in
+    ~/.walls/net/relay.log.
+    """
+
+
+@net_group.command("log")
+@click.option("-n", "--last", "count", type=click.IntRange(min=1), default=30, show_default=True,
+              help="Show this many of the latest entries.")
+@click.option("--here", is_flag=True, help="Show only what boxes of the current folder were refused.")
+def net_log(count: int, here: bool) -> None:
+    """Show what boxes asked the network relay for and did not get.
+
+    One line per refusal: the time, the status answered, the target as
+    host:port, the reason, and the walled folder of the box.  A target is
+    recorded once per box, and nothing of a connection that was made.  To
+    let boxes reach a target: walls config add network.allow HOST:PORT --global
+    """
+    from . import broker as B
+    from . import relay as R
+
+    entries = R.read_log()
+    if here:
+        key = C.folder_key(os.getcwd())
+        entries = [e for e in entries if e.get("folder") == key]
+    if not entries:
+        click.echo("Nothing recorded.")
+        return
+    for e in entries[-count:]:
+        # the log is written by walls, but the targets in it came from a box
+        target = B.printable(str(e.get("target") or "-"))
+        status = e.get("status") or "-"
+        click.echo(f"{B.printable(str(e.get('time', '')))}  {status!s:>3}  {target}  "
+                   f"{B.printable(str(e.get('reason', '')))}  ({B.printable(str(e.get('folder', '')))})")
+
+
 @slurm_group.command("prune")
 @click.option("--days", type=click.IntRange(min=0), default=None,
               help="Remove records of jobs submitted longer ago than this (default: slurm.keep_days).")
@@ -771,7 +811,8 @@ def _start_relay(cfg: C.Config, cwd: str, build: Callable[..., Launch], dry_run:
     mounted = [str(probe.cwd), *probe.mounts, *probe.path_mounts]
     try:
         running = R.start(cfg.get("network", {}).get("allow", []), dict(os.environ),
-                          avoid=[os.path.realpath(cwd), *map(os.path.realpath, mounted), *places])
+                          avoid=[os.path.realpath(cwd), *map(os.path.realpath, mounted), *places],
+                          log=R.log_path(), box_folder=C.folder_key(probe.cwd))
     except R.RelayError as exc:
         raise LaunchError(str(exc)) from None
     atexit.register(running.close)
@@ -1100,7 +1141,8 @@ def config_set(key: str, values: Sequence[str], global_: bool, folder: Optional[
                    + (f" ({', '.join(allowed)})" if allowed else " (empty now: 'walls config add network.allow "
                       "HOST:PORT --global')")
                    + ", and the box of a job it submits has none. A box that is running now keeps its "
-                     "network, and so does a job that is already submitted.")
+                     "network, and so does a job that is already submitted. 'walls net log' shows what boxes "
+                     "asked for and did not get.")
     if key == "apptainer.network" and value == "none":
         click.echo("From the next start on, a box and the jobs it submits have no network. A box that is "
                    "running now keeps its network, and so does a job that is already submitted: end those "

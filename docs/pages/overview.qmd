@@ -128,7 +128,16 @@ With `relay`, a box has no network either, but can make connections to the entri
 ```bash
 walls config get network.allow --global
 walls doctor            # the network: line says what boxes reach
+walls net log           # what boxes asked for and did not get
 ```
+
+When a program in a box fails under `relay`, `walls net log` shows which host it wanted:
+
+```
+2026-12-12T19:01:08  403  github.com:443  not on the list (network.allow)  (/home/you/project)
+```
+
+Each line has the time, the status the box was answered, the target, the reason, and the walled folder of the box. A target is listed once per box however often it was asked for, and connections that were made are not listed. `walls net log --here` shows the current folder's boxes only. To let boxes reach a target, add it: `walls config add network.allow github.com:443 --global`; it counts for boxes started after that.
 
 What to know:
 

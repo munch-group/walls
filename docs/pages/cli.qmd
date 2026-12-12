@@ -50,6 +50,7 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 | [`walls doctor`](#walls-doctor) | Check the runtime, image, box home folder and the current folder. |
 | [`walls image`](#walls-image) | Download, build, list and select .sif images. |
 | [`walls job-run`](#walls-job-run) | Run a job submitted from a box (called by the job itself, not by hand). |
+| [`walls net`](#walls-net) | Look at what the network relay refused. |
 | [`walls push`](#walls-push) | Push BRANCH of a walled repository without running git in it. |
 | [`walls run`](#walls-run) | Start a box in the current folder: `walls [DIRS...] [-- CMD...]`. |
 | [`walls setup`](#walls-setup) | One-time setup: folders, config file, default image and Claude Code. |
@@ -400,6 +401,40 @@ walls job-run [OPTIONS] SPEC_DIR
 Run a job submitted from a box (called by the job itself, not by hand).
 
 Takes `SPEC_DIR`.
+
+### `walls net` {#walls-net}
+
+```console
+walls net [OPTIONS] COMMAND [ARGS]...
+```
+
+Look at what the network relay refused.
+
+With apptainer.network = relay a box reaches only the hosts of
+network.allow.  What a box asked for and did not get is recorded in
+\~/.walls/net/relay.log.
+
+| Subcommand | |
+|---|---|
+| [`walls net log`](#walls-net-log) | Show what boxes asked the network relay for and did not get. |
+
+#### `walls net log` {#walls-net-log}
+
+```console
+walls net log [OPTIONS]
+```
+
+Show what boxes asked the network relay for and did not get.
+
+One line per refusal: the time, the status answered, the target as
+host:port, the reason, and the walled folder of the box.  A target is
+recorded once per box, and nothing of a connection that was made.  To
+let boxes reach a target: walls config add network.allow HOST:PORT --global
+
+| Option | |
+|---|---|
+| `-n, --last INTEGER RANGE` | Show this many of the latest entries. \[default: 30; x>=1\] |
+| `--here` | Show only what boxes of the current folder were refused. |
 
 ### `walls push` {#walls-push}
 
