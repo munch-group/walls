@@ -43,7 +43,7 @@ import time
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from . import hostenv, shim, slurm, walled
 from . import config as C
@@ -1057,9 +1057,13 @@ class Broker:
         rate: float = 1.0,
         burst: int = 10,
         box_folder: str = "",
+        not_for_jobs: Optional[Dict[str, str]] = None,
     ) -> None:
         self.limits = limits
         self.box_folder = box_folder
+        #: Variables (name and value) of the box that are not handed to its jobs: with the network
+        #: relay, the proxy variables that point at the relay, which the box of a job does not have.
+        self.not_for_jobs = dict(not_for_jobs or {})
         self.tools = tools
         self.template = template
         self.run_dir = run_dir
@@ -1383,6 +1387,10 @@ class Broker:
         """The ledger folder of the job with this id (without array task), if a box submitted it."""
         return self._job_index().get(base_id)
 
+    def _for_jobs(self, env: Iterable[Tuple[str, str]]) -> List[Tuple[str, str]]:
+        """The box's environment without the variables that are the box's alone (`not_for_jobs`)."""
+        return [(name, value) for name, value in env if self.not_for_jobs.get(name) != value]
+
     def _sbatch(self, cwd: str, args: List[str], env: List[Tuple[str, str]],
                 ask_script: Callable[[str], str], peer: Peer,
                 receipt: Dict[str, str]) -> Tuple[int, bytes, bytes]:
@@ -1401,7 +1409,7 @@ class Broker:
             raise Refused("sbatch: error: Unable to open file " + printable(cmd.script_path[:LOG_ARG]),
                           kind="never") from exc
         plan = slurm.plan_sbatch(cmd, script, self.limits)
-        job_env = slurm.render_env_file(slurm.job_environment(plan.export, env))
+        job_env = slurm.render_env_file(slurm.job_environment(plan.export, self._for_jobs(env)))
         warnings = "".join(w + "\n" for w in plan.warnings).encode()
 
         # --no-requeue: a job that Slurm starts again (after a node failure, or
@@ -1519,7 +1527,7 @@ class Broker:
                 raise Refused(f"walls: sbatch: line {n} of the group: {_bare(str(exc))}", kind=kind or "never") from exc
             plans.append(plan)
             scripts.append(script)
-            envs.append(slurm.render_env_file(slurm.job_environment(plan.export, env)))
+            envs.append(slurm.render_env_file(slurm.job_environment(plan.export, self._for_jobs(env))))
             fixed_all.append(["--export=NIL", "--no-requeue", "--nodes=1", f"--job-name={plan.job_name}"])
             warnings += "".join(f"{w} (line {n} of the group)\n" for w in plan.warnings).encode()
         stand_ins = {slurm.group_placeholder(n): n for n in range(1, len(plans) + 1)}
@@ -3200,7 +3208,11 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
     try:
         launch = build(slurm_bin=str(run_dir / "bin"), slurm_run=str(run_dir / "run"))
         check_safe(launch, tools, apptainer, cfg)   # and so is the box itself
-        broker = Broker(limits, tools, template, run_dir, box_folder=C.folder_key(probe.cwd))
+        relayed = cfg["apptainer"].get("network", "host") == "relay"
+        if relayed:
+            from . import relay as R
+        broker = Broker(limits, tools, template, run_dir, box_folder=C.folder_key(probe.cwd),
+                        not_for_jobs=dict(R.BOX_ENV) if relayed else None)
     except BaseException:
         shutil.rmtree(run_dir, ignore_errors=True)
         raise

@@ -59,6 +59,8 @@ HEADER_DEADLINE = 30.0
 CONNECT_TIMEOUT = 30.0
 #: Connections served at once; one more is answered with 503.
 MAX_CONNECTIONS = 64
+#: Connections that are being told "too many" at once; further ones are closed without a word.
+MAX_REFUSALS = 16
 #: Seconds `start` waits for the relay to say it listens.
 START_TIMEOUT = 20.0
 
@@ -275,6 +277,7 @@ class Relay:
         self.own = list(own)
         self.resolve = resolve
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        self._refusals = threading.BoundedSemaphore(MAX_REFUSALS)
 
     # --- one connection ------------------------------------------------
 
@@ -286,10 +289,22 @@ class Relay:
             except OSError:
                 return
             if not self._slots.acquire(blocking=False):
-                _answer(conn, 503, "too many connections at once")
-                conn.close()
+                # Said in a thread of its own, so that a box that leaves refused connections open
+                # does not hold up the accepting; when too many are being told, the rest are closed.
+                if self._refusals.acquire(blocking=False):
+                    threading.Thread(target=self._turn_away, args=(conn,), daemon=True).start()
+                else:
+                    conn.close()
                 continue
             threading.Thread(target=self._handle, args=(conn,), daemon=True).start()
+
+    def _turn_away(self, conn: socket.socket) -> None:
+        """Tell one connection that there are too many, and close it."""
+        try:
+            _answer(conn, 503, "too many connections at once")
+        finally:
+            conn.close()
+            self._refusals.release()
 
     def _handle(self, conn: socket.socket) -> None:
         onward = None

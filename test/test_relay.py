@@ -321,6 +321,33 @@ def test_a_slow_or_long_request_and_too_many_at_once(tmp_path: Path, monkeypatch
     assert answer.startswith(b"HTTP/1.1 403")
 
 
+def test_refused_connections_left_open_do_not_hold_up_the_relay(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A box that opens many connections and never reads: a new request is still answered at once."""
+    monkeypatch.setattr(R, "MAX_CONNECTIONS", 1)
+    monkeypatch.setattr(R, "MAX_REFUSALS", 2)
+    monkeypatch.setattr(R, "HEADER_DEADLINE", 30)
+    relay = R.Relay(["allowed.example:443"])
+    path = served(relay, tmp_path)
+    stuck = []
+    for _ in range(8):                              # one takes the place, the others are turned away or closed
+        s = socket.socket(socket.AF_UNIX)
+        s.connect(path)
+        try:
+            s.sendall(b"CONNECT allowed.example:443 HTTP/1.1\r\n")
+        except OSError:                             # closed already, without a word
+            pass
+        stuck.append(s)
+    began = time.monotonic()
+    try:
+        answer = ask(path, b"CONNECT other.example:443 HTTP/1.1\r\n\r\n")
+    except ConnectionResetError:                    # closed without a word: enough are being told already
+        answer = b""
+    assert time.monotonic() - began < 3             # not after the seconds each refusal may take
+    assert answer == b"" or answer.startswith(b"HTTP/1.1 503")
+    for s in stuck:
+        s.close()
+
+
 # --- the relay as a process -------------------------------------------------
 
 def test_the_process_serves_and_ends_with_its_pipe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

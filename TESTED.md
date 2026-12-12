@@ -5,6 +5,41 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-12: a box with the network relay (RELAY-PLAN.md, step 4)
+
+`python test/cluster/relay.py DIR` on a compute node (which reaches the
+internet through the site's proxy only), with `WALLS_UNFINISHED_RELAY=1`,
+`apptainer.network = relay` and `api.anthropic.com:443` as the only entry
+of `network.allow`. A listener of the script's own stood on the host's
+`127.0.0.1`.
+
+- `walls doctor`: "boxes reach only api.anthropic.com:443, through the
+  proxy of this host; the box of a job has no network".
+- From the box, `curl https://api.anthropic.com/v1/models` got that host's
+  answer (401, no key). The box had the six proxy variables pointing at
+  `127.0.0.1:3128`, `/walls/net/run` with `relay.sock` and nothing else,
+  and `/walls/net/bin` with `walls-net`.
+- Refused: `github.com:443` (403), port 8443 of the allowed host (403),
+  plain http to the allowed host (405), an IP address (403).
+- The host's own listener was not reached: not directly (connection
+  refused in the box's own loopback), not through the relay (curl could not
+  connect), and `curl --noproxy '*'` to the allowed host could not resolve
+  its name. Connections that reached the listener: 0.
+- An interactive box on a pseudo-terminal: prompt, a typed command, exit.
+- With Slurm access: the box reached the allowed host, and its job
+  (12690519) had no proxy variable, no `/walls/net`, could not resolve the
+  allowed host, and could not resolve the site's proxy.
+- walls killed with KILL: the relay process and the box were gone a few
+  seconds later; the relay's folder in the temporary folder stayed.
+
+Found by the run and changed: a job of a relay box was handed the box's
+proxy variables, which pointed at a relay it does not have; they stay in
+the box now. Not run: Claude Code itself under the relay (it needs the
+owner's login), the direct path without a site proxy (a relay box needs a
+process namespace of its own, which the front end here does not give),
+and a name on the list that resolves to an address of the host (unit tests
+only).
+
 ## 2026-12-12: `sbatch --group FILE` from a box (group-submission.md)
 
 `python test/cluster/group.py DIR` on a compute node through `srun`.

@@ -25,6 +25,7 @@ import sys
 import threading
 import time
 
+os.environ["WALLS_UNFINISHED_RELAY"] = "1"       # the setting is refused without it until the relay is released
 directory = os.path.realpath(sys.argv[1])
 home = os.path.join(directory, "wallshome")
 proj = os.path.join(directory, "proj")
@@ -116,14 +117,15 @@ report("from the box, https to the one allowed host gets an answer of that host 
 
 code, out, err = box(f"{CURL} https://github.com/ 2>&1; echo \" rc=$?\"; "
                      f"{CURL} https://api.anthropic.com:8443/ 2>&1; echo \" rc=$?\"; "
-                     f"{CURL} http://api.anthropic.com/ 2>&1; echo \" rc=$?\"")
-report("a host that is not on the list, another port of the allowed host, and plain http are refused",
+                     f"{CURL} http://api.anthropic.com/ 2>&1; echo \" rc=$?\"; "
+                     f"{CURL} -k https://160.79.104.10/ 2>&1; echo \" rc=$?\"")
+report("a host that is not on the list, another port of the allowed host, plain http and an IP address are refused",
        out.count("rc=0") <= 1 and "http=200" not in out and ("403" in out or "405" in out), out)
 
 code, out, err = box(f"{CURL} --noproxy '*' http://127.0.0.1:{port}/ 2>&1; echo \" rc=$?\"; "
                      f"{CURL} -p -x http://127.0.0.1:3128 http://127.0.0.1:{port}/ 2>&1; echo \" rc=$?\"; "
                      f"{CURL} --noproxy '*' https://api.anthropic.com/ 2>&1; echo \" rc=$?\"; "
-                     "exec 3<>/dev/tcp/127.0.0.1/%d && echo direct-open || echo direct-closed" % port)
+                     f"exec 3<>/dev/tcp/127.0.0.1/{port} && echo direct-open || echo direct-closed")
 report("the host's own listener on 127.0.0.1 is not reached: not directly, not through the relay; and nothing "
        "goes out past the relay", not reached and "rc=0" not in out and "direct-closed" in out, out + "\n" + err[-200:])
 
@@ -158,8 +160,11 @@ with open(os.path.join(home, "config.toml"), "a") as fh:
 os.makedirs(ledger, exist_ok=True)
 with open(os.path.join(ledger, "last-job-number"), "w") as fh:
     fh.write("980000\n")
-job = (f"env | grep -ci proxy; ls /walls/net 2>&1 | head -1; {CURL} https://api.anthropic.com/ 2>&1; echo \" rc=$?\"; "
-       "ls /sys/class/net | tr \"\\n\" \" \"")
+site = os.environ.get("https_proxy") or os.environ.get("HTTPS_PROXY") or ""
+job = (f"echo proxy-variables=$(env | grep -ci proxy); ls /walls/net 2>&1 | head -1; "
+       f"{CURL} --noproxy '*' https://api.anthropic.com/ 2>&1; echo \" rc=$?\"; "
+       + (f"{CURL} -x {site} https://api.anthropic.com/ 2>&1; echo \" rc=$?\"; " if site else "")
+       + f"{CURL} -x http://127.0.0.1:3128 https://api.anthropic.com/ 2>&1; echo \" rc=$?\"")
 with open(os.path.join(proj, "job.sh"), "w") as fh:
     fh.write("#!/bin/bash\n" + job + "\n")
 code, out, err = box(f"{CURL} https://api.anthropic.com/v1/models; echo \" box-rc=$?\"; "
@@ -167,7 +172,7 @@ code, out, err = box(f"{CURL} https://api.anthropic.com/v1/models; echo \" box-r
 after = out.split("wait=", 1)[-1]
 report("with Slurm access the box still reaches the allowed host, and the box of its job has no network, no "
        "proxy variables and no relay", "box-rc=0" in out and "rc=0" not in after.replace("box-rc=0", "")
-       and "No such file" in after and "lo" in after, out + "\n" + err[-300:])
+       and "No such file" in after and "proxy-variables=0" in after, out + "\n" + err[-300:])
 
 # walls killed: the relay ends by its pipe, the box by the guard
 proc = subprocess.Popen([w, "--no-host-path", "--", "bash", "-c", "echo $$ > inbox.pid; sleep 300"], cwd=proj,

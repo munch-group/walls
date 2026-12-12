@@ -3379,3 +3379,25 @@ def test_a_group_does_not_hold_the_lock_longer_than_others_wait(broker, monkeypa
     broker._run = fake
     code, out, err = group(broker, "--wrap a\n--wrap b\n", answer=True)
     assert code == 0, err
+
+
+def test_the_relay_s_proxy_variables_are_not_handed_to_a_job(broker):
+    """A job's box has no relay: the variables that point at it stay in the box (single job and group)."""
+    from walls import relay as R
+    broker.not_for_jobs = dict(R.BOX_ENV)
+    box_env = [*R.BOX_ENV.items(), ("KEPT", "1"), ("https_proxy_note", R.BOX_PROXY), ("ALL_PROXY", "http://other:1")]
+    code, out, err = broker.handle("sbatch", "/proj", ["--parsable", "--wrap", "true"], box_env, lambda q: SCRIPT)
+    assert code == 0, err
+    files = {"group.txt": "--wrap a\n--wrap b\n"}
+    ask = lambda q: files[base64.b64decode(q.partition(" path ")[2]).decode()]      # noqa: E731
+    code, out, err = broker.handle("sbatch", "/proj", ["--parsable", "--group", "group.txt"], box_env, ask)
+    assert code == 0, err
+    for d in folders(broker):
+        text = (d / "env").read_text()
+        assert "KEPT" in text and "ALL_PROXY" in text and "https_proxy_note" in text
+        names = [line.split("=", 1)[0].replace("export ", "") for line in text.splitlines()]
+        assert not set(names) & set(R.BOX_ENV), names
+    # a box that set the variable to something else keeps its own value
+    broker.handle("sbatch", "/proj", ["--parsable", "--wrap", "true"], [("https_proxy", "http://mine:8080")], lambda q: SCRIPT)
+    assert "http://mine:8080" in (folders(broker)[-1] / "env").read_text()
+
