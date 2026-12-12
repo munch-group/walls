@@ -1,6 +1,6 @@
 # Plan: walls for people who do not configure it
 
-Status: reviewed twice (security; use and correctness), 2026-12-12. Both said: build with changes. The section "After the reviews" is what is built, in the order given there; where it differs from the text after it, it wins.
+Status: release A is built and run on a compute node (2026-12-12, `TESTED.md`); B and C are not built. Reviewed twice (security; use and correctness), 2026-12-12. Both said: build with changes. The section "After the reviews" is what is built, in the order given there; where it differs from the text after it, it wins.
 
 ## After the reviews
 

@@ -33,6 +33,8 @@ written. They run walls from this checkout's `src` with `python -P`.
     python test/cluster/requeue.py DIR        # a job from a box is not requeued into a second run (one test job)
     python test/cluster/sharedpid.py DIR frontend|node   # no Slurm access in a box that shares the host's processes (fresh DIR)
     python test/cluster/info.py DIR [CLAUDE_HOME [IMAGE]]   # what a box is told about itself: /walls/info and the instructions file (fresh DIR)
+    python test/cluster/presets.py DIR [NAME ...]   # which hosts pip, pixi, conda, git and the Claude installer ask for under the relay (fresh DIR)
+    python test/cluster/setupnet.py DIR       # setup with a limited network, Claude Code installed under the relay, the presets (fresh DIR)
     python test/cluster/usual.py DIR          # prompt, window size, Ctrl-C, Ctrl-Z, TERM and HUP still work
 
 The rules they follow are in `OPEN-ITEMS-PLAN.md`, section S. What was run

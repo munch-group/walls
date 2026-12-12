@@ -1405,3 +1405,51 @@ Before the design, same day: a box can write under `/etc`, `/opt` and `/`
 boxes of one folder; a write beside the walled folder answers "Read-only
 file system"; the host's `walls` is on the box `PATH`.
 
+## Presets and a setup with a limited network (2026-12-12)
+
+Which hosts the tools ask for (`test/cluster/presets.py`, compute node,
+test `WALLS_HOME`, through the site's proxy): each tool was run under the
+relay with an empty list, what the relay refused was added, and the tool
+run again until it worked.
+
+- `pixi add` from conda-forge and from bioconda: `conda.anaconda.org`.
+  `pixi add --pypi` also asked for `conda-mapping.prefix.dev` and
+  `pypi.org`.
+- `conda create` (the host's conda, with its `defaults` channel):
+  `repo.anaconda.com`, `repo.anaconda.cloud`; it also asked for
+  `public.telemetry.anaconda.com` and worked without it.
+- GitHub: clone and `ls-remote` `github.com`; a raw file
+  `raw.githubusercontent.com`; a release download
+  `release-assets.githubusercontent.com`; a source archive
+  `codeload.github.com`; the API `api.github.com` (which then answered 403
+  by itself, the rate limit of a shared address).
+- The Claude Code installer: `claude.ai` and `downloads.claude.ai`; it
+  also asked for `registry.npmjs.org` and `api.anthropic.com` and worked
+  without them. `claude update` and `claude -p` (no login) needed nothing
+  more. `platform.claude.com` is in the preset from Anthropic's list of
+  required hosts; a login under the relay was not tried.
+- `pip` and `uv`: asked for `pypi.org`, and failed with it allowed.
+  `pypi.org` did not answer from this cluster that day, from a compute
+  node through the proxy and from the front end directly, outside walls
+  too. So the `python` preset (the two hosts PyPI serves from) was not
+  tried to the end. No R in the test box.
+
+A first form of this run said the installer "works" with nothing allowed:
+`curl ... | bash` ends well when the download is refused. walls' own
+install script had the same flaw (fixed, 0.4.7).
+
+The whole way (`test/cluster/setupnet.py`, same day): holds, 12 of 12.
+Before setup a start says that the network was never chosen.
+`walls setup --network packages --yes` set the relay with the presets
+`claude`, `python` and `conda` and installed Claude Code in a box under
+it, without a question. `walls net list` and `walls doctor` showed it. In
+a box Claude Code ran and the info file named the preset that was not on
+the list. `walls claude update` ran under the relay. `pixi add` worked.
+`git clone` from GitHub was refused; `walls net log --summary` named
+`github.com` as part of the preset `github`, and
+`registry.npmjs.org` as asked for by the installer and not needed, and
+proposed the preset only. `walls net allow github` asked, added nothing
+on Enter, refused `127.0.0.1:8888`, and added the preset on a yes; the
+next box cloned; after `walls net remove github` the next box was
+refused again.
+
