@@ -1,7 +1,7 @@
 # Plan: what is left before a release
 
-Written 2026-12-12. State of `main`: 12 commits ahead of the last
-version bump (`c64022a`, 0.4.1), none pushed; 808 unit tests pass on
+Written 2026-12-12. State of `main`: the work since the last version
+bump (`c64022a`, 0.4.1) is committed and not pushed; 808 unit tests pass on
 Python 3.9, 3.10 and 3.13. The last tag is `v0.3.4`; 0.4.0 was never
 tagged. This plan lists what stands between that state and a tag, in the
 order to do it. Items are removed here as they are done; what is found on
@@ -84,7 +84,7 @@ They change what the steps below do. A recommendation is given for each.
    25.11 untested, what cannot be run for real here. Nothing to build.
 
 9. **Untracked files in the tree** (`feature.md`, `token-feature.md`,
-   `group-submission.md`, `walls-limits-proposal.md`): the owner's;
+   `group-submission.md`): the owner's;
    decide whether they are committed, ignored or left out. The plan files
    (`LIMITS-PLAN.md`, `SLURM-PLAN.md`, `OPEN-ITEMS-PLAN.md`,
    `RELAY-PLAN.md`, this file) are in the repository and are not part of
