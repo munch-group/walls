@@ -2,6 +2,11 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## 0.4.7 (not yet released)
+
+- `walls setup` and `walls claude install` no longer say that Claude Code is installed when the installer's download failed (a refused or failed download ended as a success); they look for the program.
+- With `apptainer.network = relay`, the refusal on a host that gives a box no process list of its own (a cluster front end) names `srun --pty walls` and no longer the ways around it, and the relay's own refusal no longer suggests setting the network to `host`.
+
 ## 0.4.6 (2026-12-12)
 
 - Claude Code with a login was run in a box with the instructions file of 0.4.5: asked to fetch a host that is not on the relay's list, it read `/walls/info/info.txt`, named the limit and stopped; with the host's network it fetched the page. This was listed as not yet tried in 0.4.5.

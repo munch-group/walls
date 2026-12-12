@@ -93,6 +93,8 @@ class Launch:
     #: What the box is told about itself (`walls.info`): the text of
     #: ``/walls/info/info.txt``, the folder in ``WALLS_HOME`` it is mounted
     #: from (made by `write_info`), and the setting ``claude.instructions``.
+    #: The setting ``apptainer.network`` the launch was built with.
+    network: str = "host"
     info_text: str = ""
     info_dir: Optional[Path] = None
     instructions: bool = False
@@ -812,6 +814,7 @@ def build_command(
         left_out=left_out,
         allow_writable_install=bool(cfg.get("install", {}).get("allow_writable", False)),
         allow_shared_keyring=bool(cfg.get("launch", {}).get("allow_shared_keyring", False)),
+        network=network,
         info_text=info_text,
         info_dir=info_dir,
         instructions=instructions,
@@ -845,6 +848,14 @@ def seed_record() -> None:
     except (OSError, ConfigError):
         pass
 
+
+#: The same for a box with a limited network (``apptainer.network = relay``): the
+#: ways around a private process namespace are not named, because the relay is
+#: refused without one and the next advice would be to give up the limit.
+NO_PRIVATE_PID_RELAY = (
+    "Start walls on a compute node: 'srun --pty walls'. This host does not let a box have its own "
+    "process list (typical for a cluster front end), and a box whose network is limited "
+    "(apptainer.network is 'relay') is not started without one.")
 
 #: Why a box with its own process namespace cannot be started on this host.
 NO_PRIVATE_PID = (
@@ -1015,7 +1026,7 @@ def prepare(launch: Launch) -> None:
         raise LaunchError(f"the image {launch.image} is not a file of its own (a link or a folder); "
                           "the box is not started")
     if launch.private_pid and private_pid_supported() is False:
-        raise LaunchError(NO_PRIVATE_PID)
+        raise LaunchError(NO_PRIVATE_PID_RELAY if launch.network == "relay" else NO_PRIVATE_PID)
     # The last look before Apptainer: time has passed since the command was
     # built (the host's bash was asked for aliases, an image was probed), and
     # other boxes run meanwhile.  Every folder to mount must still be its own
@@ -1117,8 +1128,8 @@ def descendants(pid: int, helpers: bool = False) -> List[int]:
 RELAY_SHARED_PID = (
     "apptainer.network is 'relay', and this box would share the host's processes (--no-private-pid, or "
     "apptainer.private_pid false). Such a box could signal the relay, so walls does not start it. Start the "
-    "box on a host where it gets a process namespace of its own, a compute node for example "
-    "('srun --pty walls'), or set apptainer.network to 'host' or 'none'.")
+    "box on a host where it gets a process namespace of its own, a compute node for example: "
+    "'srun --pty walls'.")
 
 
 def start_guard() -> Tuple[Optional[subprocess.Popen], int]:

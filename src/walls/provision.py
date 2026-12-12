@@ -28,7 +28,9 @@ from .launch import (
 
 #: Official Claude Code installer, run inside a box with HOME = the box home folder.
 INSTALL_SCRIPT = "curl -fsSL https://claude.ai/install.sh | bash"
-INSTALL_SCRIPT = f'f=`mktemp` ; {INSTALL_SCRIPT} > "$f" 2>&1 || cat "$f"'
+# pipefail: a download that fails gives bash nothing to run, which bash calls success.
+# What the installer printed is shown only when it failed, and its failure is kept.
+INSTALL_SCRIPT = f'set -o pipefail; f=`mktemp`; {INSTALL_SCRIPT} > "$f" 2>&1 || {{ rc=$?; cat "$f"; exit $rc; }}'
 
 BASHRC_STUB = """\
 # Shared by all walls boxes (this folder is $HOME inside every box).

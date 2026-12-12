@@ -74,6 +74,7 @@ def test_the_proxy_variables_are_left_out(env: dict) -> None:
 def test_the_installer_needs_a_flag_and_a_yes(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     ran = []
     monkeypatch.setattr(P, "install_claude", lambda cfg: ran.append(cfg["apptainer"]["network"]) or 0)
+    monkeypatch.setattr(P, "claude_installed", lambda cfg, user=None: bool(ran))     # there once the stand-in ran
     monkeypatch.setattr(P, "update_claude", lambda cfg: ran.append(cfg["apptainer"]["network"]) or 0)
     run = CliRunner().invoke
     assert run(walls, ["config", "set", "apptainer.network", "none", "--global"]).exit_code == 0

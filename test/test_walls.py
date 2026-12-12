@@ -941,6 +941,7 @@ def test_setup_and_claude_commands_can_run_without_private_pid(env, fake_pull, m
     monkeypatch.setattr(L, "private_pid_supported", lambda: False)
     seen = []
     monkeypatch.setattr(P, "supervise", lambda argv, **kw: seen.append(argv) or 0)
+    monkeypatch.setattr(P, "claude_installed", lambda cfg, user=None: bool(seen))    # there once the stand-in ran
 
     r = CliRunner().invoke(walls, ["setup", "--yes"])
     assert r.exit_code != 0 and "'walls setup --no-private-pid'" in r.output, r.output
@@ -1446,3 +1447,19 @@ def test_doctor_a_skipped_path_folder_is_a_note_not_a_failure(env, monkeypatch):
     (skipped,) = [line for line in lines if "skipped /home/u/.local/bin" in line]
     (other,) = [line for line in lines if "another warning of the launch" in line]
     assert "FAIL" not in skipped and "FAIL" in other
+
+
+def test_an_installer_that_installed_nothing_is_not_a_success(env, monkeypatch):
+    """A refused download gave bash nothing to run, and walls said "installed"."""
+    from walls import provision as P
+    from walls.launch import NO_PRIVATE_PID_RELAY, RELAY_SHARED_PID
+
+    assert P.INSTALL_SCRIPT.startswith("set -o pipefail;") and "exit $rc" in P.INSTALL_SCRIPT
+    monkeypatch.setattr(P, "install_claude", lambda cfg: 0)          # ended well, wrote nothing
+    r = CliRunner().invoke(walls, ["claude", "install"])
+    assert r.exit_code != 0 and "Claude Code is not there" in r.output and "is installed at" not in r.output
+    # the refusals of a box with a limited network name the compute node and no way around
+    for text in (NO_PRIVATE_PID_RELAY, RELAY_SHARED_PID):
+        assert "srun --pty walls" in text and "'host'" not in text and "private_pid false --global" not in text
+    assert "--no-private-pid'" not in NO_PRIVATE_PID_RELAY
+

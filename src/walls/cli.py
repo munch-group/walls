@@ -22,7 +22,7 @@ from . import images as I
 from . import provision as P
 from . import hostenv
 from . import walled as W
-from .launch import (NO_PRIVATE_PID, Launch, LaunchError, build_command, check_image, execute,
+from .launch import (NO_PRIVATE_PID, NO_PRIVATE_PID_RELAY, Launch, LaunchError, build_command, check_image, execute,
                      mount_problem, own_keyring, seed_record)
 
 _FOLDER_HELP = "Apply to the folder DIR instead of the current folder."
@@ -647,7 +647,7 @@ def _admin_cfg(private_pid: Optional[bool]) -> C.Config:
 def _fail_box(exc: LaunchError, command: str) -> None:
     """Fail with *exc*, naming *command* where the advice names plain ``walls``."""
     msg = str(exc)
-    if msg == NO_PRIVATE_PID:
+    if msg in (NO_PRIVATE_PID, NO_PRIVATE_PID_RELAY):
         msg = (msg.replace("'srun --pty walls'", f"'srun --pty {command}'")
                   .replace("'walls --no-private-pid'", f"'{command} --no-private-pid'"))
     _fail(msg)
@@ -760,6 +760,10 @@ def _install_claude(cfg: C.Config) -> int:
         f"which is {claude_home} on this machine, not your own home folder.\n"
     )
     rc = P.install_claude(cfg)
+    if rc == 0 and not P.claude_installed(cfg):
+        # the installer's own word is not enough: it also ends well when it was given nothing to run
+        click.echo("The installer ended without an error, but Claude Code is not there.", err=True)
+        rc = 1
     if rc == 0:
         click.echo(
             f"\nClaude Code is installed at {P.claude_binary(cfg)}\n"
