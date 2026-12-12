@@ -67,9 +67,8 @@ def part_setup():
     code, out, err = walls("doctor")
     bad = [line for line in out.splitlines() if "FAIL" in line]
     warn = [line.strip()[:200] for line in out.splitlines() if line.strip().startswith("warn")]
-    # one failure is expected for a user with ~/.local/bin on PATH: it cannot be mounted over the box home's own
-    report("walls doctor after it: no failure but the skipped ~/.local/bin",
-           all(".local/bin would hide" in line for line in bad), "\n".join(bad + warn))
+    # a skipped ~/.local/bin (it cannot be mounted over the box home's own) is a note, not a failure
+    report("walls doctor after it: no failure", not bad, "\n".join(bad + warn))
     code, out, err = walls("--", "bash", "-c", "claude --version; . /etc/os-release; echo os=$VERSION_ID; date +%Z; "
                                                "command -v pixi >/dev/null && pixi --version")
     report("in a box of the default image: Claude Code runs, the release is the pinned one, a host PATH program runs",

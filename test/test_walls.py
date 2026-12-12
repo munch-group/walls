@@ -1425,3 +1425,24 @@ def test_the_guard_does_nothing_after_a_normal_end(tmp_path):
             break
         time.sleep(0.1)
     assert marker.exists()
+
+
+def test_doctor_a_skipped_path_folder_is_a_note_not_a_failure(env, monkeypatch):
+    """~/.local/bin on the host PATH is left out on an ordinary setup: nothing is wrong with it."""
+    from walls import provision as P
+    real = P.build_command
+
+    def build(*args, **kw):
+        launch = real(*args, **kw)
+        launch.warnings.append("host PATH: skipped /home/u/.local/bin: it would hide .local in the box home")
+        launch.warnings.append("another warning of the launch")
+        return launch
+
+    monkeypatch.setattr(P, "build_command", build)
+    monkeypatch.chdir(env["proj"])
+    # the test folder is under /tmp, which cannot be mounted at its own path
+    assert CliRunner().invoke(walls, ["config", "set", "mounts.workdir", "/work", "--global"]).exit_code == 0
+    lines = CliRunner().invoke(walls, ["doctor"]).output.splitlines()
+    (skipped,) = [line for line in lines if "skipped /home/u/.local/bin" in line]
+    (other,) = [line for line in lines if "another warning of the launch" in line]
+    assert "FAIL" not in skipped and "FAIL" in other

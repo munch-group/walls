@@ -414,7 +414,10 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
                            "launch.allow_shared_keyring true --global")
                         + " The checks that run a program of the image were left out."))
         for w in launch.warnings:
-            out.append((False, w))
+            # A folder of the host PATH that is left out is dealt with: a note.  Its programs are
+            # missing in a box, nothing else; on most hosts ~/.local/bin is one (it would hide the
+            # box home's own, where Claude Code is installed).
+            out.append((None if w.startswith("host PATH: skipped ") else False, w))
         for line in launch.left_out:
             out.append((None, f"host programs: {line}"))
         unused = hostenv.ignored()
