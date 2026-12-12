@@ -9,46 +9,48 @@ on:
 
 jobs:
 
-  create_changelog_and_release_with_new_tag:
-
-    runs-on: ubuntu-latest
-    
-    permissions:
-        contents: write
-        pull-requests: write
-        repository-projects: write
-
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v3
-
-      - name: Update CHANGELOG
-        id: changelog
-        uses: requarks/changelog-action@v1
-        with:
-          token: ${{ github.token }}
-          tag: ${{ github.ref_name }}
-          includeInvalidCommits: true
-          reverseOrder: true
-          useGitmojis: false
-          excludeTypes: build,docs,other,style
-
-      - name: Create Release
-        uses: ncipollo/release-action@v1.12.0
-        with:
-          allowUpdates: true
-          draft: false
-          makeLatest: true
-          name: ${{ github.ref_name }}
-          body: ${{ steps.changelog.outputs.changes }}
-          token: ${{ github.token }}
-
-      - name: Commit CHANGELOG.md
-        uses: stefanzweifel/git-auto-commit-action@v4
-        with:
-          branch: main
-          commit_message: 'docs: update CHANGELOG.md for ${{ github.ref_name }} [skip ci]'
-          file_pattern: CHANGELOG.md
+  # Switched off: this job rewrote CHANGELOG.md on main at every tag (and made the GitHub release),
+  # which the changelog kept by hand does not survive.
+  # create_changelog_and_release_with_new_tag:
+  #
+  #   runs-on: ubuntu-latest
+  #
+  #   permissions:
+  #       contents: write
+  #       pull-requests: write
+  #       repository-projects: write
+  #
+  #   steps:
+  #     - name: Checkout Code
+  #       uses: actions/checkout@v3
+  #
+  #     - name: Update CHANGELOG
+  #       id: changelog
+  #       uses: requarks/changelog-action@v1
+  #       with:
+  #         token: ${{ github.token }}
+  #         tag: ${{ github.ref_name }}
+  #         includeInvalidCommits: true
+  #         reverseOrder: true
+  #         useGitmojis: false
+  #         excludeTypes: build,docs,other,style
+  #
+  #     - name: Create Release
+  #       uses: ncipollo/release-action@v1.12.0
+  #       with:
+  #         allowUpdates: true
+  #         draft: false
+  #         makeLatest: true
+  #         name: ${{ github.ref_name }}
+  #         body: ${{ steps.changelog.outputs.changes }}
+  #         token: ${{ github.token }}
+  #
+  #     - name: Commit CHANGELOG.md
+  #       uses: stefanzweifel/git-auto-commit-action@v4
+  #       with:
+  #         branch: main
+  #         commit_message: 'docs: update CHANGELOG.md for ${{ github.ref_name }} [skip ci]'
+  #         file_pattern: CHANGELOG.md
 
 
   conda_deployment_with_new_tag:
