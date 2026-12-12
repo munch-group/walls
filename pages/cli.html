@@ -135,6 +135,7 @@ ul.task-list li input[type="checkbox"] {
   <li><a href="#walls-doctor" id="toc-walls-doctor" class="nav-link" data-scroll-target="#walls-doctor"><code>walls doctor</code></a></li>
   <li><a href="#walls-image" id="toc-walls-image" class="nav-link" data-scroll-target="#walls-image"><code>walls image</code></a></li>
   <li><a href="#walls-job-run" id="toc-walls-job-run" class="nav-link" data-scroll-target="#walls-job-run"><code>walls job-run</code></a></li>
+  <li><a href="#walls-net" id="toc-walls-net" class="nav-link" data-scroll-target="#walls-net"><code>walls net</code></a></li>
   <li><a href="#walls-push" id="toc-walls-push" class="nav-link" data-scroll-target="#walls-push"><code>walls push</code></a></li>
   <li><a href="#walls-run" id="toc-walls-run" class="nav-link" data-scroll-target="#walls-run"><code>walls run</code></a></li>
   <li><a href="#walls-setup" id="toc-walls-setup" class="nav-link" data-scroll-target="#walls-setup"><code>walls setup</code></a></li>
@@ -235,18 +236,22 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <td>Run a job submitted from a box (called by the job itself, not by hand).</td>
 </tr>
 <tr class="even">
+<td><a href="#walls-net"><code>walls net</code></a></td>
+<td>Look at what the network relay refused.</td>
+</tr>
+<tr class="odd">
 <td><a href="#walls-push"><code>walls push</code></a></td>
 <td>Push BRANCH of a walled repository without running git in it.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><a href="#walls-run"><code>walls run</code></a></td>
 <td>Start a box in the current folder: <code>walls [DIRS...] [-- CMD...]</code>.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><a href="#walls-setup"><code>walls setup</code></a></td>
 <td>One-time setup: folders, config file, default image and Claude Code.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><a href="#walls-slurm"><code>walls slurm</code></a></td>
 <td>Look at the jobs that boxes have submitted to Slurm.</td>
 </tr>
@@ -346,6 +351,7 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
   path.parents             (global only)
   install.allow_writable   (global only)
   launch.allow_shared_keyring   (global only)
+  claude.instructions      (tell Claude Code in a box that it is in one; default true)
   push.allow_old_git            (global only)
   slurm.enabled, slurm.max_jobs, slurm.max_submissions_per_day,
   slurm.max_time, slurm.max_cpus, slurm.max_mem, slurm.max_array,
@@ -798,6 +804,54 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <pre class="console"><code>walls job-run [OPTIONS] SPEC_DIR</code></pre>
 <p>Run a job submitted from a box (called by the job itself, not by hand).</p>
 <p>Takes <code>SPEC_DIR</code>.</p>
+</section>
+<section id="walls-net" class="level3">
+<h3 class="anchored" data-anchor-id="walls-net"><code>walls net</code></h3>
+<pre class="console"><code>walls net [OPTIONS] COMMAND [ARGS]...</code></pre>
+<p>Look at what the network relay refused.</p>
+<p>With apptainer.network = relay a box reaches only the hosts of network.allow. What a box asked for and did not get is recorded in ~/.walls/net/relay.log.</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Subcommand</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="#walls-net-log"><code>walls net log</code></a></td>
+<td>Show what boxes asked the network relay for and did not get.</td>
+</tr>
+</tbody>
+</table>
+<section id="walls-net-log" class="level4">
+<h4 class="anchored" data-anchor-id="walls-net-log"><code>walls net log</code></h4>
+<pre class="console"><code>walls net log [OPTIONS]</code></pre>
+<p>Show what boxes asked the network relay for and did not get.</p>
+<p>One line per refusal: the time, the status answered, the target as host:port, the reason, and the walled folder of the box. A target is recorded once per box, and nothing of a connection that was made. To let boxes reach a target: walls config add network.allow HOST:PORT --global</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Option</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>-n, --last INTEGER RANGE</code></td>
+<td>Show this many of the latest entries. [default: 30; x&gt;=1]</td>
+</tr>
+<tr class="even">
+<td><code>--here</code></td>
+<td>Show only what boxes of the current folder were refused.</td>
+</tr>
+</tbody>
+</table>
+</section>
 </section>
 <section id="walls-push" class="level3">
 <h3 class="anchored" data-anchor-id="walls-push"><code>walls push</code></h3>
