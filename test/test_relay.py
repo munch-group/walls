@@ -18,6 +18,12 @@ from walls.cli import walls
 from walls.launch import LaunchError, build_command
 
 
+@pytest.fixture(autouse=True)
+def unfinished_relay(monkeypatch):
+    """The relay is not released yet: the setting is accepted only with this switch."""
+    monkeypatch.setenv(C.RELAY_SWITCH, "1")
+
+
 # --- reading targets and requests ------------------------------------------
 
 @pytest.mark.parametrize("text,expected", [
@@ -425,3 +431,17 @@ def test_downloads_need_the_flag(env: dict) -> None:
     run(walls, ["config", "set", "apptainer.network", "relay", "--global"])
     said = run(walls, ["claude", "install"])
     assert said.exit_code != 0 and "--with-network" in said.output and "'relay'" in said.output
+
+
+def test_the_setting_is_refused_in_a_release(tmp_path, monkeypatch):
+    """Without the switch: not by 'config set', not from a configuration file."""
+    monkeypatch.delenv(C.RELAY_SWITCH)
+    monkeypatch.setenv("WALLS_HOME", str(tmp_path / "home"))
+    result = CliRunner().invoke(walls, ["config", "set", "apptainer.network", "relay", "--global"])
+    assert result.exit_code != 0 and "not available in this release" in result.output
+    written = tmp_path / "config.toml"                  # written by hand, or by an earlier walls
+    written.write_text('[apptainer]\nnetwork = "relay"\n')
+    with pytest.raises(C.ConfigError, match="not available in this release"):
+        C.load_raw(written)
+    result = CliRunner().invoke(walls, ["config", "set", "apptainer.network", "none", "--global"])
+    assert result.exit_code == 0, result.output

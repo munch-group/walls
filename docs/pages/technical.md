@@ -238,6 +238,22 @@ counts are kept per folder under a cap for all your folders. After each
 submission the broker reads the job back from Slurm, and stops it before
 it runs if Slurm gave it more than the limits allow.
 
+**Several jobs together.** `sbatch --group FILE` submits the `sbatch`
+lines of a file, all or none. The file and the scripts are read by the
+program in the box and sent to the broker, as a single script is; the
+broker opens no file a box names. Every line passes the same checks as a
+single submission, and the lines together are held against the counts,
+before anything is submitted. The broker then submits each line held,
+under the same lock as a single submission and for at most six minutes,
+reads each job back, and releases all of them with one command. When a
+line fails on the way, the jobs before it are given up in the ledger, so
+that their scripts never run, and cancelled; they were held, so none had
+started. Each still counts as a submission. `%N` in `--dependency` names
+the job of line N. The broker puts that job's id in when it submits the
+line, and refuses the number it uses in between when the box writes it
+itself. A job that stays held because walls ended before the release
+counts as live for 30 minutes and is then given up by the next count.
+
 **What a box learns.** `squeue` and `sacct` show your own jobs only, with
 fields from a list: no command, working folder, script, output path or
 comment, in the table and in `--json` alike. `scancel`, `scontrol show

@@ -982,8 +982,7 @@ def config() -> None:
       paths.home, paths.work, paths.images   (global only)
       image.default, image.source, image.source_name
       apptainer.binary, apptainer.private_pid, apptainer.extra_args
-      apptainer.network        (global only: host, none or relay)
-      network.allow            (global only: host:port a box may reach with apptainer.network relay)
+      apptainer.network        (global only: host or none)
       mounts.ro, mounts.rw, mounts.workdir
       shell.import_aliases, shell.import_color_aliases, shell.prompt,
       shell.prompt_prefix, shell.env_pass
