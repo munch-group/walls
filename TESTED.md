@@ -46,8 +46,24 @@ their owner releases both, after which the priority is 52834 and the
 reasons are `None` and `Dependency`. walls asks for the priority (0 is
 held), in one `squeue` call for all jobs with an old mark.
 `test/cluster/group.py` run again after these fixes (12671467, 12671468):
-the same five results. Not run for real: a group whose walls ends between
-submitting and releasing, which takes the 30 minutes of the mark.
+the same five results.
+
+walls killed between submitting and releasing a group:
+`python test/cluster/deadbroker.py DIR` on a compute node, 35 minutes. A
+stand-in `scontrol` (through `slurm.bin_dir`) stopped at `release`, and
+walls was killed there with KILL.
+
+- The two jobs of the group (12678136, 12678137, the second with
+  `afterok:%1`) existed, pending with `JobHeldUser` and priority 0, with
+  their marks and no claim; `walls-limits` in another box went from
+  `jobs_left=4` to `jobs_left=2`.
+- After 15 minutes: the same.
+- After 31 minutes a `walls-limits` gave both up (claims `abandoned`) and
+  showed `jobs_left=4`; Slurm still listed them, held.
+- The next `sbatch` from a box cancelled both; neither script had run.
+
+A first attempt put the stand-in on `PATH`, where walls does not look
+for the Slurm commands; that group ran to its end as any group does.
 
 ## 2026-12-12: a box across midnight UTC (plan B1)
 

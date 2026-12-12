@@ -36,14 +36,7 @@ Taken by the owner on 2026-12-12, except R4.
    command line page is as the code has it; the API pages were
    regenerated; the whole site renders.
 
-4. **The dead broker, for real (after R5).** A script in `test/cluster/`:
-   a box submits a group and its walls is killed (by recorded pid) after
-   the lines are submitted and before the release; this needs a hook to
-   stop at that point, or a stand-in `scontrol` that blocks. Then: the
-   jobs are held and counted; 30 minutes later a count from another box
-   gives them up, the next submission cancels them, and the count of live
-   jobs is back. Two test jobs, held, so nothing runs. Record in
-   `TESTED.md`.
+4. **The dead broker, for real: done 2026-12-12**, it holds (`TESTED.md`).
 
 5. **One clean run of everything on the release commit.**
    `pixi run test-all`; then on a compute node `group.py`, `limits.py`
