@@ -235,12 +235,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </header>
 
 
-<p><code>walls</code> is a tool made for the <a href="https://genome.au.dk">GenomeDK</a> SLURM cluster that “walls off” the current folder from the remaining file system so Claude Code (or any other command) cannot write to files in other folders. It does this by launching an <a href="https://apptainer.org">Apptainer</a> container where only the current folder is writable. Your home is replaced by <code>~/.walls/home</code>, shared by every container, holding the dedicated Claude Code installation and login. <code>/tmp</code> is private to the container and thrown away when it closes. Nothing else is mounted and host processes are neither visible nor signalable. <code>walls</code> makes an effort to make itself as transparent as possible:</p>
+<p><code>walls</code> is a tool made for the <a href="https://genome.au.dk">GenomeDK</a> SLURM cluster that “walls off” the current folder from the remaining file system so Claude Code (or any other command) cannot write to files in other folders. It does this by launching an <a href="https://apptainer.org">Apptainer</a> container where only the current folder is writable. Your home is replaced by <code>~/.walls/home</code>, shared by every container, holding the dedicated Claude Code installation and login. <code>/tmp</code> is private to the containers of one folder and is not the host’s <code>/tmp</code>. Nothing else is mounted and host processes are neither visible nor signalable. <code>walls</code> makes an effort to be as transparent as possible:</p>
 <ul>
-<li>The folder you started in is has the same permissions as it has on the host.</li>
-<li>Paths in your PATH are mounted read-only unless they mask paths in the container. So most installed packages and tools work as expected (as long as glibc and other libraries in the linux image are at least as new as those on the host).</li>
-<li>Nested empty read-only folders reconstructs folder structure to make <code>pwd</code> return the right path inside the container.</li>
-<li>Aliases from ~/.bashrc are captured.</li>
+<li>The folder you started in has the same permissions as it has on the host.</li>
+<li>The folders in your <code>PATH</code> are mounted read-only unless they mask paths in the container. So most installed packages and tools work as expected (as long as glibc and other libraries in the Linux image are at least as new as those on the host).</li>
+<li>Nested, empty, read-only folders reconstruct the folder structure, so that <code>pwd</code> returns the right path inside the container.</li>
+<li>Aliases from <code>~/.bashrc</code> are carried over.</li>
 </ul>
 <section id="installation" class="level2">
 <h2 class="anchored" data-anchor-id="installation">Installation</h2>
@@ -248,10 +248,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">pip</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">conda</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" role="tab" aria-controls="tabset-1-3" aria-selected="false" href="">pixi</a></li></ul>
 <div class="tab-content">
 <div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">pip</span> install git+https://github.com/munch-group/walls</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">pip</span> install walls</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">conda</span> install <span class="at">-c</span> munch-group walls   <span class="co"># once released</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">conda</span> install <span class="at">-c</span> munch-group walls</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-3" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-3-tab">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">pixi</span> workspace channel add munch-group</span>
@@ -262,7 +262,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="quick-start" class="level2">
 <h2 class="anchored" data-anchor-id="quick-start">Quick start</h2>
-<p>The one-time setup command creates the <code>~/.walls</code> folder, pulls the default linux image, makes a dedicated install of Claude Code for use with <code>walls</code>:</p>
+<p>The one-time setup command creates the <code>~/.walls</code> folder, pulls the default Linux image, and makes a dedicated install of Claude Code for use with <code>walls</code>:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> walls setup <span class="at">--yes</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Now you can <code>cd</code> to the folder you want to work in and run a shell in the default container:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--pty</span> walls  <span class="co"># opens a bash shell in a container; the folder is at the same path</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -271,9 +271,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="claude-code" class="level2">
 <h2 class="anchored" data-anchor-id="claude-code">Claude Code</h2>
-<p>Walls is made to run Claude Code safely. If you add the line below to your <code>~/.bashrc</code>, <code>claude</code> always runs inside <code>walls</code>:</p>
+<p><code>walls</code> is made to run Claude Code safely. If you add the line below to your <code>~/.bashrc</code>, <code>claude</code> always runs inside <code>walls</code>:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="bu">alias</span> claude=<span class="st">'srun -t 7-00:00:00 --mem-per-cpu 8G -J claude-$(date +"%F-%H:%M:%S") --pty walls -- claude'</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>Replace <code>claude</code> with <code>pixi run claude</code> to run <code>claude</code> in a pixi environment defined in the folder. To run your walled claude under a particular Slurm account, you run <code>SLURM_ACCOUNT=account-name claude</code>, or add <code>export SLURM_ACCOUNT=account-name</code> to your <code>~/.bashrc</code>.</p>
+<p>Replace <code>claude</code> with <code>pixi run claude</code> to run <code>claude</code> in a pixi environment defined in the folder. To run your walled <code>claude</code> under a particular Slurm account, run <code>SLURM_ACCOUNT=account-name claude</code>, or add <code>export SLURM_ACCOUNT=account-name</code> to your <code>~/.bashrc</code>.</p>
 <section id="what-claude-is-told-about-the-box" class="level3">
 <h3 class="anchored" data-anchor-id="what-claude-is-told-about-the-box">What Claude is told about the box</h3>
 <p>Claude in a box knows that it is in one. walls puts a short file where Claude Code reads instructions for every session (<code>/etc/claude-code/CLAUDE.md</code> in the box). It says that this is a walls box and that <code>/walls/info/info.txt</code> holds what the box allows. That file is written at each start from the settings in force: which folders can be written, which hosts can be reached, whether Slurm commands work, why <code>git push</code> does not, and the command you would run on the host to allow more. So Claude can tell you “this needs <code>github.com:443</code> on the list” instead of trying one thing after another.</p>
@@ -292,16 +292,16 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="settings" class="level2">
 <h2 class="anchored" data-anchor-id="settings">Settings</h2>
 <p>Settings live in <code>~/.walls/config.toml</code>, and can be set per folder (default) or globally:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config add mounts.ro /faststorage/project/ref   <span class="co"># only walls run in current folder</span></span>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config add mounts.ro /faststorage/project/ref   <span class="co"># only for walls run in the current folder</span></span>
 <span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set mounts.workdir /work <span class="at">--global</span>        <span class="co"># for walls run in all folders</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>Folder settings takes precedence over global ones. To see the effective settings in a folder:</p>
+<p>Folder settings take precedence over global ones. To see the effective settings in a folder:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config show <span class="at">--effective</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 <section id="shell-in-a-box" class="level2">
 <h2 class="anchored" data-anchor-id="shell-in-a-box">Shell in a box</h2>
-<p>To run a shell with write access only the currennt folder, run:</p>
+<p>To run a shell with write access to only the current folder, run:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--pty</span> walls</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>You can of course add extra options to both<code>srun</code> and <code>walls</code>. To allow the shell to run for (at most) eight hours in the “shared-project” account, with 8g memory, and with additional read-only access to <code>/faststorage/project/shared-project/data</code>, you would run:</p>
+<p>You can of course add extra options to both <code>srun</code> and <code>walls</code>. To allow the shell to run for (at most) eight hours in the “shared-project” account, with 8 GB of memory, and with additional read-only access to <code>/faststorage/project/shared-project/data</code>, you would run:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--time</span> 08:00:00 <span class="at">--mem</span> 8g <span class="at">--account</span> shared-project <span class="at">--pty</span> walls <span class="at">--ro</span> /faststorage/project/shared-project/data</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <blockquote class="blockquote">
 <p>The wall protects what is <em>outside</em> the folder, not the folder from what happens in it. After a container has worked somewhere, treat the folder’s contents as untrusted code: review <code>git status</code> and <code>git diff</code> before you run anything from it on the host.</p>
@@ -309,7 +309,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="walled-git-repos" class="level2">
 <h2 class="anchored" data-anchor-id="walled-git-repos">Walled git repos</h2>
-<p>The wall protects what is <em>outside</em> the folder, not the folder from what happens in it. After a container has worked somewhere, treat the folder’s contents as untrusted code: review <code>git status</code> and <code>git diff</code> before you run anything from it on the host.</p>
 <p>A box can write <code>.git/config</code> and <code>.git/hooks</code> of the repository in the walled folder, and git runs what they name. So do not run git there on the host. Push with walls instead:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> push <span class="at">--setup</span> git@github.com:you/project.git   <span class="co"># once per folder</span></span>
 <span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> push my-branch                                <span class="co"># shows what would be pushed, then asks</span></span>
@@ -325,7 +324,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>The one entry above is what Claude Code needs to run and answer in a box under <code>relay</code>. For <code>git</code> over https, add the host of the repository, such as <code>github.com:443</code>.</p>
 <p>With <code>none</code>, a box and the jobs it submits have no network at all. The Slurm commands in a box keep working.</p>
 <p>With <code>relay</code>, a box has no network either, but can make connections to the entries of <code>network.allow</code>, each a host and a port. walls runs a relay on the host for this and points the box’s proxy variables at it, so programs that use an HTTP proxy, such as <code>curl</code>, <code>pip</code> and Claude Code, work without change. Everything else is refused: a host that is not on the list, another port of a listed host, an IP address in place of a name, and plain http. There are no wildcards, and the list is empty until you fill it. On a host with a proxy (<code>https_proxy</code>), the relay goes through it.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config get network.allow <span class="at">--global</span></span>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config get network.allow</span>
 <span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> doctor            <span class="co"># the network: line says what boxes reach</span></span>
 <span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net log           <span class="co"># what boxes asked for and did not get</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>When a program in a box fails under <code>relay</code>, <code>walls net log</code> shows which host it wanted:</p>
