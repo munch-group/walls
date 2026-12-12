@@ -23,7 +23,7 @@ from . import provision as P
 from . import hostenv
 from . import walled as W
 from .launch import (NO_PRIVATE_PID, NO_PRIVATE_PID_RELAY, Launch, LaunchError, build_command, check_image, execute,
-                     mount_problem, own_keyring, seed_record)
+                     mount_problem, own_keyring, private_pid_supported, seed_record)
 
 _FOLDER_HELP = "Apply to the folder DIR instead of the current folder."
 _GLOBAL_HELP = "Apply globally instead of to the current folder."
@@ -288,6 +288,9 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
     writable = writable_path_note(launch.left_out)
     if writable:
         warnings.append(writable)
+    if _network_unset(_load_raw()) and not dry_run:
+        click.echo("walls: note: the network of boxes was never chosen, so this box reaches everything you reach "
+                   "from this machine. 'walls setup' asks once (or 'walls setup --network packages').", err=True)
     for w in warnings:
         click.echo(_shown(f"walls: warning: {w}"), err=True)
     if launch.path_alone and (dry_run or _first_time_told(launch)):
@@ -893,25 +896,111 @@ def _setup_pull(cfg: C.Config, yes: bool) -> None:
         click.echo(f"default image: {name}")
 
 
+#: ``walls setup --network``: what each choice puts on the list (the presets), or None for no limits.
+_NETWORK_CHOICES: Dict[str, Optional[tuple]] = {"own": ("claude",), "packages": ("claude", "python", "conda"),
+                                                "all": None}
+
+
+def _at_terminal() -> bool:
+    """A person can be asked: standard input and output are a terminal."""
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def _network_unset(raw: C.Config) -> bool:
+    """Nobody chose ``apptainer.network``: boxes have the whole network because it is the old default."""
+    return "network" not in raw.get("apptainer", {})
+
+
+def _setup_network(new: bool, flag: Optional[str], yes: bool) -> None:
+    """Choose how much of the network boxes may use, when that was never chosen (or *flag* says it).
+
+    A new setup is limited by default.  One made by an earlier walls
+    version is asked too, with "keep it as it is" as the default, and is
+    not changed without a person or a flag.
+    """
+    from . import presets as PR
+
+    raw = _load_raw()
+    unset = _network_unset(raw)
+    choice = flag
+    asked = False
+    if choice is None and not unset:
+        return
+    if choice is None and _at_terminal() and not yes:
+        asked = True
+        click.echo("\nHow much of the network may Claude use in a box?\n"
+                   "  1. Only its own service. It cannot install packages or read web pages.\n"
+                   "  2. Also download Python and conda packages (PyPI, conda-forge, bioconda).\n"
+                   + ("  3. No limits: Claude reaches everything you reach from this machine, also programs of "
+                      "yours\n     that listen on it (a Jupyter server, for example). This is how it is now."
+                      if not new else ""))
+        valid = ["1", "2"] + ([] if new else ["3"])
+        answer = click.prompt("Choose", type=click.Choice(valid), default="2" if new else "3", show_choices=True)
+        choice = {"1": "own", "2": "packages", "3": "all"}[answer]
+    if choice is None and new:
+        choice = "packages"
+    if choice is None:
+        click.echo("\nThe network of boxes was never chosen: Claude reaches everything you reach from this "
+                   "machine. Left as it is. To limit it: 'walls setup' at a terminal asks, or "
+                   "'walls setup --network packages'.")
+        return
+    wanted = _NETWORK_CHOICES[choice]
+    if wanted is None:
+        _edit(C.set_value, None, "apptainer.network", "host")
+        click.echo("network: no limits (apptainer.network = host). To limit it later: walls setup --network packages")
+        return
+    have = list(C.effective(raw)["network"]["allow"])
+    adding = [e for name in wanted for e in PR.PRESETS[name].entries if e not in have]
+    adding = list(dict.fromkeys(adding))
+    _edit(C.set_value, None, "apptainer.network", "relay")
+    if adding:
+        _edit(C.add_values, None, "network.allow", adding)
+    click.echo("network: boxes reach only these (apptainer.network = relay): "
+               + ", ".join(f"{name} ({PR.PRESETS[name].label})" for name in wanted)
+               + ".\n  'walls net list' shows the hosts, 'walls net allow NAME' adds more, "
+                 "'walls net log --summary' shows what was refused."
+                 "\n  The box of a Slurm job has no network.")
+    if asked and PR.state("github", have + adding) != "all":
+        github = PR.PRESETS["github"]
+        click.echo(f"\nGitHub is not included. {github.opens}")
+        if click.confirm("Also let boxes reach GitHub?", default=False):
+            more = [e for e in github.entries if e not in have + adding]
+            _edit(C.add_values, None, "network.allow", more)
+            click.echo("added: github")
+        else:
+            click.echo("Not added. Later: walls net allow github")
+
+
 @walls.command()
 @click.option("--yes", "-y", is_flag=True, help="Do not ask before moving old files, pulling the image or installing Claude Code.")
 @click.option("--no-image", is_flag=True, help="Skip pulling an image.")
 @click.option("--no-claude", is_flag=True, help="Skip installing Claude Code.")
+@click.option("--network", "network", type=click.Choice(list(_NETWORK_CHOICES)), default=None,
+              help="How much of the network boxes may use, without being asked: own (Claude's own service only), "
+                   "packages (also download Python and conda packages) or all (no limits).")
 @_PRIVATE_PID_OPTION
-def setup(yes: bool, no_image: bool, no_claude: bool, private_pid: Optional[bool]) -> None:
-    """One-time setup: folders, config file, default image and Claude Code.
+def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], private_pid: Optional[bool]) -> None:
+    """One-time setup: folders, config file, network, default image and Claude Code.
 
     Everything is kept in ~/.walls (or $WALLS_HOME).  If an earlier walls
     version left files elsewhere, setup offers to move them there.
+
+    Setup asks how much of the network Claude may use, when that was never
+    chosen. Without a terminal or with --yes, a new setup gets 'packages'
+    and an earlier one is left as it is; --network says it outright.
+    Change it later with 'walls net allow' and 'walls net remove'.
     """
     _setup_migrate(yes)
     raw = _load_raw()
     cfg = C.effective(raw)
     for p in P.ensure_dirs(cfg):
         click.echo(f"created {p}")
-    if not C.config_path().exists():
+    new = not C.config_path().exists()
+    if new:
         C.save_raw({"image": {"default": cfg["image"]["default"]}})
         click.echo(f"created {C.config_path()}")
+    _setup_network(new, network, yes)
+    cfg = C.effective(_load_raw())
 
     if not no_image and not I.image_path(cfg, None).exists():
         _setup_pull(cfg, yes)
@@ -926,16 +1015,23 @@ def setup(yes: bool, no_image: bool, no_claude: bool, private_pid: Optional[bool
             click.echo("Claude Code was not installed, since that needs an image. "
                        "Run 'walls setup' or 'walls claude install' once there is one.")
             return
-        if cfg["apptainer"].get("network", "host") != "host":
-            click.echo("Claude Code was not installed: boxes have no network of their own (apptainer.network "
-                       f"is '{cfg['apptainer']['network']}'). "
+        chosen = cfg["apptainer"].get("network", "host")
+        if chosen == "none":
+            click.echo("Claude Code was not installed: boxes have no network (apptainer.network is 'none'). "
                        "Run 'walls claude install --with-network' for it.")
             return
+        if private_pid is not None:
+            cfg["apptainer"]["private_pid"] = private_pid
+        if chosen == "relay" and (not cfg["apptainer"]["private_pid"] or private_pid_supported() is False):
+            # said here, before the installer's question: on a front end the next step cannot work
+            click.echo("Claude Code was not installed: this host does not let a box have its own process list "
+                       "(typical for a cluster front end), and a box with a limited network needs one.\n"
+                       "Finish on a compute node:  srun --pty walls setup")
+            return
         if yes or click.confirm(f"Install Claude Code into the box home folder ({C.expand(cfg['paths']['home'])}) now?", default=True):
-            if private_pid is not None:
-                cfg["apptainer"]["private_pid"] = private_pid
             try:
-                rc = _install_claude(cfg)
+                net = _network_for_download(cfg, False, "walls setup", yes=yes)
+                rc = _install_claude(cfg, net)
             except LaunchError as exc:
                 _fail_box(exc, "walls setup")
             if rc != 0:
@@ -955,7 +1051,23 @@ def doctor() -> None:
         sys.exit(1)
 
 
-def _install_claude(cfg: C.Config) -> int:
+def _told_what_was_refused(run: Callable[[], int], relayed: bool, command: str) -> int:
+    """Run a download in a box; when it fails under the relay, say what the relay refused meanwhile."""
+    from . import relay as R
+
+    mark = len(R.read_log()) if relayed else 0
+    rc = run()
+    if rc != 0 and relayed:
+        refused = _refused_since(mark)
+        if refused:
+            click.echo(_shown("It asked for hosts that are not on the list: " + ", ".join(refused)), err=True)
+        click.echo("The hosts Claude Code is downloaded from may have changed since this version of walls: "
+                   f"upgrade walls, or run '{command} --with-network' (this one box with the whole network).",
+                   err=True)
+    return rc
+
+
+def _install_claude(cfg: C.Config, net: Optional[Dict[str, str]] = None) -> int:
     """Run the Claude Code installer in a box and say where it really installs.
 
     The installer reports box paths such as ``~/.local/bin/claude``.  Inside a
@@ -967,11 +1079,17 @@ def _install_claude(cfg: C.Config) -> int:
         "Running the Claude Code installer inside a box. In its output, '~' is the box home,\n"
         f"which is {claude_home} on this machine, not your own home folder.\n"
     )
-    rc = P.install_claude(cfg)
-    if rc == 0 and not P.claude_installed(cfg):
-        # the installer's own word is not enough: it also ends well when it was given nothing to run
-        click.echo("The installer ended without an error, but Claude Code is not there.", err=True)
-        rc = 1
+    net = net or {}
+
+    def run() -> int:
+        rc = P.install_claude(cfg, **net)
+        if rc == 0 and not P.claude_installed(cfg):
+            # the installer's own word is not enough: it also ends well when it was given nothing to run
+            click.echo("The installer ended without an error, but Claude Code is not there.", err=True)
+            rc = 1
+        return rc
+
+    rc = _told_what_was_refused(run, bool(net), "walls claude install")
     if rc == 0:
         click.echo(
             f"\nClaude Code is installed at {P.claude_binary(cfg)}\n"
@@ -1035,17 +1153,48 @@ def _start_relay(cfg: C.Config, cwd: str, build: Callable[..., Launch], dry_run:
     return {"net_bin": str(running.bin), "net_run": str(running.run)}
 
 
-def _network_for_download(cfg: C.Config, with_network: bool, command: str) -> None:
-    """Refuse a command that downloads when boxes have no network, unless asked for.
+def _network_for_download(cfg: C.Config, with_network: bool, command: str, yes: bool = False) -> Dict[str, str]:
+    """The network for a command that downloads Claude Code; refuse where boxes have none.
 
     The box of such a command sources the box home's ``.bashrc`` and runs
-    programs from there, which any earlier box may have written.  With
-    ``apptainer.network = none`` that code would get the network no box has,
-    so it takes a flag and a "yes".
+    programs from there, which any earlier box may have written.
+
+    - ``host``: nothing to do.
+    - ``relay``: the box runs under the relay, like every box.  When the
+      list lacks hosts the download needs (the preset ``claude``), they
+      are named and asked for, for this one box, default no: otherwise the
+      code in the box home would get hosts no box has.
+    - ``none``, or ``--with-network``: the whole network for this one box
+      takes the flag and a "yes".
+
+    Returns
+    -------
+    :
+        The folders of the relay for `walls.provision.run_in_box`, or nothing.
     """
     network = cfg["apptainer"].get("network", "host")
     if network == "host":
-        return
+        return {}
+    if network == "relay" and not with_network:
+        from . import presets as PR
+
+        need = list(PR.PRESETS["claude"].entries)
+        allow = list(cfg["network"]["allow"])
+        missing = [e for e in need if e not in allow]
+        if missing:
+            click.echo(f"'{command}' downloads Claude Code, and the list of hosts boxes reach lacks: "
+                       f"{', '.join(missing)}.\nThe box of this command runs programs from the box home, which "
+                       "any earlier box may have written. With a yes they reach these hosts too, in this one box. "
+                       "To put them on the list for every box instead: walls net allow claude")
+            if not (yes or click.confirm("Let this one box reach them?", default=False)):
+                _fail("not started")
+            cfg["network"]["allow"] = allow + missing
+
+        def build(**kw) -> Launch:
+            kw.pop("relay", None)
+            return P.admin_launch(cfg, kw.pop("command", ("true",)), **kw)
+
+        return _start_relay(cfg, str(P.admin_dir(cfg)), build, False)
     if not with_network:
         _fail(f"boxes have no network of their own (apptainer.network is '{network}'), and '{command}' "
               "needs it. "
@@ -1056,6 +1205,19 @@ def _network_for_download(cfg: C.Config, with_network: bool, command: str) -> No
     if not click.confirm("Go on?", default=False):
         _fail("not started")
     cfg["apptainer"]["network"] = "host"
+    return {}
+
+
+def _refused_since(mark: int) -> List[str]:
+    """Targets the relay refused for not being on the list, from entry *mark* of its log on."""
+    from . import relay as R
+
+    found: List[str] = []
+    for e in R.read_log()[mark:]:
+        target = e.get("target")
+        if e.get("status") == 403 and isinstance(target, str) and target and target not in found:
+            found.append(target)
+    return found
 
 
 @claude.command("install")
@@ -1065,8 +1227,8 @@ def claude_install(private_pid: Optional[bool], with_network: bool) -> None:
     """Install Claude Code with the official installer, inside a box."""
     try:
         cfg = _admin_cfg(private_pid)
-        _network_for_download(cfg, with_network, "walls claude install")
-        sys.exit(_install_claude(cfg))
+        net = _network_for_download(cfg, with_network, "walls claude install")
+        sys.exit(_install_claude(cfg, net))
     except LaunchError as exc:
         _fail_box(exc, "walls claude install")
 
@@ -1078,8 +1240,8 @@ def claude_update(private_pid: Optional[bool], with_network: bool) -> None:
     """Run `claude update` inside a box."""
     try:
         cfg = _admin_cfg(private_pid)
-        _network_for_download(cfg, with_network, "walls claude update")
-        sys.exit(P.update_claude(cfg))
+        net = _network_for_download(cfg, with_network, "walls claude update")
+        sys.exit(_told_what_was_refused(lambda: P.update_claude(cfg, **net), bool(net), "walls claude update"))
     except LaunchError as exc:
         _fail_box(exc, "walls claude update")
 

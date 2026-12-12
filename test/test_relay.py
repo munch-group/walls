@@ -560,11 +560,42 @@ def test_doctor_says_what_boxes_reach(env: dict, monkeypatch: pytest.MonkeyPatch
     assert "count only with 'relay'" in P._listener_check(cfg)[1]
 
 
-def test_downloads_need_the_flag(env: dict) -> None:
+def test_downloads_run_under_the_relay_and_hosts_the_list_lacks_are_asked_for(env: dict, monkeypatch) -> None:
+    from walls import cli, presets
+    from walls import provision as P
+
     run = CliRunner().invoke
     run(walls, ["config", "set", "apptainer.network", "relay", "--global"])
-    said = run(walls, ["claude", "install"])
-    assert said.exit_code != 0 and "--with-network" in said.output and "'relay'" in said.output
+    started, ran = [], []
+    monkeypatch.setattr(cli, "_start_relay", lambda cfg, cwd, build, dry: started.append(
+        (list(cfg["network"]["allow"]), cwd)) or {"net_bin": "/n/bin", "net_run": "/n/run"})
+    monkeypatch.setattr(P, "install_claude", lambda cfg, **kw: ran.append(kw) or 0)
+    monkeypatch.setattr(P, "update_claude", lambda cfg, **kw: ran.append(kw) or 3)
+    monkeypatch.setattr(P, "claude_installed", lambda cfg, user=None: bool(ran))
+    need = list(presets.PRESETS["claude"].entries)
+    # an empty list: the hosts are named and asked for, default no
+    no = run(walls, ["claude", "install"], input="\n")
+    assert no.exit_code != 0 and "lacks: " + ", ".join(need) in no.output and "walls net allow claude" in no.output
+    assert "earlier box may have written" in no.output and not started and not ran
+    yes = run(walls, ["claude", "install"], input="y\n")
+    assert yes.exit_code == 0 and started[-1][0] == need and started[-1][1].endswith("_walls-admin")
+    assert ran == [{"net_bin": "/n/bin", "net_run": "/n/run"}]
+    assert C.effective(C.load_raw(), None)["network"]["allow"] == []         # for this one box: nothing was written
+    # the preset on the list: no question, the box has the list as it is
+    assert run(walls, ["net", "allow", "claude", "other.example", "--yes"]).exit_code == 0
+    quiet = run(walls, ["claude", "install"])
+    assert quiet.exit_code == 0 and "Let this one box" not in quiet.output and "other.example:443" in started[-1][0]
+    # a failure under the relay says what was refused meanwhile, as data, and the two ways on
+    log = R.log_path()
+    log.parent.mkdir(parents=True, exist_ok=True)
+    real_update = lambda cfg, **kw: (open(log, "a").write(
+        '{"time": "t", "folder": "/x", "target": "moved.example:443", "status": 403, "reason": "r"}\n'), 3)[1]
+    monkeypatch.setattr(P, "update_claude", real_update)
+    failed = run(walls, ["claude", "update"])
+    assert failed.exit_code == 3 and "not on the list: moved.example:443" in failed.output
+    assert "upgrade walls, or run 'walls claude update --with-network'" in failed.output
+    # the whole network for one box still takes the flag and a yes
+    assert run(walls, ["claude", "install", "--with-network"], input="n\n").exit_code != 0
 
 
 

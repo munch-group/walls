@@ -157,3 +157,93 @@ def test_the_summary_of_what_was_refused_offers_presets_only(env: dict) -> None:
     assert "evil.example" not in " ".join(commands) and "127.0.0.1" not in " ".join(commands)
     assert run("net", "allow", "python").exit_code == 0
     assert "on the list now" in run("net", "log", "--summary").output
+
+
+# --- walls setup: how much of the network ------------------------------------------
+
+@pytest.fixture
+def no_box(monkeypatch):
+    """Setup without an image or an installer: only what it writes is looked at."""
+    from walls import cli
+
+    return lambda *args, input=None, terminal=False: (
+        monkeypatch.setattr(cli, "_at_terminal", lambda: terminal),
+        run("setup", "--no-image", "--no-claude", *args, input=input))[1]
+
+
+def network() -> tuple:
+    cfg = C.effective(C.load_raw(), None)
+    return cfg["apptainer"]["network"], cfg["network"]["allow"]
+
+
+def test_a_new_setup_is_limited_without_being_asked(env: dict, no_box) -> None:
+    out = no_box("--yes")
+    assert out.exit_code == 0, out.output
+    mode, allow = network()
+    assert mode == "relay" and set(allow) == {e for n in ("claude", "python", "conda") for e in PR.PRESETS[n].entries}
+    assert "github.com:443" not in allow and "boxes reach only these" in out.output and "walls net allow" in out.output
+    assert "apptainer" in C.load_raw() and "How much" not in out.output
+    again = no_box("--yes")                                          # chosen now: not touched, not mentioned
+    assert network() == (mode, allow) and "network" not in again.output.lower().replace("no network", "")
+
+
+def test_a_person_is_asked_once_and_github_by_name(env: dict, no_box) -> None:
+    out = no_box(input="\n\n", terminal=True)                        # the default, and no to GitHub
+    assert out.exit_code == 0, out.output
+    assert "How much of the network may Claude use in a box?" in out.output
+    assert "3." not in out.output.split("Choose")[0]                 # no limits is not offered to a new setup
+    assert "could be uploaded to any GitHub account" in out.output and "Later: walls net allow github" in out.output
+    mode, allow = network()
+    assert mode == "relay" and "pypi.org:443" in allow and "github.com:443" not in allow
+    assert "How much" not in no_box(terminal=True).output            # not asked again
+
+
+def test_the_choices(env: dict, no_box) -> None:
+    out = no_box(input="1\ny\n", terminal=True)
+    mode, allow = network()
+    assert mode == "relay" and set(allow) == set(PR.PRESETS["claude"].entries) | set(PR.PRESETS["github"].entries)
+    assert "added: github" in out.output
+    # the flag says it outright, also later and without a person
+    assert no_box("--network", "packages").exit_code == 0 and "pypi.org:443" in network()[1]
+    assert no_box("--network", "all").exit_code == 0 and network()[0] == "host"
+    assert "no limits" in no_box("--network", "all").output
+    assert no_box("--network", "everything").exit_code != 0
+
+
+def test_an_earlier_setup_is_asked_with_keep_as_the_default_and_not_changed_unasked(env: dict, no_box) -> None:
+    assert run("config", "set", "mounts.workdir", "/work", "--global").exit_code == 0      # a file, no network key
+    quiet = no_box("--yes")
+    assert "was never chosen" in quiet.output and "Left as it is" in quiet.output
+    assert "apptainer" not in C.load_raw() and network()[0] == "host"
+    kept = no_box(input="\n", terminal=True)
+    assert "3. No limits" in kept.output and "This is how it is now" in kept.output
+    assert network()[0] == "host" and C.load_raw()["apptainer"]["network"] == "host"      # chosen now, in writing
+    assert "How much" not in no_box(terminal=True).output
+    # and a start says one line while it is unset
+    assert run("config", "unset", "apptainer.network", "--global").exit_code == 0
+    assert "was never chosen" in run("--workdir", "/work", "--", "true").output
+    assert "was never chosen" not in run("--workdir", "/work", "--dry-run").output
+
+
+def test_setup_installs_under_the_relay_and_says_where_to_go_on_a_front_end(env: dict, monkeypatch) -> None:
+    from walls import cli, images as IM, provision as P
+
+    image = env["home"] / ".walls/images/ubuntu.sif"
+    image.parent.mkdir(parents=True)
+    image.write_text("")
+    started, ran = [], []
+    monkeypatch.setattr(cli, "_at_terminal", lambda: False)
+    monkeypatch.setattr(cli, "_start_relay", lambda cfg, cwd, build, dry: started.append(
+        list(cfg["network"]["allow"])) or {"net_bin": "/n/bin", "net_run": "/n/run"})
+    monkeypatch.setattr(P, "install_claude", lambda cfg, **kw: ran.append(kw) or 0)
+    monkeypatch.setattr(P, "claude_installed", lambda cfg, user=None: bool(ran))
+    monkeypatch.setattr(cli, "private_pid_supported", lambda: False)             # a front end
+    out = run("setup", "--yes")
+    assert out.exit_code == 0 and "srun --pty walls setup" in out.output and not ran and not started
+    assert network()[0] == "relay" and "--no-private-pid" not in out.output and "'host'" not in out.output
+    monkeypatch.setattr(cli, "private_pid_supported", lambda: True)              # a compute node
+    out = run("setup", "--yes")
+    assert out.exit_code == 0 and ran == [{"net_bin": "/n/bin", "net_run": "/n/run"}], out.output
+    assert set(PR.PRESETS["claude"].entries) <= set(started[0]) and "Let this one box" not in out.output
+    assert "Claude Code is installed at" in out.output
+

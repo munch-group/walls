@@ -9,7 +9,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, List, Optional, Sequence, Tuple
 
 from . import config as C
 from . import glibc as G
@@ -210,19 +210,33 @@ def claude_installed(cfg: C.Config, user: Optional[str] = None) -> bool:
     return (claude_home / os.path.relpath(target, box_home)).exists()
 
 
-def run_in_box(cfg: C.Config, script: str) -> int:
-    """Run a bash *script* in a throw-away box and return its exit code.
+def admin_dir(cfg: C.Config) -> Path:
+    """The folder that the box of `run_in_box` has as its ``/work``."""
+    return C.expand(cfg["paths"]["work"]) / "_walls-admin"
 
-    The box's ``/work`` is ``<work_root>/_walls-admin``; nothing else from the
-    host is writable.
+
+def admin_launch(cfg: C.Config, command: Sequence[str], **kw):
+    """The launch of the box that walls runs its own commands in (see `run_in_box`).
+
+    *kw* goes to `walls.launch.build_command` (the folders of a relay).
     """
-    admin = C.expand(cfg["paths"]["work"]) / "_walls-admin"
+    admin = admin_dir(cfg)
     admin.mkdir(parents=True, exist_ok=True)
     plain = C.merge(cfg, {})
     plain["path"]["mount_host_path"] = False
     plain["shell"]["import_aliases"] = False
     plain["mounts"] = {"ro": [], "rw": [], "workdir": "/work"}
-    launch = build_command(plain, admin, command=["bash", "-c", script], inside_walls_home=True)
+    kw.setdefault("aliases", [])
+    return build_command(plain, admin, command=list(command), inside_walls_home=True, **kw)
+
+
+def run_in_box(cfg: C.Config, script: str, **kw) -> int:
+    """Run a bash *script* in a throw-away box and return its exit code.
+
+    The box's ``/work`` is ``<work_root>/_walls-admin``; nothing else from the
+    host is writable.  *kw* as for `admin_launch`.
+    """
+    launch = admin_launch(cfg, ["bash", "-c", script], **kw)
     prepare(launch)
     # As for any box: a session and terminal of its own.  The script sources
     # the box home's .bashrc and runs programs from there, which an earlier
@@ -230,14 +244,14 @@ def run_in_box(cfg: C.Config, script: str) -> int:
     return supervise(launch.argv, env=launch.env())
 
 
-def install_claude(cfg: C.Config) -> int:
+def install_claude(cfg: C.Config, **kw) -> int:
     """Install Claude Code into the box home folder using the official installer."""
-    return run_in_box(cfg, INSTALL_SCRIPT)
+    return run_in_box(cfg, INSTALL_SCRIPT, **kw)
 
 
-def update_claude(cfg: C.Config) -> int:
+def update_claude(cfg: C.Config, **kw) -> int:
     """Update the Claude Code installed in the box home folder."""
-    return run_in_box(cfg, "~/.local/bin/claude update")
+    return run_in_box(cfg, "~/.local/bin/claude update", **kw)
 
 
 def _process_check(private_pid: bool) -> Tuple[Optional[bool], str]:
