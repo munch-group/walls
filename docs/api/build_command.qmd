@@ -13,10 +13,22 @@ walls.launch.build_command(
     environ=None,
     user=None,
     aliases=None,
+    host_prompt=None,
+    slurm_bin=None,
+    slurm_run=None,
+    net_bin=None,
+    net_run=None,
+    pass_env=True,
+    inside_walls_home=False,
 )
 ```
 
-Build (without side effects) the command that starts a box in *cwd*.
+Build the command that starts a box in *cwd*.
+
+Nothing is started and nothing of the box is written.  The one side
+effect is that the record of what boxes can write is filled from
+earlier versions' files the first time (see `walls.walled.seed`): the
+checks made here ask that record.
 
 ## Parameters {.doc-section .doc-section-parameters}
 
@@ -26,7 +38,7 @@ Build (without side effects) the command that starts a box in *cwd*.
 
 <code>[**cwd**]{.parameter-name} [:]{.parameter-annotation-sep} [[os](`os`).[PathLike](`os.PathLike`) \| [str](`str`)]{.parameter-annotation}</code>
 
-:   The folder to wall in.  It is mounted read-write at ``/work``.
+:   The folder to wall in.  It is mounted read-write at its own host path by default (``mounts.workdir = host``, so absolute paths match inside and outside the box), or at the absolute path given by ``mounts.workdir``.  A folder that cannot be mounted at its own path is refused with a `LaunchError`; there is no fallback.
 
 <code>[**extra_ro**]{.parameter-name} [:]{.parameter-annotation-sep} [[Sequence](`typing.Sequence`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [()]{.parameter-default}</code>
 
@@ -46,19 +58,47 @@ Build (without side effects) the command that starts a box in *cwd*.
 
 <code>[**apptainer**]{.parameter-name} [:]{.parameter-annotation-sep} [[Optional](`typing.Optional`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [None]{.parameter-default}</code>
 
-:   Overrides for the executable, the host environment, the user name and the imported aliases (mainly for testing).  If *aliases* is None and ``shell.import_aliases`` is on, they are read from the host bash.
+:   Overrides for the executable, the host environment, the user name and the imported aliases (mainly for testing).  If *aliases* is None and ``shell.import_aliases`` or ``shell.import_color_aliases`` is on, they are read from the host bash; with only the latter, just the aliases that add a colour option are kept.
 
 <code>[**environ**]{.parameter-name} [:]{.parameter-annotation-sep} [[Optional](`typing.Optional`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [None]{.parameter-default}</code>
 
-:   Overrides for the executable, the host environment, the user name and the imported aliases (mainly for testing).  If *aliases* is None and ``shell.import_aliases`` is on, they are read from the host bash.
+:   Overrides for the executable, the host environment, the user name and the imported aliases (mainly for testing).  If *aliases* is None and ``shell.import_aliases`` or ``shell.import_color_aliases`` is on, they are read from the host bash; with only the latter, just the aliases that add a colour option are kept.
 
 <code>[**user**]{.parameter-name} [:]{.parameter-annotation-sep} [[Optional](`typing.Optional`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [None]{.parameter-default}</code>
 
-:   Overrides for the executable, the host environment, the user name and the imported aliases (mainly for testing).  If *aliases* is None and ``shell.import_aliases`` is on, they are read from the host bash.
+:   Overrides for the executable, the host environment, the user name and the imported aliases (mainly for testing).  If *aliases* is None and ``shell.import_aliases`` or ``shell.import_color_aliases`` is on, they are read from the host bash; with only the latter, just the aliases that add a colour option are kept.
 
 <code>[**aliases**]{.parameter-name} [:]{.parameter-annotation-sep} [[Optional](`typing.Optional`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [None]{.parameter-default}</code>
 
-:   Overrides for the executable, the host environment, the user name and the imported aliases (mainly for testing).  If *aliases* is None and ``shell.import_aliases`` is on, they are read from the host bash.
+:   Overrides for the executable, the host environment, the user name and the imported aliases (mainly for testing).  If *aliases* is None and ``shell.import_aliases`` or ``shell.import_color_aliases`` is on, they are read from the host bash; with only the latter, just the aliases that add a colour option are kept.
+
+<code>[**host_prompt**]{.parameter-name} [:]{.parameter-annotation-sep} [[Optional](`typing.Optional`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [None]{.parameter-default}</code>
+
+:   The host's ``PS1`` (mainly for testing).  If None and ``shell.prompt`` is ``host``, it is read from the host bash.
+
+<code>[**slurm_bin**]{.parameter-name} [:]{.parameter-annotation-sep} [[Optional](`typing.Optional`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [None]{.parameter-default}</code>
+
+:   Host folders to mount read-only at ``/walls/slurm/bin`` (put first on the box ``PATH``) and ``/walls/slurm/run``: the Slurm commands of a box with Slurm access and the folder with the broker's socket (see `walls.broker`).
+
+<code>[**slurm_run**]{.parameter-name} [:]{.parameter-annotation-sep} [[Optional](`typing.Optional`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [None]{.parameter-default}</code>
+
+:   Host folders to mount read-only at ``/walls/slurm/bin`` (put first on the box ``PATH``) and ``/walls/slurm/run``: the Slurm commands of a box with Slurm access and the folder with the broker's socket (see `walls.broker`).
+
+<code>[**net_bin**]{.parameter-name} [:]{.parameter-annotation-sep} [[Optional](`typing.Optional`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [None]{.parameter-default}</code>
+
+:   With ``apptainer.network = relay``: the host folders of a running relay (see `walls.relay`), mounted read-only at ``/walls/net/bin`` and ``/walls/net/run``.  Without them such a box has no network at all, which is what the box of a job gets.
+
+<code>[**net_run**]{.parameter-name} [:]{.parameter-annotation-sep} [[Optional](`typing.Optional`)\[[str](`str`)\]]{.parameter-annotation} [ = ]{.parameter-default-sep} [None]{.parameter-default}</code>
+
+:   With ``apptainer.network = relay``: the host folders of a running relay (see `walls.relay`), mounted read-only at ``/walls/net/bin`` and ``/walls/net/run``.  Without them such a box has no network at all, which is what the box of a job gets.
+
+<code>[**pass_env**]{.parameter-name} [:]{.parameter-annotation-sep} [[bool](`bool`)]{.parameter-annotation} [ = ]{.parameter-default-sep} [True]{.parameter-default}</code>
+
+:   If False, the variables in ``shell.env_pass`` are not passed in (a batch job has no terminal to take them from).
+
+<code>[**inside_walls_home**]{.parameter-name} [:]{.parameter-annotation-sep} [[bool](`bool`)]{.parameter-annotation} [ = ]{.parameter-default-sep} [False]{.parameter-default}</code>
+
+:   True when *cwd* is a folder of walls' own inside ``WALLS_HOME`` (the one ``walls setup`` works in); any other folder there is refused.
 
 ## Returns {.doc-section .doc-section-returns}
 

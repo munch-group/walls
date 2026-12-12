@@ -228,13 +228,47 @@ If Slurm does not answer an `sbatch` within two minutes, walls gives the submiss
 
 ### Submitting jobs that belong together
 
-There is no way to submit several jobs as "all or none". Where two runs must both be accepted or neither, such as a baseline and a candidate, submit them as one array and let the task number choose:
+Where several jobs must all be accepted or none, such as a baseline and a candidate, or a job and the one that depends on it, write one `sbatch` command line per line in a file and submit the file:
 
 ```bash
-sbatch --array=0-1 --wrap 'if [ "$SLURM_ARRAY_TASK_ID" = 0 ]; then ./baseline.sh; else ./candidate.sh; fi'
+cat > gate.txt <<'END'
+# a baseline and a candidate, and a comparison when both are done
+sbatch --time=10 --mem=1G baseline.sh
+sbatch --time=10 --mem=1G candidate.sh
+sbatch --dependency=afterok:%1:%2 --wrap './compare.sh'
+END
+sbatch --parsable --group gate.txt
 ```
 
-An array is accepted or refused as a whole. What this costs: all tasks get the same time limit, memory and CPUs; the array must fit `max_tasks_per_submission` and `jobs_left`; and gwf cannot use it, as it submits one job per target.
+```
+4071
+4072
+4073
+```
+
+Either every line becomes a job or none does. On success `sbatch` prints one job id per line of the file, in order (with `--parsable` the bare ids, otherwise `Submitted batch job ID` for each).
+
+A line holds what you would type after `sbatch`: options, then a script and its arguments, or `--wrap`. The word `sbatch` in front may be left out. Empty lines and lines that start with `#` are skipped. In `--dependency`, `%1` stands for the job of line 1, `%2` for the job of line 2, and so on; a line can name only lines before it.
+
+Every line is checked as a submission of its own, and all lines together are held against `jobs_left` and `submissions_left`, before anything is submitted. Each line counts as one submission. A refusal names the line it is about:
+
+```
+walls: refused (never): sbatch: line 2 of the group: the job asks for a time limit of 10:00:00, over the limit ...
+```
+
+`sbatch --test-only --group FILE` makes the same checks and asks Slurm about each line, and submits and counts nothing.
+
+When a line fails after earlier lines were submitted (Slurm rejects it, or does not answer), the earlier jobs are stopped before they run and the answer says so. Nothing of the group has run by then: walls submits the lines held and releases them together once Slurm has taken every one. The stopped jobs still count as submissions of the day; lines that were never submitted do not.
+
+What a group cannot do:
+
+- Beside `--group`, only `--parsable` and `--test-only` are accepted. Options for the jobs go on the lines: `sbatch --time=5 --group FILE` is refused.
+- A line cannot use `--wait`. To wait for a group, look with `squeue` or `sacct` for the ids, or add a last line that depends on the others.
+- `%N` is read on the line, not in a `#SBATCH` line of a script.
+- A group has at most 32 lines, and its file and scripts together at most 8 MiB.
+- When Slurm answers so slowly that the lines cannot all be submitted within six minutes, the group is refused with `later`, and what was submitted of it is stopped.
+
+If walls itself ends between submitting the lines and releasing them (the box was closed at that moment), the jobs stay held. They count against `jobs_left` for 30 minutes; after that they are given up, and cancelled at the next submission.
 
 ### What else differs from plain Slurm
 

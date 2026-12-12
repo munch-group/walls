@@ -12,7 +12,16 @@ walls.launch.Launch(
     private_pid=False,
     path_mounts=list(),
     path_entries=list(),
+    path_alone=list(),
     warnings=list(),
+    scaffold=None,
+    mounts=dict(),
+    box_argv=list(),
+    record=list(),
+    environ=dict(),
+    left_out=list(),
+    allow_writable_install=False,
+    allow_shared_keyring=False,
 )
 ```
 
@@ -22,7 +31,16 @@ Everything needed to start a box: the argv plus files to write first.
 
 | Name | Description |
 | --- | --- |
+| [env](#walls.launch.Launch.env) | The environment to start Apptainer with. |
 | [shell_command](#walls.launch.Launch.shell_command) | The argv as a copy-pasteable shell command. |
+
+### env { #walls.launch.Launch.env }
+
+```python
+walls.launch.Launch.env()
+```
+
+The environment to start Apptainer with.
 
 ### shell_command { #walls.launch.Launch.shell_command }
 

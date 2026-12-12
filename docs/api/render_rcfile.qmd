@@ -1,11 +1,18 @@
 # render_rcfile { #walls.shellenv.render_rcfile }
 
 ```python
-walls.shellenv.render_rcfile(box, prompt, path_append=(), aliases=())
+walls.shellenv.render_rcfile(
+    box,
+    prompt,
+    path_append=(),
+    aliases=(),
+    path_prepend=(),
+)
 ```
 
 Return the bash rcfile used inside a box.
 
 It sources the box home's own ``~/.bashrc`` first (shared by all boxes),
 then sets the prompt, appends host ``PATH`` entries after the container's
-own and defines imported aliases.
+own and defines imported aliases.  Entries in *path_prepend* (the Slurm
+commands of a box with Slurm access) go before everything else.
