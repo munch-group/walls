@@ -5,6 +5,19 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-12: a box across midnight UTC (plan B1)
+
+`python test/cluster/limits.py DIR midnight` as a batch job of its own
+(12614097, 8 h 59 min on a compute node). One box submitted a held job on
+2026-12-11, slept until 00:03 UTC and looked again.
+
+- Before midnight `walls-limits` showed `submissions_today=1`,
+  `submissions_left=19`; after it, in the same box, `submissions_today=0`,
+  `submissions_left=20`. The held job still counted as live (`live_jobs=1`).
+- A submission after midnight was taken, and `submissions.json` then held
+  the date 2026-12-12 with a count of 1.
+- The script cancelled its two test jobs at the end; none was left.
+
 ## 2026-12-11: the fixes of the third Slurm review, from a box (plan B2)
 
 `python test/cluster/review3.py DIR` on a compute node, twice. The first
@@ -55,8 +68,8 @@ again with it, the others were not.
 
 Not run: a job id that cannot be recorded, a claim that can be neither made
 nor read, a job without `TMPDIR`, gwf targets with `--qos` and `--gres`.
-The box across midnight UTC is a batch job of its own; see the next record
-once it has ended.
+The box across midnight UTC ran as a batch job of its own; see the record
+of 2026-12-12 above.
 
 ## 2026-12-11: what plan steps C2 to C6 left untried (plan B9)
 
