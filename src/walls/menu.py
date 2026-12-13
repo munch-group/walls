@@ -928,8 +928,8 @@ def slurm() -> None:
 
     def screen() -> Any:
         text = ["With Slurm jobs on, Claude can submit batch jobs from a box, within these limits. "
-                "Each job runs in a box of its own on the same folder. 'Check the installation' on the first "
-                "screen says whether Slurm works for boxes started here."]
+                "Each job runs in a box of its own on the same folder. 'walls doctor' says whether "
+                "Slurm works for boxes started here."]
         return choose("Slurm jobs", text, [_line(key) for key in keys])
 
     loop(screen)
@@ -956,23 +956,6 @@ def refused() -> None:
     run(["slurm", "log", "--refused"])
 
 
-def claude() -> None:
-    """Whether Claude Code is installed in the box home, and the commands around it."""
-    from . import provision as P
-
-    def screen() -> Any:
-        cfg = C.effective(_raw(), os.getcwd())
-        there = P.claude_installed(cfg)
-        text = [f"Claude Code is {'installed' if there else 'not installed'} for boxes "
-                f"({_safe(P.claude_binary(cfg))}).",
-                "Start it in a project:  srun --pty walls -- claude    (without srun where there is no Slurm)",
-                "It asks you to log in the first time."]
-        return choose("Claude Code", text, [action("Install Claude Code", lambda: run(["claude", "install"])),
-                                            action("Update Claude Code", lambda: run(["claude", "update"]))])
-
-    loop(screen)
-
-
 def all_settings() -> None:
     """Every setting, by group, from the table."""
     def group(keys: Sequence[str], title: str) -> None:
@@ -991,7 +974,6 @@ def main(numbers: bool = False) -> None:
         Numbered questions also at a terminal.
     """
     from . import cli
-    from . import provision as P
 
     if os.environ.get("WALLS_BOX") or os.path.isdir("/walls/info"):
         raise click.ClickException("this is a walls box. Settings are changed outside the box: run "
@@ -1011,11 +993,9 @@ def main(numbers: bool = False) -> None:
             nav("Network      " + _network_words(mode, allow), network),
             nav(f"Folders      the folder a box is started in, and {more} more", folders),
             nav("Slurm jobs   " + ("on" if cfg["slurm"]["enabled"] else "off"), slurm),
-            nav("Claude Code  " + ("installed" if P.claude_installed(cfg) else "not installed"), claude),
             nav("All settings", all_settings),
             action("Show what a box started here is allowed", allowed_now),
             action("Show what was refused", refused),
-            action("Check the installation (walls doctor)", lambda: run(["doctor"])),
         ], back="Quit")
 
     _Mode.own_screen = _Mode.said = False

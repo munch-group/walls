@@ -61,7 +61,7 @@ def start() -> T.Menu:
         menu = T.Menu([*SRUN, *PY, "permissions"], env, start=600)
     finally:
         os.chdir(here)
-    menu.until("Check the installation")
+    menu.until("Show what was refused")
     return menu
 
 
@@ -104,7 +104,7 @@ def walk(menu: T.Menu, send) -> tuple:
     menu.send(b"\r", then=PAUSE)
     hosts = menu.send(ENTER, then="> [ ] conda")
     alone = alone and hosts.startswith("Hosts on the list\n") and "$ walls" not in hosts
-    menu.send(LEFT, LEFT, then="Check the installation")
+    menu.send(LEFT, LEFT, then="Show what was refused")
     last = menu.send(LEFT)
     kept = "$ walls net allow python" in last and "Hosts on the list" not in last   # afterwards: what was done
     ok = limited == "relay" and "pypi.org:443" in listed and "conda" not in value("network.allow") and alone and kept

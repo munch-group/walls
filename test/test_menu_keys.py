@@ -110,7 +110,7 @@ PAUSE = "Enter: back to the menu"
 
 def test_moving_ticking_and_leaving(at) -> None:
     m = at()
-    first = m.until("Check the installation")
+    first = m.until("Show what was refused")
     assert first.startswith("Permissions for box in proj:\n")                                                 # alone on its screen
     assert "> Network      same network as this machine" in first and "\x1b[1;36m" in m.out.decode()
     assert "↑↓ move   Enter choose   → open   ← quit" in first
@@ -118,7 +118,7 @@ def test_moving_ticking_and_leaving(at) -> None:
     net = m.send(RIGHT, then="Network of a box")
     assert "> (x) Same network as this machine" in net and "  ( ) No network" in net
     assert "  ( ) Only the hosts on the list   (nothing yet: Claude needs the preset claude)   → edit the list" in net
-    assert net.startswith("Network of a box\n") and "Check the installation" not in net     # only this screen
+    assert net.startswith("Network of a box\n") and "Show what was refused" not in net     # only this screen
     said = m.send(DOWN, DOWN, ENTER, then=PAUSE)                                       # narrower: no question
     assert "$ walls config set --global apptainer.network -- relay" in said and "Network of a box" not in said
     assert cfg()["apptainer"]["network"] == "relay"
@@ -141,7 +141,7 @@ def test_moving_ticking_and_leaving(at) -> None:
     m.send(UP, UP, then="> * Show the list in full")                                   # up from the top: the last row
     net = m.send(LEFT, then="Network of a box")
     assert "Hosts on the list" not in net
-    m.send(LEFT, then="Check the installation")
+    m.send(LEFT, then="Show what was refused")
     last = m.send(LEFT)
     assert m.close() == 0 and m.restored()
     # after the menu, the terminal shows what was done, as commands to type again, and no menu
@@ -159,7 +159,7 @@ def test_a_question_in_the_middle_of_a_change_is_asked_below_it(at) -> None:
     proj = Path(home).parents[1] / "shared" / "proj"
     W.add(proj, "folder")
     m = at()
-    m.until("Check the installation")
+    m.until("Show what was refused")
     m.send(DOWN, DOWN, RIGHT, then="Slurm jobs from a box")
     asked = m.send(ENTER, then="Where should it count?")
     assert "> * Change it for this folder only" in asked and "← do not change it" in asked
@@ -174,7 +174,7 @@ def test_a_question_in_the_middle_of_a_change_is_asked_below_it(at) -> None:
 
 def test_keys_sent_all_at_once_and_noise_between_them(at) -> None:
     m = at()
-    m.until("Check the installation")
+    m.until("Show what was refused")
     os.write(m.fd, b"".join([RIGHT, DOWN, DOWN, ENTER]))                                # a paste, or a slow line
     m.until(PAUSE)
     assert cfg()["apptainer"]["network"] == "relay"
@@ -190,7 +190,7 @@ def test_keys_sent_all_at_once_and_noise_between_them(at) -> None:
 
 def test_a_list_longer_than_the_terminal_is_shown_in_part(at) -> None:
     m = at(size=(14, 80))
-    m.until("Check the installation")
+    m.until("Show what was refused")
     m.send(DOWN, DOWN, RIGHT, then="Slurm jobs from a box")
     screen = "\n".join(m.screen().splitlines()[-14:])
     assert "    ..." in screen and "> [ ] Slurm jobs from a box" in screen and "Days a finished job" not in screen
@@ -206,18 +206,18 @@ def test_a_list_longer_than_the_terminal_is_shown_in_part(at) -> None:
 
 def test_the_terminal_is_put_back_when_the_menu_is_ended(at) -> None:
     m = at()
-    m.until("Check the installation")
+    m.until("Show what was refused")
     assert not m.restored()                                                            # keys are read one by one
     m.send(b"\x03")
     assert m.close() == 0 and m.restored() and m.out.endswith(b"\x1b[?1049l\r\n")
     m = at()
-    m.until("Check the installation")
+    m.until("Show what was refused")
     os.kill(m.pid, signal.SIGTERM)
     m.read(1.0)
     assert m.restored() and m.out.endswith(b"\x1b[?1049l")
     assert os.waitpid(m.pid, 0)[1] == signal.SIGTERM                                   # ended by the signal, as asked
     m = at()
-    m.until("Check the installation")
+    m.until("Show what was refused")
     m.send(b"\x04")                                                                    # the end of input
     assert m.close() == 0 and m.restored()
 
@@ -235,7 +235,7 @@ def test_numbers_where_keys_cannot_be_used_and_when_asked_for(at) -> None:
 
 def test_no_colour_when_asked(at, monkeypatch: pytest.MonkeyPatch) -> None:
     m = at(env={"NO_COLOR": "1"})
-    screen = m.until("Check the installation")
+    screen = m.until("Show what was refused")
     assert "> Network" in screen and b"36m" not in m.out and b"\x1b[0m" not in m.out
     m.send(LEFT)
     assert m.close() == 0

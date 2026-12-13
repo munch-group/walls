@@ -51,8 +51,7 @@ def chosen(out: str) -> list:
     return [ln for ln in out.splitlines() if re.match(r"\s+\d+\. ", ln)]
 
 
-MAIN = {"network": "1", "folders": "2", "slurm": "3", "claude": "4", "all": "5", "allowed": "6", "refused": "7",
-        "doctor": "8"}
+MAIN = {"network": "1", "folders": "2", "slurm": "3", "all": "4", "allowed": "5", "refused": "6"}
 NET = {"all": "1", "none": "2", "limit": "3", "list": "4"}
 HOSTS = {"claude": "1", "python": "2", "conda": "3", "github": "4"}
 SLURM = {"enabled": "1", "enabled_more": "2", "max_jobs": "3", "max_time": "7", "partitions": "11", "account": "12"}
@@ -71,18 +70,18 @@ def test_the_first_level_and_leaving_it(env: dict) -> None:
     out = menu("0")
     assert out.exit_code == 0, out.output
     for word in ("Network", "Folders", "Slurm jobs", "Show what a box started here is allowed", "Show what was refused",
-                 "walls doctor", "Claude Code  not installed", "All settings", "0. Quit"):
+                 "All settings", "0. Quit"):
         assert word in out.output
     assert "same network as this machine" in out.output and "Slurm jobs   off" in out.output
     assert menu().exit_code == 0 and menu("").exit_code == 0            # no answers at all, and Enter alone
-    assert "A number from 0 to 8" in menu("99", "x", "0").output
+    assert "A number from 0 to 6" in menu("99", "x", "0").output
     assert "\x1b" not in out.output                                     # no colour and no cursor movement here
 
 
 def test_rows_that_do_something_are_set_apart_and_say_what_they_do(env: dict) -> None:
     """State is a mark on a row; the other rows are instructions, after one empty line."""
     verbs = ("Show", "Check", "Add", "Install", "Update", "Change", "Reset", "Edit", "More")
-    screens = ((), (MAIN["network"],), (MAIN["network"], NET["list"]), (MAIN["folders"],), (MAIN["claude"],),
+    screens = ((), (MAIN["network"],), (MAIN["network"], NET["list"]), (MAIN["folders"],),
                (MAIN["slurm"], SLURM["max_jobs"]), (MAIN["slurm"], SLURM["enabled_more"]))
     seen = 0
     for answers in screens:
@@ -95,7 +94,7 @@ def test_rows_that_do_something_are_set_apart_and_say_what_they_do(env: dict) ->
                 continue                                                # the screens of the first level
             assert words.startswith(verbs), (answers, line)
             seen += 1
-    assert seen >= 12
+    assert seen >= 9
     out = menu(MAIN["network"]).output
     assert "[so now]" not in out and "choose to" not in out
     assert "(x) Same network as this machine" in out and "( ) No network" in out
@@ -377,11 +376,8 @@ def test_in_a_box_the_menu_says_where_to_run_it(env: dict, monkeypatch: pytest.M
 
 
 def test_the_other_screens_run_their_commands(env: dict) -> None:
-    out = menu(MAIN["doctor"], "0")
-    assert "$ walls doctor" in out.output
-    out = menu(MAIN["claude"], "0", "0")
-    assert "Claude Code is not installed" in out.output and "srun --pty walls -- claude" in out.output
-    assert "Install Claude Code" in out.output
+    first = menu("0").output                               # installing Claude Code and the check are commands
+    assert "Claude Code" not in first and "doctor" not in first and "Check the installation" not in first
     out = menu(MAIN["allowed"], "0")
     assert "(the same, with the command of the box: walls --dry-run)" in out.output
     assert "# command:" not in out.output and "export PATH" not in out.output

@@ -135,12 +135,10 @@ Permissions for box in myproject:
 > Network      only the hosts on the list: claude, python, conda   →
   Folders      the folder a box is started in, and 0 more          →
   Slurm jobs   off                                                 →
-  Claude Code  installed                                           →
   All settings                                                     →
 
   * Show what a box started here is allowed
   * Show what was refused
-  * Check the installation (walls doctor)
 
 ↑↓ move   Enter choose   → open   ← quit
 ```
