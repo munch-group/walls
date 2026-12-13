@@ -195,7 +195,7 @@ ul.task-list li input[type="checkbox"] {
 </header>
 
 
-<p>Every setting of walls, generated from the table the program itself reads (<code>walls.settings</code>). Change one with <code>walls config set KEY VALUE</code> (a list: <code>walls config add KEY VALUE</code>), add <code>--global</code> for all folders; <code>walls menu</code> does the same with questions.</p>
+<p>Every setting of walls, generated from the table the program itself reads (<code>walls.settings</code>). Change one with <code>walls config set KEY VALUE</code> (a list: <code>walls config add KEY VALUE</code>), add <code>--global</code> for all folders; <code>walls permissions</code> does the same in a menu.</p>
 <section id="network" class="level2">
 <h2 class="anchored" data-anchor-id="network">Network</h2>
 <table class="caption-top table">
@@ -269,7 +269,7 @@ ul.task-list li input[type="checkbox"] {
 <tr class="even">
 <td><code>path.parents</code></td>
 <td><code>~/.pixi</code></td>
-<td>Whole folders around PATH folders. A program in …/bin often needs the folder around it. That folder is made readable only when it is one of these or lies in one: everything in it can be read in every box. For all folders only. Not changed in <code>walls menu</code>.</td>
+<td>Whole folders around PATH folders. A program in …/bin often needs the folder around it. That folder is made readable only when it is one of these or lies in one: everything in it can be read in every box. For all folders only. Not changed in <code>walls permissions</code>.</td>
 </tr>
 </tbody>
 </table>
@@ -353,7 +353,7 @@ ul.task-list li input[type="checkbox"] {
 <tr class="odd">
 <td><code>slurm.bin_dir</code></td>
 <td><code>/usr/bin</code></td>
-<td>Where Slurm’s programs are. The folder with sbatch and squeue on this cluster. For all folders only. Not changed in <code>walls menu</code>.</td>
+<td>Where Slurm’s programs are. The folder with sbatch and squeue on this cluster. For all folders only. Not changed in <code>walls permissions</code>.</td>
 </tr>
 </tbody>
 </table>
@@ -397,7 +397,7 @@ ul.task-list li input[type="checkbox"] {
 <tr class="odd">
 <td><code>shell.env_pass</code></td>
 <td><code>TERM, COLORTERM, LS_COLORS, GREP_COLORS, GCC_COLORS, CLICOLOR, CLICOLOR_FORCE, NO_COLOR, FORCE_COLOR</code></td>
-<td>Environment variables a box gets. Names of variables of your shell that are handed to a box. Apart from these and the proxy settings, your environment is left out, so that logins and tokens in it stay outside. Not changed in <code>walls menu</code>.</td>
+<td>Environment variables a box gets. Names of variables of your shell that are handed to a box. Apart from these and the proxy settings, your environment is left out, so that logins and tokens in it stay outside. Not changed in <code>walls permissions</code>.</td>
 </tr>
 </tbody>
 </table>
@@ -426,12 +426,12 @@ ul.task-list li input[type="checkbox"] {
 <tr class="even">
 <td><code>image.source</code></td>
 <td><code>docker://mcr.microsoft.com/devcontainers/base:ubuntu26.04</code></td>
-<td>Where the first image comes from. What ‘walls setup’ and ‘walls image pull’ fetch. Not changed in <code>walls menu</code>.</td>
+<td>Where the first image comes from. What ‘walls setup’ and ‘walls image pull’ fetch. Not changed in <code>walls permissions</code>.</td>
 </tr>
 <tr class="odd">
 <td><code>image.source_name</code></td>
 <td><code>ubuntu</code></td>
-<td>The name the first image is kept under. Not changed in <code>walls menu</code>.</td>
+<td>The name the first image is kept under. Not changed in <code>walls permissions</code>.</td>
 </tr>
 <tr class="even">
 <td><code>claude.instructions</code></td>
@@ -460,52 +460,52 @@ ul.task-list li input[type="checkbox"] {
 <tr class="odd">
 <td><code>slurm.allow_shared_pid</code></td>
 <td><code>false</code></td>
-<td>Slurm in a box that shares the machine’s processes. Such a box can signal the programs walls runs to keep the limits, so walls refuses it. true allows it. For all folders only. Not changed in <code>walls menu</code>.</td>
+<td>Slurm in a box that shares the machine’s processes. Such a box can signal the programs walls runs to keep the limits, so walls refuses it. true allows it. For all folders only. Not changed in <code>walls permissions</code>.</td>
 </tr>
 <tr class="even">
 <td><code>apptainer.private_pid</code></td>
 <td><code>true</code></td>
-<td>A process list of its own for a box. Off: a box sees, and can signal, your processes on this machine. A limited network and Slurm need it on. Not changed in <code>walls menu</code>.</td>
+<td>A process list of its own for a box. Off: a box sees, and can signal, your processes on this machine. A limited network and Slurm need it on. Not changed in <code>walls permissions</code>.</td>
 </tr>
 <tr class="odd">
 <td><code>apptainer.binary</code></td>
 <td><code>auto</code></td>
-<td>The apptainer program. auto: found on PATH. Or its path. Not changed in <code>walls menu</code>.</td>
+<td>The apptainer program. auto: found on PATH. Or its path. Not changed in <code>walls permissions</code>.</td>
 </tr>
 <tr class="even">
 <td><code>apptainer.extra_args</code></td>
 <td><code>(none)</code></td>
-<td>More arguments for apptainer. Only arguments that cannot add a mount are taken. Not changed in <code>walls menu</code>.</td>
+<td>More arguments for apptainer. Only arguments that cannot add a mount are taken. Not changed in <code>walls permissions</code>.</td>
 </tr>
 <tr class="odd">
 <td><code>paths.home</code></td>
 <td><code>~/.walls/home</code></td>
-<td>The home folder of boxes. What a box has as its home: shared by all boxes, and not your own home folder. For all folders only. Not changed in <code>walls menu</code>.</td>
+<td>The home folder of boxes. What a box has as its home: shared by all boxes, and not your own home folder. For all folders only. Not changed in <code>walls permissions</code>.</td>
 </tr>
 <tr class="even">
 <td><code>paths.work</code></td>
 <td><code>~/.walls/work</code></td>
-<td>The scratch folders of boxes. Where a box’s /tmp is kept, per walled folder. For all folders only. Not changed in <code>walls menu</code>.</td>
+<td>The scratch folders of boxes. Where a box’s /tmp is kept, per walled folder. For all folders only. Not changed in <code>walls permissions</code>.</td>
 </tr>
 <tr class="odd">
 <td><code>paths.images</code></td>
 <td><code>~/.walls/images</code></td>
-<td>Where images are kept. For all folders only. Not changed in <code>walls menu</code>.</td>
+<td>Where images are kept. For all folders only. Not changed in <code>walls permissions</code>.</td>
 </tr>
 <tr class="even">
 <td><code>install.allow_writable</code></td>
 <td><code>false</code></td>
-<td>Run walls from a folder a box can write. walls refuses to start a box when its own programs lie where a box can change them. true switches that off (for developing walls itself). For all folders only. Not changed in <code>walls menu</code>.</td>
+<td>Run walls from a folder a box can write. walls refuses to start a box when its own programs lie where a box can change them. true switches that off (for developing walls itself). For all folders only. Not changed in <code>walls permissions</code>.</td>
 </tr>
 <tr class="odd">
 <td><code>launch.allow_shared_keyring</code></td>
 <td><code>false</code></td>
-<td>Start a box that shares your session keyring. walls refuses to start a box that it cannot give a keyring of its own. true starts it with yours, and a warning. For all folders only. Not changed in <code>walls menu</code>.</td>
+<td>Start a box that shares your session keyring. walls refuses to start a box that it cannot give a keyring of its own. true starts it with yours, and a warning. For all folders only. Not changed in <code>walls permissions</code>.</td>
 </tr>
 <tr class="even">
 <td><code>push.allow_old_git</code></td>
 <td><code>false</code></td>
-<td>walls push with an old git. walls push refuses a git from before the security release of May 2024. true allows it, for a system that patched its older git. For all folders only. Not changed in <code>walls menu</code>.</td>
+<td>walls push with an old git. walls push refuses a git from before the security release of May 2024. true allows it, for a system that patched its older git. For all folders only. Not changed in <code>walls permissions</code>.</td>
 </tr>
 </tbody>
 </table>

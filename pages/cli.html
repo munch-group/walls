@@ -137,6 +137,7 @@ ul.task-list li input[type="checkbox"] {
   <li><a href="#walls-job-run" id="toc-walls-job-run" class="nav-link" data-scroll-target="#walls-job-run"><code>walls job-run</code></a></li>
   <li><a href="#walls-menu" id="toc-walls-menu" class="nav-link" data-scroll-target="#walls-menu"><code>walls menu</code></a></li>
   <li><a href="#walls-net" id="toc-walls-net" class="nav-link" data-scroll-target="#walls-net"><code>walls net</code></a></li>
+  <li><a href="#walls-permissions" id="toc-walls-permissions" class="nav-link" data-scroll-target="#walls-permissions"><code>walls permissions</code></a></li>
   <li><a href="#walls-push" id="toc-walls-push" class="nav-link" data-scroll-target="#walls-push"><code>walls push</code></a></li>
   <li><a href="#walls-run" id="toc-walls-run" class="nav-link" data-scroll-target="#walls-run"><code>walls run</code></a></li>
   <li><a href="#walls-setup" id="toc-walls-setup" class="nav-link" data-scroll-target="#walls-setup"><code>walls setup</code></a></li>
@@ -238,25 +239,29 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 </tr>
 <tr class="even">
 <td><a href="#walls-menu"><code>walls menu</code></a></td>
-<td>Change the common settings by answering numbered questions.</td>
+<td>The name 'walls permissions' had in 0.4.8.</td>
 </tr>
 <tr class="odd">
 <td><a href="#walls-net"><code>walls net</code></a></td>
 <td>Choose which hosts boxes reach, and see what they were refused.</td>
 </tr>
 <tr class="even">
+<td><a href="#walls-permissions"><code>walls permissions</code></a></td>
+<td>Change what a box is permitted, in lists to move in and tick.</td>
+</tr>
+<tr class="odd">
 <td><a href="#walls-push"><code>walls push</code></a></td>
 <td>Push BRANCH of a walled repository without running git in it.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><a href="#walls-run"><code>walls run</code></a></td>
 <td>Start a box in the current folder: <code>walls [DIRS...] [-- CMD...]</code>.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><a href="#walls-setup"><code>walls setup</code></a></td>
 <td>One-time setup: folders, config file, network, default image and Claude Code.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><a href="#walls-slurm"><code>walls slurm</code></a></td>
 <td>Look at the jobs that boxes have submitted to Slurm.</td>
 </tr>
@@ -389,7 +394,7 @@ Checks of walls, and where it keeps its files:
   install.allow_writable              Run walls from a folder a box can write  (global)
   launch.allow_shared_keyring         Start a box that shares your session keyring  (global)
   push.allow_old_git                  walls push with an old git  (global)</code></pre>
-<p>Changes apply to the current folder only (--folder DIR for another one); add --global to make them apply to all folders. Folder settings are stored in the global file, never in the folder itself. Lists from both levels are combined. 'walls menu' changes the common settings with questions.</p>
+<p>Changes apply to the current folder only (--folder DIR for another one); add --global to make them apply to all folders. Folder settings are stored in the global file, never in the folder itself. Lists from both levels are combined. 'walls permissions' changes the common settings in a menu.</p>
 <table class="caption-top table">
 <thead>
 <tr class="header">
@@ -839,8 +844,21 @@ Checks of walls, and where it keeps its files:
 <section id="walls-menu" class="level3">
 <h3 class="anchored" data-anchor-id="walls-menu"><code>walls menu</code></h3>
 <pre class="console"><code>walls menu [OPTIONS]</code></pre>
-<p>Change the common settings by answering numbered questions.</p>
-<p>Network, folders, Slurm jobs, what a box is allowed and what it was refused, each as a short list to choose from. Every change is made by the walls command that does it, which is shown, so it can be typed again later. A change that weakens the wall takes the word 'yes'.</p>
+<p>The name 'walls permissions' had in 0.4.8.</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Option</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>--numbers</code></td>
+<td></td>
+</tr>
+</tbody>
+</table>
 </section>
 <section id="walls-net" class="level3">
 <h3 class="anchored" data-anchor-id="walls-net"><code>walls net</code></h3>
@@ -954,6 +972,30 @@ Checks of walls, and where it keeps its files:
 <p>An entry that another preset on the list holds stays. A host can be given as it stands on the list (host:port).</p>
 <p>Takes <code>NAME|HOST...</code>.</p>
 </section>
+</section>
+<section id="walls-permissions" class="level3">
+<h3 class="anchored" data-anchor-id="walls-permissions"><code>walls permissions</code></h3>
+<pre class="console"><code>walls permissions [OPTIONS]</code></pre>
+<p>Change what a box is permitted, in lists to move in and tick.</p>
+<p>Network, folders, Slurm jobs and Claude Code, each as a short list that shows what holds now: (x) for the one of several that counts, [x] for what is on. The arrow keys move, Enter chooses, the right arrow opens a list and the left arrow goes back. Every change is made by the walls command that does it, which is shown, so it can be typed again later. A change that weakens the wall takes the word 'yes'.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Option</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>--numbers</code></td>
+<td>Numbered questions instead of arrow keys (used by itself where there is no terminal).</td>
+</tr>
+</tbody>
+</table>
 </section>
 <section id="walls-push" class="level3">
 <h3 class="anchored" data-anchor-id="walls-push"><code>walls push</code></h3>
