@@ -50,7 +50,7 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 | [`walls doctor`](#walls-doctor) | Check the runtime, image, box home folder and the current folder. |
 | [`walls image`](#walls-image) | Download, build, list and select .sif images. |
 | [`walls job-run`](#walls-job-run) | Run a job submitted from a box (called by the job itself, not by hand). |
-| [`walls menu`](#walls-menu) | Change the common settings by answering numbered questions. |
+| [`walls menu`](#walls-menu) | Change the common settings in lists to move in and tick. |
 | [`walls net`](#walls-net) | Choose which hosts boxes reach, and see what they were refused. |
 | [`walls push`](#walls-push) | Push BRANCH of a walled repository without running git in it. |
 | [`walls run`](#walls-run) | Start a box in the current folder: `walls [DIRS...] [-- CMD...]`. |
@@ -433,12 +433,18 @@ Takes `SPEC_DIR`.
 walls menu [OPTIONS]
 ```
 
-Change the common settings by answering numbered questions.
+Change the common settings in lists to move in and tick.
 
-Network, folders, Slurm jobs, what a box is allowed and what it was
-refused, each as a short list to choose from. Every change is made by
-the walls command that does it, which is shown, so it can be typed
+Network, folders, Slurm jobs and Claude Code, each as a short list
+that shows what holds now: (x) for the one of several that counts,
+\[x\] for what is on. The arrow keys move, Enter chooses, the right
+arrow opens a list and the left arrow goes back. Every change is made
+by the walls command that does it, which is shown, so it can be typed
 again later. A change that weakens the wall takes the word 'yes'.
+
+| Option | |
+|---|---|
+| `--numbers` | Numbered questions instead of arrow keys (used by itself where there is no terminal). |
 
 ### `walls net` {#walls-net}
 

@@ -1,0 +1,200 @@
+"""walls menu at a terminal: the arrow keys, what is drawn, and the terminal put back."""
+
+from __future__ import annotations
+
+import os
+import signal
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from walls import config as C
+from walls import menu as M
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ptymenu as T  # noqa: E402
+from ptymenu import DOWN, ENTER, LEFT, RIGHT, UP  # noqa: E402
+
+NOISE = [b"\x1b[24;80R", b"\x1b[?1;2c", b"\x1b]11;rgb:0000/0000/0000\x07", b"\x1b]0;title\x1b\\", b"\x1b[200~",
+         b"\x1b[1;5A", b"\x1bOP", b"\x1bx", b"x", b"7", b"\x7f", b"\t"]
+
+
+def decoded(data: bytes, n: int) -> list:
+    r, w = os.pipe()
+    try:
+        os.write(w, data)
+        keys = M.Keys(r)
+        return [keys.read() for _ in range(n)]
+    finally:
+        os.close(r)
+        os.close(w)
+
+
+def test_the_keys() -> None:
+    assert decoded(b"\x1b[A\x1b[B\x1b[C\x1b[D\r\n kjhlqb\x04", 14) == [
+        "up", "down", "right", "left", "enter", "enter", "enter", "up", "down", "left", "right", "left", "left", "end"]
+    assert decoded(b"\x1bOA\x1bOB\x1bOC\x1bOD", 4) == ["up", "down", "right", "left"]      # as some terminals send them
+
+
+def test_what_is_no_arrow_is_dropped_whole() -> None:
+    """An answer of the terminal, a function key or a paste's bracket moves nothing and chooses nothing."""
+    for junk in NOISE:
+        assert decoded(junk + b"\x1b[B", 2) == ["", "down"], junk
+    assert decoded(b"".join(NOISE) + b"\r", len(NOISE) + 1) == [""] * len(NOISE) + ["enter"]
+
+
+def test_an_escape_sequence_in_pieces(monkeypatch: pytest.MonkeyPatch) -> None:
+    def pieces(gap: float, wait: float) -> list:
+        monkeypatch.setattr(M, "ESC_WAIT", wait)
+        r, w = os.pipe()
+
+        def write() -> None:
+            for b in b"\x1b[B":
+                os.write(w, bytes([b]))
+                time.sleep(gap)
+            os.write(w, b"\r")
+
+        thread = threading.Thread(target=write)
+        thread.start()
+        keys = M.Keys(r)
+        got = []
+        while not got or got[-1] != "enter":
+            got.append(keys.read())
+        thread.join()
+        os.close(r)
+        os.close(w)
+        return got
+
+    assert pieces(0.02, 0.3) == ["down", "enter"]
+    # further apart than the wait: the arrow is lost, and its pieces are no other key
+    assert set(pieces(0.15, 0.03)) == {"", "enter"}
+    with pytest.raises(EOFError):                                     # the terminal is gone
+        r, w = os.pipe()
+        os.close(w)
+        try:
+            M.Keys(r).read()
+        finally:
+            os.close(r)
+
+
+@pytest.fixture
+def at(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Start the menu on a pseudo-terminal, with a home and a settings folder of the test's own."""
+    home = tmp_path / "home"
+    proj = tmp_path / "shared" / "proj"
+    proj.mkdir(parents=True)
+    home.mkdir()
+    monkeypatch.setenv("WALLS_HOME", str(home / ".walls"))             # for the test's own look at the settings
+    started = []
+
+    def start(*args: str, **kw) -> T.Menu:
+        menu = T.local(str(home / ".walls"), str(proj), *args, home=str(home), **kw)
+        started.append(menu)
+        return menu
+
+    yield start
+    for menu in started:
+        menu.close()
+        os.close(menu.fd)
+
+
+def cfg() -> dict:
+    return C.effective(C.load_raw(), None)
+
+
+def test_moving_ticking_and_leaving(at) -> None:
+    m = at()
+    first = m.until("Check the installation")
+    assert "> Network      same network as this machine" in first and "\x1b[1;36m" in m.out.decode()
+    assert "↑↓ move   Enter choose   → open   ← quit" in first
+    assert "  * Show what was refused" in first and "Type a number" not in first
+    net = m.send(RIGHT, then="Network of a box")
+    assert "> (x) Same network as this machine" in net and "  ( ) No network" in net
+    assert "  ( ) Only the hosts on the list   (nothing yet: Claude needs the preset claude)   → edit the list" in net
+    assert "Check the installation" not in net.split("Network of a box")[-1]          # drawn in its place
+    net = m.send(DOWN, DOWN, ENTER, then="> (x) Only the hosts")                       # narrower: no question
+    assert "$ walls config set --global apptainer.network -- relay" in net and cfg()["apptainer"]["network"] == "relay"
+    hosts = m.send(ENTER, then="Hosts on the list")                                    # what holds opens its list
+    assert "> [ ] claude" in hosts and "  * Add another host" in hosts
+    asked = m.send(DOWN, b" ", then="Type yes to change it:")                          # space ticks as Enter does
+    assert "$ walls net allow python" in asked and cfg()["network"]["allow"] == []
+    assert m.restored()                                                                # typed in the ordinary mode
+    hosts = m.send(b"yes\r", then="> [x] python")
+    assert set(cfg()["network"]["allow"]) == {"pypi.org:443", "files.pythonhosted.org:443"}
+    hosts = m.send(ENTER, then="> [ ] python")                                         # the tick taken away
+    assert "$ walls net remove python" in hosts and cfg()["network"]["allow"] == []
+    m.send(UP, UP, then="> * Show the list in full")                                   # up from the top: the last row
+    net = m.send(LEFT, then="Network of a box")
+    assert "Hosts on the list" not in net.split("$ walls net remove python")[-1]
+    m.send(LEFT, then="Check the installation")
+    m.send(LEFT)
+    assert m.close() == 0 and m.restored()
+
+
+def test_keys_sent_all_at_once_and_noise_between_them(at) -> None:
+    m = at()
+    m.until("Check the installation")
+    os.write(m.fd, b"".join([RIGHT, DOWN, DOWN, ENTER, RIGHT, DOWN, DOWN]))             # a paste, or a slow line
+    screen = m.until("> [ ] conda")
+    assert cfg()["apptainer"]["network"] == "relay"
+    for junk in NOISE:
+        m.send(junk, UP if junk == NOISE[0] else b"")
+    screen = m.send(then="> [ ] python")
+    assert cfg()["network"]["allow"] == [] and "Type yes" not in screen
+    m.send(b"q", b"q", b"q")
+    assert m.close() == 0 and m.restored()
+
+
+def test_a_list_longer_than_the_terminal_is_shown_in_part(at) -> None:
+    m = at(size=(14, 80))
+    assert "    ..." in m.until("All settings")                                        # the first screen too
+    m.send(DOWN, DOWN, RIGHT, then="Slurm jobs from a box")
+    screen = "\n".join(m.screen().splitlines()[-14:])
+    assert "    ..." in screen and "> [ ] Slurm jobs from a box" in screen and "Days a finished job" not in screen
+    assert all(len(line) < 80 for line in m.screen().splitlines())                     # a long text is folded
+    m.send(UP, then=">     Days a finished job's record is kept: 14")
+    screen = "\n".join(m.screen().splitlines()[-14:])
+    assert "    ..." in screen and "Slurm jobs from a box" not in screen
+    assert screen.count("Slurm jobs\n") == 1                                           # drawn over, not below
+    m.send(LEFT, LEFT)
+    assert m.close() == 0
+
+
+def test_the_terminal_is_put_back_when_the_menu_is_ended(at) -> None:
+    m = at()
+    m.until("Check the installation")
+    assert not m.restored()                                                            # keys are read one by one
+    m.send(b"\x03")
+    assert m.close() == 0 and m.restored()
+    m = at()
+    m.until("Check the installation")
+    os.kill(m.pid, signal.SIGTERM)
+    m.read(1.0)
+    assert m.restored()
+    assert os.waitpid(m.pid, 0)[1] == signal.SIGTERM                                   # ended by the signal, as asked
+    m = at()
+    m.until("Check the installation")
+    m.send(b"\x04")                                                                    # the end of input
+    assert m.close() == 0 and m.restored()
+
+
+def test_numbers_where_keys_cannot_be_used_and_when_asked_for(at) -> None:
+    for start in (lambda: at("--numbers"), lambda: at(term="dumb"), lambda: at(size=(8, 80))):
+        m = start()
+        screen = m.until("Choose:")
+        assert "   1. Network" in screen and "Type a number and press Enter." in screen and b"\x1b[" not in m.out
+        screen = m.send(b"1\r", then="Edit the list")
+        assert "   1. (x) Same network as this machine" in screen
+        m.send(b"0\r", b"0\r")
+        assert m.close() == 0
+
+
+def test_no_colour_when_asked(at, monkeypatch: pytest.MonkeyPatch) -> None:
+    m = at(env={"NO_COLOR": "1"})
+    screen = m.until("Check the installation")
+    assert "> Network" in screen and b"36m" not in m.out and b"\x1b[0m" not in m.out
+    m.send(LEFT)
+    assert m.close() == 0

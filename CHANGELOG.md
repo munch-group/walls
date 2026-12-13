@@ -2,7 +2,16 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## 0.4.8 (not yet released)
+## 0.4.9 (not yet released)
+
+- **`walls menu` is moved in with the arrow keys and shows what holds.** A setting is a row with its state: `(x)` for the one of several that counts (the network: same as this machine, none, or only the hosts on the list), `[x]` for what is on (a preset, a host, a folder, Slurm jobs). Enter chooses or ticks, the right arrow opens what a row leads to (the list of hosts), the left arrow goes back. Rows that do something else ("Add another host", "Check the installation") are a block of their own after one empty line, each with a `*`, and each says what it does. The words in brackets after a line ("[so now]", "[on the list: choose to remove]") are gone. The screens are coloured, to set them apart from what commands print (`NO_COLOR` turns it off).
+- Hosts that a box asked for and was refused are rows of the list of hosts, without a tick, in place of a list to read and a name to type. Only names on port 443 are shown, sorted by name, at most 15. Ticking one shows the command and the host and takes the word `yes`, like every change that weakens the wall.
+- An entry of a list (a host, a folder, a partition) is removed by taking its tick away. It stays in sight on that screen, to put back.
+- `walls menu --numbers` asks numbered questions as 0.4.8 did, with the same rows. Without a terminal, with `TERM=dumb` and in a terminal of fewer than 12 lines that is used by itself.
+- The keys are read with Python's standard library, no new dependency. Run through `srun --pty` on a compute node: keys one at a time, all at once, in pieces 5 and 60 ms apart, with answers of the terminal between them, with the window resized, and Ctrl-C; the terminal was put back each time. When the pieces of an arrow key arrive more than 0.15 s apart the arrow is lost and Enter acts on the row the cursor is on; a change that weakens the wall still takes the typed word.
+- Not yet tried: the menu at a real terminal by someone new to walls, inside tmux, and while a job's step is cancelled.
+
+## 0.4.8 (2026-12-13)
 
 - **`walls menu`**: the common settings as numbered questions, for people who do not want to learn the commands. Network (limit it, allow and remove presets and hosts), folders a box can read or write, Slurm jobs and their limits, what a box started here is allowed, what was refused, the installation check, Claude Code, and every setting by group. A number and Enter chooses. Each change is made by the `walls` command that does it, which is shown first, so the menu teaches the commands. A change that weakens the wall, allowing a preset or a host included, is shown in full first and written only after the word `yes` is typed. Settings that switch a check of walls off are shown with their command and are not changed in the menu.
 - `walls config --help` lists every setting with a few words on what it is, by group, and the documentation has a page of all settings. Both come from one table in the program.

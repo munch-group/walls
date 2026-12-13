@@ -1516,3 +1516,38 @@ partitions is written whole; "back to what is built in"; values that
 start with a dash. 877 pass on Python 3.13, 876 and one skipped on 3.9
 and 3.10; the pseudo-terminal walk again.
 
+
+## `walls menu` with arrow keys (2026-12-13)
+
+Unit tests (887 pass on Python 3.13; 886 and one skipped on 3.9 and
+3.10): the key decoder (arrows in both forms terminals send, Enter, space,
+the end of input; twelve kinds of other input dropped whole; an arrow in
+pieces inside and outside the wait); the menu on a pseudo-terminal of the
+test's own: moving, ticking, the right arrow into the list of hosts and
+the left arrow back, a screen drawn in place of the one before, the word
+`yes` typed in the terminal's ordinary mode, keys sent all at once, a
+list longer than the terminal shown in part, Ctrl-C, TERM and the end of
+input with the terminal put back, numbered questions with `--numbers`,
+`TERM=dumb` and a terminal of 8 lines, no colour with `NO_COLOR`. Every
+screen again with numbered answers, among them: hosts a box asked for as
+rows without a tick (only names on port 443, no address, no name of the
+local network, nothing that was refused for another reason, at most 15),
+written only after `yes`; rows that do something are apart and say what
+they do.
+
+Through `srun --pty` on a compute node (`test/cluster/menukeys.py`, a
+settings folder of its own, no box started, one short job per case): the
+real menu limited the network, opened the list, ticked `python` with the
+word `yes`, was asked for `conda` and left it. This held with the keys
+sent one at a time, all in one write, every byte on its own 5 ms and
+60 ms apart, with answers of a terminal and function keys between the
+keys, and with the window resized on the way. Ctrl-C ended it. The
+terminal was in its ordinary mode after every case. With every byte
+200 ms apart (longer than the 0.15 s the rest of an arrow is waited
+for) the arrows were lost and nothing was changed. The same cases ran
+without srun, with the same results.
+
+Not tried: a real terminal program over ssh with a person at it, inside
+`tmux`, a terminal that is not UTF-8 (the arrows are then written as
+words), a box printing to the same terminal while the menu is open, and
+the job step cancelled while the menu waits.

@@ -1,6 +1,6 @@
 # Plan: walls for people who do not configure it
 
-Status: release A is built and run on a compute node (2026-12-12, `TESTED.md`); B (`walls.settings`) and C (`walls menu`, numbered prompts as the owner chose) are built and unit-tested (2026-12-12); the menu was not yet used by someone new to walls. Reviewed twice (security; use and correctness), 2026-12-12. Both said: build with changes. The section "After the reviews" is what is built, in the order given there; where it differs from the text after it, it wins.
+Status: release A is built and run on a compute node (2026-12-12, `TESTED.md`); B (`walls.settings`) and C (`walls menu`, numbered prompts as the owner chose) are built and unit-tested (2026-12-12); the menu was not yet used by someone new to walls. Since 2026-12-13 the menu is moved in with the arrow keys and shows state as `(x)` and `[x]` (the owner's choice after an experiment through `srun --pty`; numbered prompts stay as `--numbers` and where there is no terminal); see "Release C". Reviewed twice (security; use and correctness), 2026-12-12. Both said: build with changes. The section "After the reviews" is what is built, in the order given there; where it differs from the text after it, it wins.
 
 ## After the reviews
 
@@ -33,9 +33,13 @@ The reviews moved the weight: a non-expert's first hour is decided by what `wall
 
 The table holds only label, help, group and a function `loosens(old, new) -> reason or None` (a key without one counts as loosening). Kinds come from the type of the default; the choices of a setting are one constant that the validator reads too. Feeds `walls config --help` and a docs page.
 
-### Release C: `walls menu`, as numbered prompts
+### Release C: `walls menu`
 
-Digits and Enter through `click.prompt`: no raw terminal mode, no key decoding, the same in tmux, over a slow line and without a terminal. (The owner proposed cutie and arrow keys; cutie is not on conda-forge, and a background box on the same terminal can repaint a menu and feed it answers to terminal queries. To take up again if numbered prompts prove clumsy.)
+Built first as numbered prompts (0.4.8): digits and Enter through `click.prompt`, no raw terminal mode. Changed on 2026-12-13, by the owner's choice, to arrow keys with state shown in the rows: `(x)` for one of several, `[x]` for what is on, a block of `*` rows for what does something else, the right arrow into a list and the left arrow back, in colour. Standard library only (`termios` cbreak mode, `select`); cutie is not on conda-forge. An experiment and then the menu itself ran through `srun --pty` (`test/cluster/menukeys.py`, `TESTED.md`). Numbered prompts are kept for `--numbers`, no terminal, `TERM=dumb` and a terminal of fewer than 12 lines.
+
+What stays true of the earlier objection: a box in the background of the same terminal can print over the menu, and the terminal's answers to queries it prints arrive as input. Escape sequences that are no arrow key are dropped whole, and every change that weakens the wall takes the word `yes` typed in the terminal's ordinary mode, so what such input can do is move the cursor or take a tick away.
+
+Also by the owner's choice (2026-12-13): hosts a box was refused are rows of the list of hosts, without a tick, in place of a summary to read and a name to type. This puts a name a box chose in front of the owner as something to tick, which the first reviews advised against. What is kept: only names `walls net allow` takes, sorted by name, at most 15, a warning above them, and the command, the host and the typed `yes` before it is written. `walls net log --summary` still names a command for presets only.
 
 - First level: Network, Folders, Slurm jobs, What a box here is allowed now, What was refused, Check (doctor), Claude (installed, logged in), Quit. Scope is asked at a change that has one; from a folder that is not walled it is "all folders".
 - A change that loosens is confirmed by typing a word, after pending input is discarded. Enter alone never writes one.

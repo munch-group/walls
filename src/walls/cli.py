@@ -769,17 +769,21 @@ def _net_summary(entries: Sequence[dict]) -> List[str]:
 
 
 @walls.command("menu")
-def menu_command() -> None:
-    """Change the common settings by answering numbered questions.
+@click.option("--numbers", is_flag=True,
+              help="Numbered questions instead of arrow keys (used by itself where there is no terminal).")
+def menu_command(numbers: bool) -> None:
+    """Change the common settings in lists to move in and tick.
 
-    Network, folders, Slurm jobs, what a box is allowed and what it was
-    refused, each as a short list to choose from. Every change is made by
-    the walls command that does it, which is shown, so it can be typed
+    Network, folders, Slurm jobs and Claude Code, each as a short list
+    that shows what holds now: (x) for the one of several that counts,
+    [x] for what is on. The arrow keys move, Enter chooses, the right
+    arrow opens a list and the left arrow goes back. Every change is made
+    by the walls command that does it, which is shown, so it can be typed
     again later. A change that weakens the wall takes the word 'yes'.
     """
     from . import menu
 
-    menu.main()
+    menu.main(numbers=numbers)
 
 
 @slurm_group.command("prune")

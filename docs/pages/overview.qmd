@@ -60,7 +60,7 @@ See the [CLI reference](cli.html) for all subcommands and options.
 `walls` is made to run Claude Code safely. If you add the line below to your `~/.bashrc`, `claude` always runs inside `walls`:
 
 ```bash
-alias claude='srun -t 7-00:00:00 --mem-per-cpu 8G -J claude-$(date +"%F-%H:%M:%S") --pty walls -- claude'
+alias claude='srun -t 7-00:00:00 --mem-per-cpu 8G -J claude-$(basename `pwd`)-$(date +"%F-%H:%M:%S") --pty walls -- claude'
 ```
 
 Replace `claude` with `pixi run claude` to run `claude` in a pixi environment defined in the folder. To run your walled `claude` under a particular Slurm account, run `SLURM_ACCOUNT=account-name claude`, or add `export SLURM_ACCOUNT=account-name` to your `~/.bashrc`.
@@ -127,27 +127,56 @@ walls copies the branch into a clone of its own under `~/.walls/push`, which no 
 
 ## The menu
 
-`walls menu` asks numbered questions instead of taking commands and settings:
+`walls menu` shows the common settings as lists to move in, instead of commands to learn:
 
 ```
 walls
------
-What Claude can do in a box. Type a number and press Enter.
+What Claude can do in a box.
 Start Claude in a project:  srun --pty walls -- claude
 
-   1. Network      limited to: claude, python, conda
-   2. Folders      the folder a box is started in, and 0 more
-   3. Slurm jobs   off
-   4. What a box started here is allowed now
-   5. What was refused
-   6. Check the installation (walls doctor)
-   7. Claude Code
-   8. All settings
-   0. Quit
-Choose:
+> Network      only the hosts on the list: claude, python, conda   →
+  Folders      the folder a box is started in, and 0 more          →
+  Slurm jobs   off                                                 →
+  Claude Code  installed                                           →
+  All settings                                                     →
+
+  * Show what a box started here is allowed
+  * Show what was refused
+  * Check the installation (walls doctor)
+
+↑↓ move   Enter choose   → open   ← quit
 ```
 
-Run it in a terminal outside the box. Everything it changes is changed by a `walls` command, which it shows before it runs it, so you can type the same later or put it in a script. A change that weakens the wall (a host or a preset on the list, no limits on the network, a folder a box can read or write, Slurm jobs on, a higher limit) is shown in full first, with the command, what it names and whether it is for this folder or all folders, and is made only after you type the word `yes`. The sections below say what each setting means; [Settings](settings.html) lists them all.
+The arrow keys move, Enter chooses, the right arrow opens what a row leads to and the left arrow goes back. A row that holds a setting shows what holds now: `(x)` marks the one of several that counts, `[x]` what is switched on. Rows that do something else are a block of their own, each with a `*`. The network, for example, is one of three, and the third leads to its list:
+
+```
+Network of a box
+What a box reaches. It can also send data to every host it reaches.
+
+  ( ) Same network as this machine
+  ( ) No network
+> (x) Only the hosts on the list   (claude, python, conda)   → edit the list
+```
+
+```
+Hosts on the list
+A box reaches the hosts ticked here, and can also send data to them.
+
+> [x] claude  Claude Code itself
+  [x] python  Python packages (PyPI)
+  [x] conda   conda packages (conda-forge, bioconda, Anaconda's own)
+  [ ] github  GitHub: download, and upload
+  [ ] zenodo.org   a box asked for it; not known to walls
+
+  * Add another host
+  * Show the list in full (walls net list)
+```
+
+A host that a box asked for and did not get is listed there without a tick, so you do not have to copy its name. Claude chose that name, and Claude can be misled by text it reads: tick it only when you know the site, it is spelled right and the work needs it.
+
+Where there is no terminal, and with `walls menu --numbers`, the same rows are numbered and a number and Enter chooses. Use `--numbers` if the arrow keys do not work in your terminal.
+
+Run it in a terminal outside the box. Everything it changes is changed by a `walls` command, which it shows before it runs it, so you can type the same later or put it in a script. A change that weakens the wall (a host or a preset on the list, no limits on the network, a folder a box can read or write, Slurm jobs on, a higher limit) is shown in full first, with the command, what it names and whether it is for this folder or all folders, and is made only after you type the word `yes`; taking a tick away needs no word. The sections below say what each setting means; [Settings](settings.html) lists them all.
 
 ## Network
 
