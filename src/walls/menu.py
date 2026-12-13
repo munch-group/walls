@@ -85,6 +85,9 @@ class Row:
         A few words for `open`, such as "edit the list".
     note
         Said after the label.
+    indent
+        Columns the row is set in from the left: a row that is a part of
+        the row above it.
     """
 
     kind: str
@@ -94,6 +97,7 @@ class Row:
     open: Optional[Callable[[], Any]] = None
     open_label: str = ""
     note: str = ""
+    indent: int = 0
 
     @property
     def mark(self) -> str:
@@ -310,7 +314,7 @@ def _body(rows: Sequence[Row]) -> List[Tuple[str, Optional[int]]]:
         if before is not None and apart != before:
             out.append(("", None))
         before = apart
-        line = "* " if apart else (r.mark or "   ") + " " if marked else ""
+        line = "* " if apart else " " * r.indent + (r.mark or "   ") + " " if marked else ""
         said = _safe(r.label) + (f"   {_safe(r.note)}" if r.note else "")
         if r.open and _Mode.arrows:
             said = f"{said:<{pad}}   {arrow}" + (f" {r.open_label}" if r.open_label else "")
@@ -795,16 +799,16 @@ def _asked_for(allow: Sequence[str]) -> Tuple[List[str], List[str]]:
     Returns
     -------
     :
-        ``(hosts, presets)``: the hosts in no preset that ``walls net
+        ``(hosts, of_presets)``: the hosts in no preset that ``walls net
         allow`` would take (names on port 443), sorted by name, and the
-        presets that hold a host that was refused.  A box chose these
-        names: they are shown, never acted on without the word ``yes``.
+        hosts of presets that were refused.  A box chose these names:
+        they are shown, never acted on without the word ``yes``.
     """
     from . import presets as PR
     from . import relay as R
 
     hosts: List[str] = []
-    presets: List[str] = []
+    of_presets: List[str] = []
     for e in R.read_log():
         if e.get("reason") != R.NOT_LISTED or not isinstance(e.get("target"), str):
             continue
@@ -812,11 +816,10 @@ def _asked_for(allow: Sequence[str]) -> Tuple[List[str], List[str]]:
             target = R.check_entry(e["target"])
         except ValueError:
             continue
-        if target in allow or target in hosts or target in PR.NOT_NEEDED:
+        if target in allow or target in hosts or target in of_presets or target in PR.NOT_NEEDED:
             continue
-        holders = PR.presets_of(target)
-        if holders:
-            presets += [n for n in holders if n not in presets]
+        if PR.presets_of(target):
+            of_presets.append(target)
             continue
         try:
             if PR.entry_for(target) != target:
@@ -824,7 +827,7 @@ def _asked_for(allow: Sequence[str]) -> Tuple[List[str], List[str]]:
         except PR.PresetError:
             continue
         hosts.append(target)
-    return sorted(hosts), presets
+    return sorted(hosts), of_presets
 
 
 def _network_mode(word: str, then: Optional[Callable[[], Any]] = None) -> None:
@@ -850,7 +853,7 @@ def hosts() -> None:
 
     def screen() -> Any:
         mode, allow = _network_now()
-        asked, asked_presets = _asked_for(allow)
+        asked, asked_of_presets = _asked_for(allow)
         text = ["A box reaches the hosts ticked here, and can also send data to them."]
         if mode != "relay":
             text.append("Not in force now: the network of a box is not limited to this list (one screen back).")
@@ -858,12 +861,25 @@ def hosts() -> None:
         width = max(len(n) for n in PR.PRESETS) + 2
         for name, preset in PR.PRESETS.items():
             state = PR.state(name, allow)
-            notes = (["part of it is on the list"] if state == "some" else []) + (
-                ["a box asked for it"] if name in asked_presets and state != "all" else [])
+            held = [e for e in preset.entries if e in allow]
+            note = (f"{len(held)} of its {len(preset.entries)} hosts are allowed; this row allows the rest"
+                    if state == "some" else
+                    "a box asked for it" if state == "none" and any(e in asked_of_presets for e in preset.entries)
+                    else "")
             rows.append(Row("check", f"{name:<{width}}{preset.label}", on={"all": True, "some": None}.get(state, False),
-                            note="; ".join(notes),
+                            note=note,
                             act=(lambda name=name: run(["net", "remove", name])) if state == "all"
                             else (lambda name=name: _allow([name]))))
+            if state != "some":
+                continue
+            for entry in preset.entries:     # allowed in part: which hosts, each with a box of its own
+                if entry in held:
+                    rows.append(Row("check", _host(entry), on=True, indent=4,
+                                    act=lambda entry=entry: run(["net", "remove", "--", entry])))
+                else:
+                    rows.append(Row("check", _host(entry), on=False, indent=4,
+                                    note="a box asked for it" if entry in asked_of_presets else "",
+                                    act=lambda entry=entry: _allow([entry])))
         for entry in allow:
             if not PR.presets_of(entry):
                 rows.append(Row("check", _host(entry), on=True, note="added by hand",

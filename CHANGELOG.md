@@ -2,7 +2,11 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## 0.4.9 (not yet released)
+## 0.4.10 (not yet released)
+
+- A preset of which only some hosts are allowed (`[-]`) names its hosts under it, each with a box of its own, and says how many are allowed ("2 of its 4 hosts are allowed"). What the rest is can be read before it is allowed; one host can be allowed or removed alone, or the preset's row allows the rest. Before, the row said only "part of it is on the list".
+
+## 0.4.9 (2026-12-13)
 
 - **`walls menu` is now `walls permissions`**, which says what it is for. `walls menu` still works. Its first screen is headed "Permissions for box in FOLDER:" and nothing else. The screen no longer holds "Claude Code" (install and update) and "Check the installation": those are `walls claude install`, `walls claude update` and `walls doctor`.
 - **`walls permissions` is moved in with the arrow keys and shows what holds.** A setting is a row with its state: `(x)` for the one of several that counts (the network: same as this machine, none, or only the hosts on the list), `[x]` for what is on (a preset, a host, a folder, Slurm jobs). Enter chooses or ticks, the right arrow opens what a row leads to (the list of hosts), the left arrow goes back. Rows that do something else ("Add another host", "Check the installation") are a block of their own after one empty line, each with a `*`, and each says what it does. The words in brackets after a line ("[so now]", "[on the list: choose to remove]") are gone. The screens are coloured, to set them apart from what commands print (`NO_COLOR` turns it off).

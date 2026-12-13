@@ -142,9 +142,31 @@ def test_allowing_anything_takes_the_word_and_is_shown_first(env: dict) -> None:
     CliRunner().invoke(walls, ["config", "add", "network.allow", "pypi.org:443", "--global"])
     assert "only the hosts on the list: part of python" in menu("0").output
     out = hosts(HOSTS["python"], "yes")
-    assert "[-] python" in out.output and "part of it is on the list" in out.output
+    assert "[-] python  Python packages (PyPI)   1 of its 2 hosts are allowed; this row allows the rest" in out.output
     assert "For boxes of all folders: files.pythonhosted.org:443\n" in out.output
     assert set(allow()) == set(PR.PRESETS["python"].entries)
+
+
+def test_a_preset_allowed_in_part_names_its_hosts_each_with_a_box(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    """What the rest of a preset is can be read before it is allowed, and one host of it can be taken alone."""
+    CliRunner().invoke(walls, ["config", "add", "network.allow", "claude.ai:443", "--global"])
+    monkeypatch.setattr(R, "read_log", lambda: [{"target": "api.anthropic.com:443", "reason": R.NOT_LISTED}])
+    out = hosts().output
+    at = out.index("[-] claude")
+    lines = out[at:].splitlines()[:5]
+    assert "1 of its 4 hosts are allowed" in lines[0]
+    assert [ln.split(". ", 1)[1].rstrip() for ln in lines[1:]] == [
+        "    [ ] api.anthropic.com   a box asked for it", "    [x] claude.ai",
+        "    [ ] downloads.claude.ai", "    [ ] platform.claude.com"]
+    assert "[ ] python" in out and "files.pythonhosted.org" not in out      # a whole or empty preset is one row
+    # one host of it alone, with the word
+    out = hosts(number(out, "downloads.claude.ai"), "yes")
+    assert "$ walls net allow downloads.claude.ai" in out.output
+    assert allow() == ["claude.ai:443", "downloads.claude.ai:443"]
+    assert "2 of its 4 hosts are allowed" in out.output
+    # and one taken off again, without a question
+    out = hosts(number(hosts().output, "[x] claude.ai"))
+    assert "$ walls net remove -- claude.ai:443" in out.output and allow() == ["downloads.claude.ai:443"]
 
 
 def test_a_host_is_typed_checked_and_takes_the_word(env: dict) -> None:

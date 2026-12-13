@@ -168,6 +168,16 @@ A box reaches the hosts ticked here, and can also send data to them.
   * Show the list in full (walls net list)
 ```
 
+A preset is a group of hosts. When only some of them are allowed, the preset shows `[-]` and its hosts are listed under it, each with its own box, so you can see what the rest is before you allow it:
+
+```
+  [-] claude  Claude Code itself   2 of its 4 hosts are allowed; this row allows the rest
+      [x] api.anthropic.com
+      [x] claude.ai
+      [ ] downloads.claude.ai   a box asked for it
+      [ ] platform.claude.com
+```
+
 A host that a box asked for and did not get is listed there without a tick, so you do not have to copy its name. Claude chose that name, and Claude can be misled by text it reads: tick it only when you know the site, it is spelled right and the work needs it.
 
 Where there is no terminal, and with `walls permissions --numbers`, the same rows are numbered and a number and Enter chooses. Use `--numbers` if the arrow keys do not work in your terminal.
