@@ -4,7 +4,7 @@
 adds, per key, a label and a help text a person reads, the group it is
 shown in, and a function that says whether a change makes the wall
 weaker.  Nothing here decides what walls does: `walls config --help`, the
-settings page of the docs and `walls menu` read it.
+settings page of the docs and `walls permissions` read it.
 """
 
 from __future__ import annotations
@@ -93,7 +93,7 @@ class Setting:
     #: Whether a change from one value to another weakens the wall, and how.
     #: None: not known, so every change counts as weakening.
     loosens: Optional[Loosens] = None
-    #: False: `walls menu` shows it with its command and does not change it.
+    #: False: `walls permissions` shows it with its command and does not change it.
     #: These are the settings that switch a check of walls off or decide
     #: where walls keeps its own files; they take a typed command.
     menu: bool = True
@@ -333,7 +333,7 @@ def page() -> str:
            "Every setting of walls, generated from the table the program itself reads "
            "(`walls.settings`). Change one with `walls config set KEY VALUE` (a list: `walls config add KEY VALUE`), "
            "add `--global` for all folders; "
-           "`walls menu` does the same with questions.", ""]
+           "`walls permissions` does the same in a menu.", ""]
     for _group, title, keys in by_group():
         out += [f"## {title}", "", "| Setting | Default | What it is |", "|---|---|---|"]
         for key in keys:
@@ -346,7 +346,7 @@ def page() -> str:
             if global_only(key):
                 notes.append("For all folders only.")
             if not s.menu:
-                notes.append("Not changed in `walls menu`.")
+                notes.append("Not changed in `walls permissions`.")
             out.append(f"| `{key}` | `{default}` | {' '.join([text.replace('|', chr(92) + '|')] + notes)} |")
         out.append("")
     return "\n".join(out)

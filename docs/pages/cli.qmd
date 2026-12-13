@@ -50,8 +50,9 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 | [`walls doctor`](#walls-doctor) | Check the runtime, image, box home folder and the current folder. |
 | [`walls image`](#walls-image) | Download, build, list and select .sif images. |
 | [`walls job-run`](#walls-job-run) | Run a job submitted from a box (called by the job itself, not by hand). |
-| [`walls menu`](#walls-menu) | Change the common settings in lists to move in and tick. |
+| [`walls menu`](#walls-menu) | The name 'walls permissions' had in 0.4.8. |
 | [`walls net`](#walls-net) | Choose which hosts boxes reach, and see what they were refused. |
+| [`walls permissions`](#walls-permissions) | Change what a box is permitted, in lists to move in and tick. |
 | [`walls push`](#walls-push) | Push BRANCH of a walled repository without running git in it. |
 | [`walls run`](#walls-run) | Start a box in the current folder: `walls [DIRS...] [-- CMD...]`. |
 | [`walls setup`](#walls-setup) | One-time setup: folders, config file, network, default image and Claude Code. |
@@ -153,7 +154,7 @@ Checks of walls, and where it keeps its files:
   push.allow_old_git                  walls push with an old git  (global)
 ```
 
-Changes apply to the current folder only (--folder DIR for another one); add --global to make them apply to all folders. Folder settings are stored in the global file, never in the folder itself. Lists from both levels are combined. 'walls menu' changes the common settings with questions.
+Changes apply to the current folder only (--folder DIR for another one); add --global to make them apply to all folders. Folder settings are stored in the global file, never in the folder itself. Lists from both levels are combined. 'walls permissions' changes the common settings in a menu.
 
 | Subcommand | |
 |---|---|
@@ -433,18 +434,11 @@ Takes `SPEC_DIR`.
 walls menu [OPTIONS]
 ```
 
-Change the common settings in lists to move in and tick.
-
-Network, folders, Slurm jobs and Claude Code, each as a short list
-that shows what holds now: (x) for the one of several that counts,
-\[x\] for what is on. The arrow keys move, Enter chooses, the right
-arrow opens a list and the left arrow goes back. Every change is made
-by the walls command that does it, which is shown, so it can be typed
-again later. A change that weakens the wall takes the word 'yes'.
+The name 'walls permissions' had in 0.4.8.
 
 | Option | |
 |---|---|
-| `--numbers` | Numbered questions instead of arrow keys (used by itself where there is no terminal). |
+| `--numbers` |  |
 
 ### `walls net` {#walls-net}
 
@@ -537,6 +531,25 @@ An entry that another preset on the list holds stays. A host can be
 given as it stands on the list (host:port).
 
 Takes `NAME|HOST...`.
+
+### `walls permissions` {#walls-permissions}
+
+```console
+walls permissions [OPTIONS]
+```
+
+Change what a box is permitted, in lists to move in and tick.
+
+Network, folders, Slurm jobs and Claude Code, each as a short list
+that shows what holds now: (x) for the one of several that counts,
+\[x\] for what is on. The arrow keys move, Enter chooses, the right
+arrow opens a list and the left arrow goes back. Every change is made
+by the walls command that does it, which is shown, so it can be typed
+again later. A change that weakens the wall takes the word 'yes'.
+
+| Option | |
+|---|---|
+| `--numbers` | Numbered questions instead of arrow keys (used by itself where there is no terminal). |
 
 ### `walls push` {#walls-push}
 

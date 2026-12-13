@@ -1,4 +1,4 @@
-"""walls menu: every screen with typed answers (the numbered questions used where there is no terminal)."""
+"""walls permissions: every screen with typed answers (the numbered questions used where there is no terminal)."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
 
 def menu(*answers: str):
     """Run the menu with one answer per question; it ends when the answers do."""
-    return CliRunner().invoke(walls, ["menu"], input="".join(a + "\n" for a in answers))
+    return CliRunner().invoke(walls, ["permissions"], input="".join(a + "\n" for a in answers))
 
 
 def cfg(folder=None) -> dict:
@@ -389,4 +389,7 @@ def test_the_other_screens_run_their_commands(env: dict) -> None:
     assert "$ walls net list" in out.output and "Boxes reach:" in out.output
     for cut in range(1, 9):                                               # the answers end anywhere: it ends
         assert menu(*["1", "4", HOSTS["python"], "yes", "0", "3", "1", "9", "x"][:cut]).exit_code == 0
-    assert CliRunner().invoke(walls, ["menu", "--numbers"], input="0\n").exit_code == 0
+    assert CliRunner().invoke(walls, ["permissions", "--numbers"], input="0\n").exit_code == 0
+    old = CliRunner().invoke(walls, ["menu"], input="0\n")                 # the name of 0.4.8 still works
+    assert old.exit_code == 0 and "Permissions for box in proj:" in old.output
+    assert "permissions" in CliRunner().invoke(walls, ["--help"]).output

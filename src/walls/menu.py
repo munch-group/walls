@@ -1,4 +1,4 @@
-"""``walls menu``: the common settings as lists to move in and tick.
+"""``walls permissions``: the common settings as lists to move in and tick.
 
 Every screen is a title, a few lines of text and rows.  A row that holds
 state shows it: ``(x)`` for the one of several that counts, ``[x]`` for
@@ -995,9 +995,8 @@ def main(numbers: bool = False) -> None:
 
     if os.environ.get("WALLS_BOX") or os.path.isdir("/walls/info"):
         raise click.ClickException("this is a walls box. Settings are changed outside the box: run "
-                                   "'walls menu' in a terminal there.")
+                                   "'walls permissions' in a terminal there.")
     cli._net_state()          # the installation check of a box start: a box must not have changed what runs here
-    default_home = os.path.realpath(os.path.expanduser("~/.walls"))
     _Mode.arrows = _use_arrows(numbers)
     _Mode.colour = _Mode.arrows and not os.environ.get("NO_COLOR")
     _Mode.keys = Keys(sys.stdin.fileno()) if _Mode.arrows else None
@@ -1007,11 +1006,8 @@ def main(numbers: bool = False) -> None:
         mode, allow = _network_now()
         cfg = C.effective(_raw(), os.getcwd())
         more = len(cfg["mounts"]["ro"]) + len(cfg["mounts"]["rw"])
-        text = ["What Claude can do in a box." + ("" if _Mode.arrows else " Type a number and press Enter."),
-                "Start Claude in a project:  srun --pty walls -- claude"]
-        if os.path.realpath(str(C.walls_home())) != default_home:
-            text.append(f"Settings file: {_safe(C.config_path())}")
-        return choose("walls", text, [
+        title = f"Permissions for box in {_safe(os.path.basename(_here()) or _here())}:"
+        return choose(title, [], [
             nav("Network      " + _network_words(mode, allow), network),
             nav(f"Folders      the folder a box is started in, and {more} more", folders),
             nav("Slurm jobs   " + ("on" if cfg["slurm"]["enabled"] else "off"), slurm),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""``walls menu`` with arrow keys through ``srun --pty``: keys whole, at once, in pieces, with noise.
+"""``walls permissions`` with arrow keys through ``srun --pty``: keys whole, at once, in pieces, with noise.
 
 usage: menukeys.py DIR [local]
 
@@ -58,7 +58,7 @@ def start() -> T.Menu:
     here = os.getcwd()
     os.chdir(proj)
     try:
-        menu = T.Menu([*SRUN, *PY, "menu"], env, start=600)
+        menu = T.Menu([*SRUN, *PY, "permissions"], env, start=600)
     finally:
         os.chdir(here)
     menu.until("Check the installation")
@@ -90,7 +90,7 @@ JUNK = [b"\x1b[24;80R", b"\x1b[?1;2c", b"\x1b]11;rgb:0000/0000/0000\x07", b"\x1b
 
 def walk(menu: T.Menu, send) -> tuple:
     """Send the keys with *send*, part by part, and go on to the end; whether all of it held."""
-    alone = menu.screen().startswith("walls\n")                            # the menu has the screen to itself
+    alone = menu.screen().startswith("Permissions for box in proj:\n")                            # the menu has the screen to itself
     send(WALK[0])
     said = menu.until(PAUSE)
     alone = alone and "Network of a box" not in said and "$ walls config set --global apptainer.network" in said

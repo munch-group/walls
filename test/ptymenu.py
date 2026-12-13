@@ -1,4 +1,4 @@
-"""Run ``walls menu`` on a pseudo-terminal: send keys, and read the screen as a terminal would show it."""
+"""Run ``walls permissions`` on a pseudo-terminal: send keys, and read the screen as a terminal would show it."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ def shown(data: bytes, columns: int = 100) -> List[str]:
 
 
 class Menu:
-    """``walls menu`` as a child on a pseudo-terminal.
+    """``walls permissions`` as a child on a pseudo-terminal.
 
     Parameters
     ----------
@@ -176,6 +176,6 @@ def local(walls_home: str, cwd: str, *args: str, home: Optional[str] = None, ter
     here = os.getcwd()
     os.chdir(cwd)
     try:
-        return Menu([sys.executable, "-c", START, "menu", *args], env, **kw)
+        return Menu([sys.executable, "-c", START, "permissions", *args], env, **kw)
     finally:
         os.chdir(here)

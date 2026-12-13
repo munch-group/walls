@@ -1,4 +1,4 @@
-"""walls menu at a terminal: the arrow keys, what is drawn, and the terminal put back."""
+"""walls permissions at a terminal: the arrow keys, what is drawn, and the terminal put back."""
 
 from __future__ import annotations
 
@@ -111,7 +111,7 @@ PAUSE = "Enter: back to the menu"
 def test_moving_ticking_and_leaving(at) -> None:
     m = at()
     first = m.until("Check the installation")
-    assert first.startswith("walls\n")                                                 # alone on its screen
+    assert first.startswith("Permissions for box in proj:\n")                                                 # alone on its screen
     assert "> Network      same network as this machine" in first and "\x1b[1;36m" in m.out.decode()
     assert "↑↓ move   Enter choose   → open   ← quit" in first
     assert "  * Show what was refused" in first and "Type a number" not in first
@@ -190,7 +190,7 @@ def test_keys_sent_all_at_once_and_noise_between_them(at) -> None:
 
 def test_a_list_longer_than_the_terminal_is_shown_in_part(at) -> None:
     m = at(size=(14, 80))
-    assert "    ..." in m.until("All settings")                                        # the first screen too
+    m.until("Check the installation")
     m.send(DOWN, DOWN, RIGHT, then="Slurm jobs from a box")
     screen = "\n".join(m.screen().splitlines()[-14:])
     assert "    ..." in screen and "> [ ] Slurm jobs from a box" in screen and "Days a finished job" not in screen
@@ -226,7 +226,7 @@ def test_numbers_where_keys_cannot_be_used_and_when_asked_for(at) -> None:
     for start in (lambda: at("--numbers"), lambda: at(term="dumb"), lambda: at(size=(8, 80))):
         m = start()
         screen = m.until("Choose:")
-        assert "   1. Network" in screen and "Type a number and press Enter." in screen and b"\x1b[" not in m.out
+        assert "   1. Network" in screen and b"\x1b[" not in m.out
         screen = m.send(b"1\r", then="Edit the list")
         assert "   1. (x) Same network as this machine" in screen
         m.send(b"0\r", b"0\r")

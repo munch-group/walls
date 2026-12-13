@@ -768,11 +768,11 @@ def _net_summary(entries: Sequence[dict]) -> List[str]:
     return offered
 
 
-@walls.command("menu")
+@walls.command("permissions")
 @click.option("--numbers", is_flag=True,
               help="Numbered questions instead of arrow keys (used by itself where there is no terminal).")
-def menu_command(numbers: bool) -> None:
-    """Change the common settings in lists to move in and tick.
+def permissions_command(numbers: bool) -> None:
+    """Change what a box is permitted, in lists to move in and tick.
 
     Network, folders, Slurm jobs and Claude Code, each as a short list
     that shows what holds now: (x) for the one of several that counts,
@@ -781,6 +781,15 @@ def menu_command(numbers: bool) -> None:
     by the walls command that does it, which is shown, so it can be typed
     again later. A change that weakens the wall takes the word 'yes'.
     """
+    from . import menu
+
+    menu.main(numbers=numbers)
+
+
+@walls.command("menu", hidden=True)
+@click.option("--numbers", is_flag=True)
+def menu_command(numbers: bool) -> None:
+    """The name 'walls permissions' had in 0.4.8."""
     from . import menu
 
     menu.main(numbers=numbers)
@@ -1500,7 +1509,7 @@ def _config_help() -> str:
             "Changes apply to the current folder only (--folder DIR for another one); "
             "add --global to make them apply to all folders. Folder settings are stored "
             "in the global file, never in the folder itself. Lists from both levels "
-            "are combined. 'walls menu' changes the common settings with questions.")
+            "are combined. 'walls permissions' changes the common settings in a menu.")
 
 
 @walls.group(help=_config_help())
