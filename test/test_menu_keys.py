@@ -105,41 +105,81 @@ def cfg() -> dict:
     return C.effective(C.load_raw(), None)
 
 
+PAUSE = "Enter: back to the menu"
+
+
 def test_moving_ticking_and_leaving(at) -> None:
     m = at()
     first = m.until("Check the installation")
+    assert first.startswith("walls\n")                                                 # alone on its screen
     assert "> Network      same network as this machine" in first and "\x1b[1;36m" in m.out.decode()
     assert "↑↓ move   Enter choose   → open   ← quit" in first
     assert "  * Show what was refused" in first and "Type a number" not in first
     net = m.send(RIGHT, then="Network of a box")
     assert "> (x) Same network as this machine" in net and "  ( ) No network" in net
     assert "  ( ) Only the hosts on the list   (nothing yet: Claude needs the preset claude)   → edit the list" in net
-    assert "Check the installation" not in net.split("Network of a box")[-1]          # drawn in its place
-    net = m.send(DOWN, DOWN, ENTER, then="> (x) Only the hosts")                       # narrower: no question
-    assert "$ walls config set --global apptainer.network -- relay" in net and cfg()["apptainer"]["network"] == "relay"
+    assert net.startswith("Network of a box\n") and "Check the installation" not in net     # only this screen
+    said = m.send(DOWN, DOWN, ENTER, then=PAUSE)                                       # narrower: no question
+    assert "$ walls config set --global apptainer.network -- relay" in said and "Network of a box" not in said
+    assert cfg()["apptainer"]["network"] == "relay"
+    net = m.send(ENTER, then="> (x) Only the hosts")                                   # read; the menu again
+    assert net.startswith("Network of a box\n") and "$ walls" not in net
     hosts = m.send(ENTER, then="Hosts on the list")                                    # what holds opens its list
-    assert "> [ ] claude" in hosts and "  * Add another host" in hosts
-    asked = m.send(DOWN, b" ", then="Type yes to change it:")                          # space ticks as Enter does
+    assert "> [ ] claude" in hosts and "  * Add another host" in hosts and PAUSE not in hosts
+    asked = m.send(DOWN, b" ", then="or just Enter to cancel:")                          # space ticks as Enter does
     assert "$ walls net allow python" in asked and cfg()["network"]["allow"] == []
+    assert "$ walls config set --global apptainer.network" in asked                    # what was done stays in sight
     assert m.restored()                                                                # typed in the ordinary mode
-    hosts = m.send(b"yes\r", then="> [x] python")
+    m.send(b"yes\r", then=PAUSE)
     assert set(cfg()["network"]["allow"]) == {"pypi.org:443", "files.pythonhosted.org:443"}
-    hosts = m.send(ENTER, then="> [ ] python")                                         # the tick taken away
-    assert "$ walls net remove python" in hosts and cfg()["network"]["allow"] == []
+    m.send(UP, DOWN, b"x")                                                             # only Enter goes on
+    assert PAUSE in m.screen()
+    hosts = m.send(ENTER, then="> [x] python")
+    said = m.send(ENTER, then=PAUSE)                                                   # the tick taken away
+    assert "$ walls net remove python" in said and cfg()["network"]["allow"] == []
+    m.send(ENTER, then="> [ ] python")
     m.send(UP, UP, then="> * Show the list in full")                                   # up from the top: the last row
     net = m.send(LEFT, then="Network of a box")
-    assert "Hosts on the list" not in net.split("$ walls net remove python")[-1]
+    assert "Hosts on the list" not in net
     m.send(LEFT, then="Check the installation")
-    m.send(LEFT)
+    last = m.send(LEFT)
     assert m.close() == 0 and m.restored()
+    # after the menu, the terminal shows what was done, as commands to type again, and no menu
+    for line in ("$ walls config set --global apptainer.network -- relay", "$ walls net allow python",
+                 "$ walls net remove python"):
+        assert line in last, line
+    assert "Hosts on the list" not in last and m.out.endswith(b"\x1b[?1049l")
+
+
+def test_a_question_in_the_middle_of_a_change_is_asked_below_it(at) -> None:
+    """Where a change counts is asked on the ordinary screen, under what was typed, and drawn over when answered."""
+    from walls import walled as W
+
+    home = os.environ["WALLS_HOME"]
+    proj = Path(home).parents[1] / "shared" / "proj"
+    W.add(proj, "folder")
+    m = at()
+    m.until("Check the installation")
+    m.send(DOWN, DOWN, RIGHT, then="Slurm jobs from a box")
+    asked = m.send(ENTER, then="Where should it count?")
+    assert "> * Change it for this folder only" in asked and "← do not change it" in asked
+    asked = m.send(DOWN, ENTER, then="or just Enter to cancel:")
+    assert "Where should it count?" not in asked and "For boxes of all folders." in asked
+    m.send(b"\r", then=PAUSE)
+    assert C.effective(C.load_raw(), None)["slurm"]["enabled"] is False
+    m.send(ENTER, then="> [ ] Slurm jobs from a box")
+    m.send(LEFT, LEFT)
+    assert m.close() == 0
 
 
 def test_keys_sent_all_at_once_and_noise_between_them(at) -> None:
     m = at()
     m.until("Check the installation")
-    os.write(m.fd, b"".join([RIGHT, DOWN, DOWN, ENTER, RIGHT, DOWN, DOWN]))             # a paste, or a slow line
-    screen = m.until("> [ ] conda")
+    os.write(m.fd, b"".join([RIGHT, DOWN, DOWN, ENTER]))                                # a paste, or a slow line
+    m.until(PAUSE)
     assert cfg()["apptainer"]["network"] == "relay"
+    os.write(m.fd, b"".join([ENTER, RIGHT, DOWN, DOWN]))
+    m.until("> [ ] conda")
     for junk in NOISE:
         m.send(junk, UP if junk == NOISE[0] else b"")
     screen = m.send(then="> [ ] python")
@@ -159,6 +199,7 @@ def test_a_list_longer_than_the_terminal_is_shown_in_part(at) -> None:
     screen = "\n".join(m.screen().splitlines()[-14:])
     assert "    ..." in screen and "Slurm jobs from a box" not in screen
     assert screen.count("Slurm jobs\n") == 1                                           # drawn over, not below
+    assert len(m.screen().splitlines()) <= 14                                          # all of it fits the terminal
     m.send(LEFT, LEFT)
     assert m.close() == 0
 
@@ -168,12 +209,12 @@ def test_the_terminal_is_put_back_when_the_menu_is_ended(at) -> None:
     m.until("Check the installation")
     assert not m.restored()                                                            # keys are read one by one
     m.send(b"\x03")
-    assert m.close() == 0 and m.restored()
+    assert m.close() == 0 and m.restored() and m.out.endswith(b"\x1b[?1049l\r\n")
     m = at()
     m.until("Check the installation")
     os.kill(m.pid, signal.SIGTERM)
     m.read(1.0)
-    assert m.restored()
+    assert m.restored() and m.out.endswith(b"\x1b[?1049l")
     assert os.waitpid(m.pid, 0)[1] == signal.SIGTERM                                   # ended by the signal, as asked
     m = at()
     m.until("Check the installation")

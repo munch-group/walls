@@ -18,29 +18,44 @@ UP, DOWN, RIGHT, LEFT, ENTER = b"\x1b[A", b"\x1b[B", b"\x1b[C", b"\x1b[D", b"\r"
 
 
 def shown(data: bytes, columns: int = 100) -> List[str]:
-    """What *data* leaves on a terminal: the few sequences the menu writes are carried out, colours dropped."""
+    """What *data* leaves in sight on a terminal: the few sequences the menu writes are carried out, colours dropped.
+
+    The terminal's other screen is a screen of its own: while it is on,
+    what was printed before is out of sight, and it is back when it is off.
+    """
     text = re.sub(r"\x1b\[[0-9;]*m", "", data.decode("utf-8", "replace"))
-    lines: List[List[str]] = [[]]
-    row = col = 0
-    for part in re.split(r"(\x1b\[\d*[AJ]|\r|\n)", text):
-        if part == "\r":
-            col = 0
+    screens = {False: {"lines": [[]], "row": 0, "col": 0}, True: {"lines": [[]], "row": 0, "col": 0}}
+    other = False
+    for part in re.split(r"(\x1b\[\?1049[hl]|\x1b\[\d*[AJH]|\r|\n)", text):
+        s = screens[other]
+        lines = s["lines"]
+        if part == "\x1b[?1049h":
+            other = True
+            screens[True] = {"lines": [[]], "row": 0, "col": 0}
+        elif part == "\x1b[?1049l":
+            other = False
+        elif part == "\r":
+            s["col"] = 0
         elif part == "\n":
-            row += 1
-            while len(lines) <= row:
+            s["row"] += 1
+            while len(lines) <= s["row"]:
                 lines.append([])
         elif part.startswith("\x1b[") and part.endswith("A"):
-            row = max(row - int(part[2:-1] or 1), 0)
+            s["row"] = max(s["row"] - int(part[2:-1] or 1), 0)
+        elif part == "\x1b[H":
+            s["row"] = s["col"] = 0
+        elif part == "\x1b[2J":
+            lines[:] = [[]]
         elif part.startswith("\x1b[") and part.endswith("J"):
-            del lines[row][col:]
-            del lines[row + 1:]
+            del lines[s["row"]][s["col"]:]
+            del lines[s["row"] + 1:]
         else:
             for ch in part:
-                line = lines[row]
-                line.extend(" " * (col - len(line)))
-                line[col:col + 1] = ch
-                col += 1
-    return ["".join(line).rstrip() for line in lines]
+                line = lines[s["row"]]
+                line.extend(" " * (s["col"] - len(line)))
+                line[s["col"]:s["col"] + 1] = ch
+                s["col"] += 1
+    return ["".join(line).rstrip() for line in screens[other]["lines"]]
 
 
 class Menu:

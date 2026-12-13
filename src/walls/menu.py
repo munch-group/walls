@@ -5,6 +5,9 @@ state shows it: ``(x)`` for the one of several that counts, ``[x]`` for
 what is switched on.  Rows that do something else are a block of their
 own, each with a ``*``.  At a terminal the arrow keys move, Enter chooses,
 the right arrow opens what a row leads to and the left arrow goes back.
+The menu is drawn on the terminal's other screen, alone; what commands
+print goes to the ordinary screen, is read until Enter, and is what the
+terminal shows after the menu.
 Without a terminal (a pipe, a script, ``TERM=dumb``) and with
 ``--numbers`` the same rows are numbered and a number and Enter chooses.
 
@@ -177,6 +180,18 @@ class _Mode:
     colour = False
     keys: Optional[Keys] = None
     cursor: Dict[str, int] = {}
+    #: Whether the terminal shows the menu's own screen (its alternate screen) now.
+    own_screen = False
+    #: Whether something was said on the ordinary screen since the menu was last shown.
+    said = False
+
+
+def _own_screen(on: bool) -> None:
+    """Give the menu the terminal's other screen, or give the ordinary one back with what commands printed."""
+    if on != _Mode.own_screen:
+        sys.stdout.write("\x1b[?1049h\x1b[H\x1b[2J" if on else "\x1b[?1049l")
+        sys.stdout.flush()
+        _Mode.own_screen = on
 
 
 def _use_arrows(numbers: bool) -> bool:
@@ -206,6 +221,7 @@ def _cbreak(fd: int) -> Iterator[None]:
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
 
     def ended(signum: int, _frame: Any) -> None:
+        _own_screen(False)
         restore()
         signal.signal(signum, signal.SIG_DFL)
         os.kill(os.getpid(), signum)
@@ -226,6 +242,7 @@ def _safe(text: object) -> str:
 
 
 def _say(text: str = "") -> None:
+    _Mode.said = True
     click.echo(text)
 
 
@@ -248,6 +265,7 @@ def run(args: Sequence[str], quiet: bool = False) -> bool:
 
     if not quiet:
         _say("  $ walls " + " ".join(shlex.quote(a) for a in args))
+        _Mode.said = True
     try:
         walls.main(args=list(args), prog_name="walls", standalone_mode=False)
     except click.ClickException as exc:
@@ -300,13 +318,22 @@ def _body(rows: Sequence[Row]) -> List[Tuple[str, Optional[int]]]:
     return out
 
 
-def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str) -> Any:
-    """One screen drawn in place; the arrow keys move, Enter chooses."""
+def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str, inline: bool = False) -> Any:
+    """One screen; the arrow keys move, Enter chooses.
+
+    The menu has a screen of the terminal to itself, so only what can be
+    chosen now is in sight.  A row that does something gives the ordinary
+    screen back first: what it prints stays there, and is read until Enter
+    before the menu is shown again.  With *inline* the screen is drawn
+    below what was just printed instead, for a question in the middle of a
+    change.
+    """
     assert _Mode.keys is not None
+    keys = _Mode.keys
     size = shutil.get_terminal_size()
     wide = max(size.columns - 1, 20)
     utf = "utf" in (sys.stdout.encoding or "").lower()
-    head = ["", _paint(title[:wide], bold=True)]
+    head = ["", _paint(title[:wide], bold=True)] if inline else [_paint(title[:wide], bold=True)]
     for paragraph in text:
         head += [_paint(ln) for ln in textwrap.wrap(_safe(paragraph), wide) or [""]]
     head.append("")
@@ -322,6 +349,8 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
     drawn = 0
 
     def erase() -> str:
+        if not inline:
+            return "\x1b[H\x1b[J"
         return f"\x1b[{drawn}A\r\x1b[J" if drawn else ""
 
     def draw() -> None:
@@ -341,10 +370,19 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
         sys.stdout.flush()
         drawn = len(lines)
 
-    with _cbreak(_Mode.keys.fd):
+    with _cbreak(keys.fd):
+        if not inline:
+            if _Mode.said and not _Mode.own_screen:
+                sys.stdout.write(_paint("\nEnter: back to the menu", dim=True))
+                sys.stdout.flush()
+                while keys.read() not in ("enter", "end"):
+                    pass
+                sys.stdout.write("\n")
+            _Mode.said = False
+            _own_screen(True)
         while True:
             draw()
-            key = _Mode.keys.read()
+            key = keys.read()
             if key in ("up", "down") and can:
                 cur = can[(can.index(cur) + (1 if key == "down" else -1)) % len(can)]
                 continue
@@ -357,9 +395,13 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
                 picked = rows[cur].open
             if picked is not None:
                 _Mode.cursor[title] = cur
-                sys.stdout.write(erase())
-                sys.stdout.flush()
+                if inline:
+                    sys.stdout.write(erase())
+                    sys.stdout.flush()
+                elif can and picked is rows[cur].act:
+                    _own_screen(False)       # it may print: on the ordinary screen, where it stays
                 if key == "end":
+                    _own_screen(False)
                     raise EOFError
                 break
     return picked()
@@ -401,7 +443,7 @@ def _choose_numbers(title: str, text: Sequence[str], rows: Sequence[Row], back: 
         _say(f"  A number from 0 to {len(numbered)}.")
 
 
-def choose(title: str, text: Sequence[str], rows: Sequence[Row], back: str = "Back") -> Any:
+def choose(title: str, text: Sequence[str], rows: Sequence[Row], back: str = "Back", inline: bool = False) -> Any:
     """Show one screen and do what is chosen.
 
     Returns
@@ -409,7 +451,9 @@ def choose(title: str, text: Sequence[str], rows: Sequence[Row], back: str = "Ba
     :
         What the chosen row returned, or `BACK`.
     """
-    return (_choose_keys if _Mode.arrows else _choose_numbers)(title, text, rows, back)
+    if _Mode.arrows:
+        return _choose_keys(title, text, rows, back, inline)
+    return _choose_numbers(title, text, rows, back)
 
 
 def loop(screen: Callable[[], Any]) -> None:
@@ -467,7 +511,7 @@ def scope(key: str) -> Optional[List[str]]:
     picked = choose("Where should it count?", [], [
         action(f"Change it for this folder only ({_safe(_here())})", lambda: []),
         action("Change it for all folders", lambda: ["--global"]),
-    ], back="Do not change it")
+    ], back="Do not change it", inline=True)
     return None if picked is BACK else picked
 
 
@@ -477,7 +521,7 @@ def confirmed(reason: Optional[str]) -> bool:
         return True
     _say("  " + (reason if reason == S.UNKNOWN else f"This weakens the wall: {reason}") + ".")
     _discard_typed_ahead()
-    answer = click.prompt("  Type yes to change it", default="", show_default=False)
+    answer = click.prompt("  Type yes and Enter to change it, or just Enter to cancel", default="", show_default=False)
     if answer.strip().lower() != "yes":
         _say("  Nothing was changed.")
         return False
@@ -978,7 +1022,11 @@ def main(numbers: bool = False) -> None:
             action("Check the installation (walls doctor)", lambda: run(["doctor"])),
         ], back="Quit")
 
+    _Mode.own_screen = _Mode.said = False
     try:
         loop(screen)
     except (click.Abort, EOFError, KeyboardInterrupt):
+        _own_screen(False)
         _say()
+    finally:
+        _own_screen(False)

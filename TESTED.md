@@ -1547,6 +1547,14 @@ terminal was in its ordinary mode after every case. With every byte
 for) the arrows were lost and nothing was changed. The same cases ran
 without srun, with the same results.
 
+The menu on a screen of its own (the terminal's alternate screen, later
+the same day): unit tests on the pseudo-terminal (a screen holds only
+its menu; a command's output is on the ordinary screen and read until
+Enter, other keys do not go on; the question where a change counts is
+asked below what was typed; after the menu, Ctrl-C and TERM the ordinary
+screen is back and shows the commands that were run). The cases above
+ran again with it, without srun and through `srun --pty`.
+
 Not tried: a real terminal program over ssh with a person at it, inside
 `tmux`, a terminal that is not UTF-8 (the arrows are then written as
 words), a box printing to the same terminal while the menu is open, and

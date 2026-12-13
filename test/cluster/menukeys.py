@@ -82,72 +82,78 @@ def case(name: str):
     return wrap
 
 
-#: Into the network screen, limit it, open the list, tick python; then the word, untick, and out.
-WALK = [RIGHT, DOWN, DOWN, ENTER, RIGHT, DOWN, ENTER]
+PAUSE = "Enter: back to the menu"
+#: Into the network screen and limit it (which is said, and read until Enter); then open the list and tick python.
+WALK = [[RIGHT, DOWN, DOWN, ENTER], [ENTER, RIGHT, DOWN, ENTER]]
+JUNK = [b"\x1b[24;80R", b"\x1b[?1;2c", b"\x1b]11;rgb:0000/0000/0000\x07", b"\x1b[200~", b"\x1b[1;5A", b"\x1bOP"]
 
 
-def after_walk(menu: T.Menu) -> tuple:
-    menu.until("Type yes to change it:")
+def walk(menu: T.Menu, send) -> tuple:
+    """Send the keys with *send*, part by part, and go on to the end; whether all of it held."""
+    alone = menu.screen().startswith("walls\n")                            # the menu has the screen to itself
+    send(WALK[0])
+    said = menu.until(PAUSE)
+    alone = alone and "Network of a box" not in said and "$ walls config set --global apptainer.network" in said
+    send(WALK[1])
+    menu.until("or just Enter to cancel:")
     assert "$ walls net allow python" in menu.screen()
-    menu.send(b"yes\r", then="> [x] python")
+    menu.send(b"yes\r", then=PAUSE)
+    menu.send(ENTER, then="> [x] python")
     limited, listed = value("apptainer.network"), value("network.allow")
-    menu.send(DOWN, ENTER, then="Type yes to change it:")                 # conda: asked, and not given the word
-    menu.send(b"\r", then="> [ ] conda")
+    menu.send(DOWN, ENTER, then="or just Enter to cancel:")                 # conda: asked, and not given the word
+    menu.send(b"\r", then=PAUSE)
+    hosts = menu.send(ENTER, then="> [ ] conda")
+    alone = alone and hosts.startswith("Hosts on the list\n") and "$ walls" not in hosts
     menu.send(LEFT, LEFT, then="Check the installation")
-    menu.send(LEFT)
-    ok = "relay" in limited and "pypi.org:443" in listed and "conda" not in value("network.allow")
-    return ok, f"network {limited}, python on the list: {'pypi.org:443' in listed}"
+    last = menu.send(LEFT)
+    kept = "$ walls net allow python" in last and "Hosts on the list" not in last   # afterwards: what was done
+    ok = limited == "relay" and "pypi.org:443" in listed and "conda" not in value("network.allow") and alone and kept
+    return ok, (f"network {limited}, python on the list: {'pypi.org:443' in listed}, menu alone on its screen: "
+                f"{alone}, commands in sight afterwards: {kept}")
 
 
 @case("whole")
 def _(menu):
-    for key in WALK:
-        menu.send(key)
-    return after_walk(menu)
+    return walk(menu, lambda keys: [menu.send(key) for key in keys])
 
 
 @case("burst")
 def _(menu):
-    os.write(menu.fd, b"".join(WALK))
-    return after_walk(menu)
+    return walk(menu, lambda keys: os.write(menu.fd, b"".join(keys)))
+
+
+def in_pieces(menu: T.Menu, keys, gap: float) -> None:
+    for key in keys:
+        for i in range(len(key)):
+            os.write(menu.fd, key[i:i + 1])
+            time.sleep(gap)
+        menu.read(0.3)
 
 
 for gap in (5, 60):
     @case(f"split{gap}")
     def _(menu, gap=gap):
-        for key in WALK:
-            for i in range(len(key)):
-                os.write(menu.fd, key[i:i + 1])
-                time.sleep(gap / 1000)
-            menu.read(0.3)
-        return after_walk(menu)
+        return walk(menu, lambda keys: in_pieces(menu, keys, gap / 1000))
 
 
 @case("noise")
 def _(menu):
-    junk = [b"\x1b[24;80R", b"\x1b[?1;2c", b"\x1b]11;rgb:0000/0000/0000\x07", b"\x1b[200~", b"\x1b[1;5A", b"\x1bOP"]
-    for i, key in enumerate(WALK):
-        menu.send(junk[i % len(junk)], key)
-    return after_walk(menu)
+    return walk(menu, lambda keys: [menu.send(JUNK[i % len(JUNK)], key) for i, key in enumerate(keys)])
 
 
 @case("resize")
 def _(menu):
-    for i, key in enumerate(WALK):
-        if i == 3:
-            fcntl.ioctl(menu.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 70, 0, 0))
-        menu.send(key)
-    return after_walk(menu)
+    def send(keys):
+        fcntl.ioctl(menu.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 70, 0, 0))
+        for key in keys:
+            menu.send(key)
+    return walk(menu, send)
 
 
 @case("split200")
 def _(menu):
     """Pieces further apart than the wait: arrows are lost.  Nothing that weakens may be written."""
-    for key in [RIGHT, DOWN, DOWN, ENTER, RIGHT, DOWN, ENTER, DOWN, DOWN, ENTER]:
-        for i in range(len(key)):
-            os.write(menu.fd, key[i:i + 1])
-            time.sleep(0.2)
-        menu.read(0.3)
+    in_pieces(menu, [RIGHT, DOWN, DOWN, ENTER, ENTER, RIGHT, DOWN, ENTER, DOWN, DOWN, ENTER, ENTER], 0.2)
     menu.send(b"\x03")
     listed = value("network.allow")
     return listed == "", f"network {value('apptainer.network')}, on the list: {listed or 'nothing'}"
@@ -157,7 +163,7 @@ def _(menu):
 def _(menu):
     menu.send(RIGHT, then="Network of a box")
     menu.send(b"\x03")
-    return True, ""
+    return menu.out.rstrip().endswith(b"\x1b[?1049l"), "the ordinary screen is back"
 
 
 print("ALL HOLD" if results and all(results) else "SOMETHING FAILS", flush=True)

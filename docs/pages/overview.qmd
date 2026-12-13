@@ -147,7 +147,7 @@ Start Claude in a project:  srun --pty walls -- claude
 ↑↓ move   Enter choose   → open   ← quit
 ```
 
-The arrow keys move, Enter chooses, the right arrow opens what a row leads to and the left arrow goes back. A row that holds a setting shows what holds now: `(x)` marks the one of several that counts, `[x]` what is switched on. Rows that do something else are a block of their own, each with a `*`. The network, for example, is one of three, and the third leads to its list:
+The arrow keys move, Enter chooses, the right arrow opens what a row leads to and the left arrow goes back. The menu has the screen to itself: only the list you can act on is in sight. When you choose something that runs a command, the ordinary screen comes back with the command and what it printed, and Enter returns to the menu. After you quit, the terminal shows those commands and nothing of the menu. A row that holds a setting shows what holds now: `(x)` marks the one of several that counts, `[x]` what is switched on. Rows that do something else are a block of their own, each with a `*`. The network, for example, is one of three, and the third leads to its list:
 
 ```
 Network of a box

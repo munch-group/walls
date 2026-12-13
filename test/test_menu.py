@@ -131,7 +131,7 @@ def test_allowing_anything_takes_the_word_and_is_shown_first(env: dict) -> None:
             assert "This weakens the wall: every box can reach the new hosts, and send data there." in out.output
             assert allow() == [], (name, answer)
     out = hosts(HOSTS["python"], "yes")
-    shown, question = out.output.index("$ walls net allow python"), out.output.index("Type yes to change it")
+    shown, question = out.output.index("$ walls net allow python"), out.output.index("Type yes and Enter to change it, or just Enter to cancel")
     assert shown < question and out.output.index("For boxes of all folders: files.pythonhosted.org:443, pypi.org:443") < question
     assert out.output.index(PR.PRESETS["python"].opens) < question
     assert "added to network.allow (global)" in out.output and set(allow()) == set(PR.PRESETS["python"].entries)
@@ -162,7 +162,7 @@ def test_a_host_is_typed_checked_and_takes_the_word(env: dict) -> None:
     row = number(out.output, "[x] example.org")
     out = hosts(row, row, "")
     assert "$ walls net remove -- example.org:443" in out.output and "[ ] example.org   removed just now" in out.output
-    assert "Type yes to change it" in out.output and allow() == []
+    assert "Type yes and Enter to change it, or just Enter to cancel" in out.output and allow() == []
     assert "example.org" not in hosts().output
 
 
@@ -190,7 +190,7 @@ def test_hosts_a_box_asked_for_are_rows_to_tick_and_take_the_word(env: dict) -> 
     row = number(out, "zenodo.org")
     out = hosts(row, "")
     assert "$ walls net allow zenodo.org:443" in out.output and "zenodo.org:443: not known to walls" in out.output
-    assert out.output.index("For boxes of all folders: zenodo.org:443") < out.output.index("Type yes to change it")
+    assert out.output.index("For boxes of all folders: zenodo.org:443") < out.output.index("Type yes and Enter to change it, or just Enter to cancel")
     assert allow() == []
     out = hosts(row, "yes")
     assert allow() == ["zenodo.org:443"] and "[x] zenodo.org   added by hand" in out.output
@@ -290,7 +290,7 @@ def test_folders_are_checked_shown_in_full_and_removed_where_they_are_written(en
     out = menu(MAIN["folders"], write, str(tmp_path / "shared" / "nothing"), "yes", "0", "0")
     assert "is not a folder that exists" in out.output and "Type yes" not in out.output
     out = menu(MAIN["folders"], write, str(data), "", "0", "0")
-    question = out.output.index("Type yes to change it")
+    question = out.output.index("Type yes and Enter to change it, or just Enter to cancel")
     assert out.output.index(f"$ walls config add --global mounts.rw -- {data}") < question
     assert out.output.index(f"The folder: {data}, to read and write.") < question
     assert out.output.index("For boxes of all folders.") < question and cfg()["mounts"]["rw"] == []
