@@ -1591,3 +1591,16 @@ arrow does not quit, the cursor stays on its row when a list grows,
 choosing what holds does nothing, the hint follows the row.
 `test/cluster/menukeys.py`, locally and through `srun --pty` on a compute
 node: all eight cases hold.
+
+The network of one folder, for real (2026-12-14, `test/cluster/foldernet.py`
+on a compute node, Slurm 25.11). For all folders: the relay with one host.
+A box in a folder with one more host of its own was let through to both
+and refused a third (the relay's log names that one for the folder); a box
+in a folder without hosts of its own was refused the first folder's host;
+a folder with `apptainer.network = none` of its own had no network while
+the first folder was as before; a folder with `host` of its own had the
+machine's network and nothing in the relay's log. A job from the box with
+a list had no network, a job from the box with the machine's network had
+it. `walls net list` showed each folder its own. Seen on the way, and as
+designed: the test's ledger counted the 14 live jobs of another ledger of
+the same user against the limit for all boxes together.

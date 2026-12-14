@@ -35,6 +35,7 @@ written. They run walls from this checkout's `src` with `python -P`.
     python test/cluster/info.py DIR [CLAUDE_HOME [IMAGE]]   # what a box is told about itself: /walls/info and the instructions file (fresh DIR)
     python test/cluster/presets.py DIR [NAME ...]   # which hosts pip, pixi, conda, git and the Claude installer ask for under the relay (fresh DIR)
     python test/cluster/setupnet.py DIR       # setup with a limited network, Claude Code installed under the relay, the presets (fresh DIR)
+    python test/cluster/foldernet.py DIR      # the network of one folder: its own hosts and kind of network, in boxes and their jobs (compute node, two test jobs, fresh DIR)
     python test/cluster/menukeys.py DIR [local]   # walls menu with arrow keys through srun --pty: keys whole, at once, in pieces, with noise (front end, one short job per case; no box)
     python test/cluster/usual.py DIR          # prompt, window size, Ctrl-C, Ctrl-Z, TERM and HUP still work
 
