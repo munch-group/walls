@@ -4,6 +4,7 @@ Written by hand: add the notes of a change here with the change.
 
 ## 0.4.10 (not yet released)
 
+- **Allowing a host in `walls permissions` is asked on a screen of its own.** It says what allowing it risks: a text of its own for `claude`, `python`, `conda` and `github` and for each of their hosts, and a general one for a host walls does not know. You choose with the arrow keys between "Yes, I know HOST and that having Claude connect to it is in my best interest." and "No, do not allow HOST", set between two lines of `=`. The word `yes` is no longer typed for this. The cursor starts on No, and keys typed before the question was shown, or in its first half second, are dropped. Other changes that weaken the wall (the network without limits, a folder, Slurm limits) still take the typed `yes`, and so does `walls permissions --numbers`.
 - A preset of which only some hosts are allowed (`[-]`) names its hosts under it, each with a box of its own, and says how many are allowed ("2 of its 4 hosts are allowed"). What the rest is can be read before it is allowed; one host can be allowed or removed alone, or the preset's row allows the rest. Before, the row said only "part of it is on the list".
 
 ## 0.4.9 (2026-12-13)

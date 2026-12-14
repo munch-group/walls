@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import signal
 import sys
 import threading
@@ -126,11 +127,24 @@ def test_moving_ticking_and_leaving(at) -> None:
     assert net.startswith("Network of a box\n") and "$ walls" not in net
     hosts = m.send(ENTER, then="Hosts on the list")                                    # what holds opens its list
     assert "> [ ] claude" in hosts and "  * Add another host" in hosts and PAUSE not in hosts
-    asked = m.send(DOWN, b" ", then="or just Enter to cancel:")                          # space ticks as Enter does
-    assert "$ walls net allow python" in asked and cfg()["network"]["allow"] == []
-    assert "$ walls config set --global apptainer.network" in asked                    # what was done stays in sight
-    assert m.restored()                                                                # typed in the ordinary mode
-    m.send(b"yes\r", then=PAUSE)
+    asked = m.send(DOWN, b" ", then="No, do not allow them")                           # space ticks as Enter does
+    time.sleep(0.7)      # keys in the first half second of the question are dropped
+    assert asked.startswith("Allow the hosts of 'python'?\n") and "$ walls" not in asked   # a screen of its own
+    assert "Anyone can publish a package on PyPI." in asked and "It allows: files.pythonhosted.org, pypi.org" in asked
+    rule = "=" * 78
+    framed = re.search(rf"\n\n{rule}\n(.*)\n{rule}\n", asked, re.S)                 # stands out; starts on No
+    assert re.sub(r"\s+", " ", framed.group(1)) == (
+        " * Yes, I know these 2 hosts and that having Claude connect to them is in my best interest. "
+        "> * No, do not allow them")
+    assert cfg()["network"]["allow"] == []
+    hosts = m.send(ENTER, then="> [ ] python")                                         # No: the list again, unchanged
+    assert hosts.startswith("Hosts on the list\n") and cfg()["network"]["allow"] == []
+    m.send(ENTER, UP, ENTER, then="No, do not allow them")                             # typed ahead of the question:
+    time.sleep(0.8)                                                                    # dropped, nothing allowed
+    assert cfg()["network"]["allow"] == [] and "No, do not allow them" in m.screen()
+    said = m.send(UP, ENTER, then=PAUSE)                                               # Yes, chosen in sight
+    assert "$ walls net allow python" in said and "added to network.allow (global)" in said
+    assert "$ walls config set --global apptainer.network" in said                     # what was done stays in sight
     assert set(cfg()["network"]["allow"]) == {"pypi.org:443", "files.pythonhosted.org:443"}
     m.send(UP, DOWN, b"x")                                                             # only Enter goes on
     assert PAUSE in m.screen()

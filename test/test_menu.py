@@ -411,3 +411,43 @@ def test_the_other_screens_run_their_commands(env: dict) -> None:
     old = CliRunner().invoke(walls, ["menu"], input="0\n")                 # the name of 0.4.8 still works
     assert old.exit_code == 0 and "Permissions for box in proj:" in old.output
     assert "permissions" in CliRunner().invoke(walls, ["--help"]).output
+
+
+def test_the_question_before_a_host_is_allowed_says_what_it_risks(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    """With the arrow keys: a text of its own per preset, a general one for other hosts, and yes or no to choose."""
+    from walls import menu as M
+
+    seen: list = []
+
+    def choose(title, text, rows, back="Back", inline=False, popup=None):
+        seen.append((title, " ".join(text), [r.label for r in rows], popup))
+        return rows[1].act()                                 # No
+
+    monkeypatch.setattr(M._Mode, "arrows", True)
+    monkeypatch.setattr(M, "choose", choose)
+    for name in PR.PRESETS:
+        M._allow([name])
+        title, text, labels, popup = seen[-1]
+        assert title == f"Allow the hosts of '{name}'?" and PR.PRESETS[name].danger in text and popup == 1
+        assert "It counts for boxes of all folders" in text and "has no effect yet" in text
+        many = f"these {len(PR.PRESETS[name].entries)} hosts"
+        assert labels == [f"Yes, I know {many} and that having Claude connect to them is in my best interest.",
+                          "No, do not allow them"]
+    assert len({PR.PRESETS[name].danger for name in PR.PRESETS}) == len(PR.PRESETS)
+    # one host of a preset: the preset's text
+    M._allow(["pypi.org"])
+    title, text, labels, _ = seen[-1]
+    assert title == "Allow pypi.org?" and "pypi.org is one of the hosts of 'python'" in text
+    assert PR.PRESETS["python"].danger in text and "It allows:" not in text
+    assert labels == ["Yes, I know pypi.org and that having Claude connect to it is in my best interest.",
+                      "No, do not allow pypi.org"]
+    # a host walls does not know: the general text, with its name
+    M._allow(["zenodo.org"])
+    title, text, labels, _ = seen[-1]
+    assert title == "Allow zenodo.org?" and "walls does not know zenodo.org." in text
+    assert "anything Claude can read in a box could be sent there" in text
+    assert labels[1] == "No, do not allow zenodo.org"
+    assert allow() == []                                     # No each time: nothing written
+    monkeypatch.setattr(M, "choose", lambda *a, **k: a[2][0].act())      # Yes
+    M._allow(["zenodo.org"])
+    assert allow() == ["zenodo.org:443"]

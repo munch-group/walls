@@ -178,11 +178,31 @@ A preset is a group of hosts. When only some of them are allowed, the preset sho
       [ ] platform.claude.com
 ```
 
+Before a host or a preset is allowed, the menu asks on a screen of its own. It says what allowing it risks, in a text of its own for each preset and a general one for a host walls does not know, and you choose between yes and no with the arrow keys. The cursor starts on No:
+
+```
+Allow zenodo.org?
+
+walls does not know zenodo.org. A box can send data to every host it reaches:
+once this one is allowed, anything Claude can read in a box could be sent
+there. If Claude asked for it, text it read (a web page, a README, a package)
+may have told it to. Allow it only if you know the site, its name is spelled
+right, and the work needs it.
+
+It counts for boxes of all folders, from their next start.
+
+==============================================================================
+  * Yes, I know zenodo.org and that having Claude connect to it is in my best
+    interest.
+> * No, do not allow zenodo.org
+==============================================================================
+```
+
 A host that a box asked for and did not get is listed there without a tick, so you do not have to copy its name. Claude chose that name, and Claude can be misled by text it reads: tick it only when you know the site, it is spelled right and the work needs it.
 
 Where there is no terminal, and with `walls permissions --numbers`, the same rows are numbered and a number and Enter chooses. Use `--numbers` if the arrow keys do not work in your terminal.
 
-Run it in a terminal outside the box. Everything it changes is changed by a `walls` command, which it shows before it runs it, so you can type the same later or put it in a script. A change that weakens the wall (a host or a preset on the list, no limits on the network, a folder a box can read or write, Slurm jobs on, a higher limit) is shown in full first, with the command, what it names and whether it is for this folder or all folders, and is made only after you type the word `yes`; taking a tick away needs no word. The sections below say what each setting means; [Settings](settings.html) lists them all.
+Run it in a terminal outside the box. Everything it changes is changed by a `walls` command, which it shows before it runs it, so you can type the same later or put it in a script. A change that weakens the wall (a host or a preset on the list, no limits on the network, a folder a box can read or write, Slurm jobs on, a higher limit) is shown in full first, with the command, what it names and whether it is for this folder or all folders, and is made only after you type the word `yes`; taking a tick away needs no word. Allowing a host or a preset is asked on a screen of its own instead, described below. The sections below say what each setting means; [Settings](settings.html) lists them all.
 
 ## Network
 

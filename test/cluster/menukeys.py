@@ -95,13 +95,14 @@ def walk(menu: T.Menu, send) -> tuple:
     said = menu.until(PAUSE)
     alone = alone and "Network of a box" not in said and "$ walls config set --global apptainer.network" in said
     send(WALK[1])
-    menu.until("or just Enter to cancel:")
-    assert "$ walls net allow python" in menu.screen()
-    menu.send(b"yes\r", then=PAUSE)
+    asked = menu.until("No, do not allow them")
+    time.sleep(0.7)      # keys in the first half second of the question are dropped
+    alone = alone and asked.startswith("Allow the hosts of 'python'?\n")    # the question has the screen to itself
+    assert "$ walls net allow python" in menu.send(UP, ENTER, then=PAUSE)
     menu.send(ENTER, then="> [x] python")
     limited, listed = value("apptainer.network"), value("network.allow")
-    menu.send(DOWN, ENTER, then="or just Enter to cancel:")                 # conda: asked, and not given the word
-    menu.send(b"\r", then=PAUSE)
+    menu.send(DOWN, ENTER, then="No, do not allow them")                    # conda: asked, and answered No
+    time.sleep(0.7)      # keys in the first half second of the question are dropped
     hosts = menu.send(ENTER, then="> [ ] conda")
     alone = alone and hosts.startswith("Hosts on the list\n") and "$ walls" not in hosts
     menu.send(LEFT, LEFT, then="Show what was refused")

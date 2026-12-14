@@ -54,6 +54,9 @@ FROM_NOW_ON = "  This applies to boxes started from now on."
 
 #: How long the rest of an escape sequence is waited for, in seconds.
 ESC_WAIT = 0.15
+#: Seconds after a question that stands out is shown in which keys are dropped:
+#: what was typed before it could be read does not answer it.
+POPUP_WAIT = 0.5
 
 #: The colour of a screen (an SGR number), to set it apart from what commands print.
 COLOUR = "36"
@@ -88,6 +91,9 @@ class Row:
     indent
         Columns the row is set in from the left: a row that is a part of
         the row above it.
+    quiet
+        Its `act` prints nothing: the menu keeps its screen when it is
+        chosen.
     """
 
     kind: str
@@ -98,6 +104,7 @@ class Row:
     open_label: str = ""
     note: str = ""
     indent: int = 0
+    quiet: bool = False
 
     @property
     def mark(self) -> str:
@@ -148,6 +155,17 @@ class Keys:
             raise EOFError
         self.buf += data
         return True
+
+    def drop(self, seconds: float) -> None:
+        """Drop the keys that wait and those that come in the next *seconds*."""
+        import time
+
+        end = time.monotonic() + seconds
+        self.buf = b""
+        while self._fill(max(end - time.monotonic(), 0)):
+            self.buf = b""
+            if time.monotonic() >= end:
+                break
 
     def _byte(self, timeout: Optional[float]) -> bytes:
         """The next byte, or nothing when none came in *timeout*."""
@@ -246,6 +264,8 @@ def _safe(text: object) -> str:
 
 
 def _say(text: str = "") -> None:
+    """Say *text* on the ordinary screen, where it stays."""
+    _own_screen(False)
     _Mode.said = True
     click.echo(text)
 
@@ -322,7 +342,8 @@ def _body(rows: Sequence[Row]) -> List[Tuple[str, Optional[int]]]:
     return out
 
 
-def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str, inline: bool = False) -> Any:
+def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str, inline: bool = False,
+                 popup: Optional[int] = None) -> Any:
     """One screen; the arrow keys move, Enter chooses.
 
     The menu has a screen of the terminal to itself, so only what can be
@@ -330,7 +351,9 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
     screen back first: what it prints stays there, and is read until Enter
     before the menu is shown again.  With *inline* the screen is drawn
     below what was just printed instead, for a question in the middle of a
-    change.
+    change.  With *popup* the rows are a question that stands out: between
+    two lines of ``=``, long rows on several lines, and the cursor starts
+    on the row of that index whatever was chosen before.
     """
     assert _Mode.keys is not None
     keys = _Mode.keys
@@ -338,18 +361,34 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
     wide = max(size.columns - 1, 20)
     utf = "utf" in (sys.stdout.encoding or "").lower()
     head = ["", _paint(title[:wide], bold=True)] if inline else [_paint(title[:wide], bold=True)]
+    if popup is not None:
+        head.append("")
     for paragraph in text:
-        head += [_paint(ln) for ln in textwrap.wrap(_safe(paragraph), wide) or [""]]
+        head += [_paint(ln) for ln in textwrap.wrap(_safe(paragraph), min(wide, 78) if popup is not None else wide)
+                 or [""]]
     head.append("")
     body = _body(rows)
+    more: set = set()                    # lines of the body that go on from the line before
+    if popup is not None:
+        rule, framed = "=" * min(wide, 78), []
+        for said, i in body:
+            for n, part in enumerate(textwrap.wrap(said, len(rule) - 2, subsequent_indent="  ") or [""]):
+                if n:
+                    more.add(len(framed) + 1)
+                framed.append((part, i))
+        body = [(rule, None), *framed, (rule, None)]
     can = [i for i, r in enumerate(rows) if r.chosen_by]
-    cur = _Mode.cursor.get(title, can[0] if can else -1)
+    cur = popup if popup is not None else _Mode.cursor.get(title, can[0] if can else -1)
     if can and cur not in can:
         cur = min(can, key=lambda i: abs(i - cur))
     hint = (("\u2191\u2193" if utf else "up/down") + " move   Enter choose   "
             + (("\u2192" if utf else "right") + " open   " if any(r.open for r in rows) else "")
             + ("\u2190" if utf else "left") + " " + back.lower())
     room = max(size.lines - len(head) - 3, 3)
+    if popup is not None and room < len(body) < size.lines - 5:      # the question whole, before all of the text
+        keep = size.lines - 3 - len(body) - 3
+        head = [head[0], *head[1:1 + keep], _paint("    ...", dim=True), ""]
+        room = len(body)
     drawn = 0
 
     def erase() -> str:
@@ -366,9 +405,9 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
             if (n == top and top > 0) or (n == top + room - 1 and n < len(body) - 1):
                 lines.append(_paint("    ...", dim=True))
             elif i is None:
-                lines.append("")
+                lines.append(_paint(said) if said else "")
             else:
-                lines.append(_paint((("> " if i == cur else "  ") + said)[:wide], bold=i == cur))
+                lines.append(_paint((("> " if i == cur and n not in more else "  ") + said)[:wide], bold=i == cur))
         lines += ["", _paint(hint[:wide], dim=True)]
         sys.stdout.write(erase() + "\n".join(lines) + "\n")
         sys.stdout.flush()
@@ -384,8 +423,12 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
                 sys.stdout.write("\n")
             _Mode.said = False
             _own_screen(True)
+        fresh = popup is not None
         while True:
             draw()
+            if fresh:
+                keys.drop(POPUP_WAIT)
+                fresh = False
             key = keys.read()
             if key in ("up", "down") and can:
                 cur = can[(can.index(cur) + (1 if key == "down" else -1)) % len(can)]
@@ -402,7 +445,7 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
                 if inline:
                     sys.stdout.write(erase())
                     sys.stdout.flush()
-                elif can and picked is rows[cur].act:
+                elif can and picked is rows[cur].act and not rows[cur].quiet:
                     _own_screen(False)       # it may print: on the ordinary screen, where it stays
                 if key == "end":
                     _own_screen(False)
@@ -447,7 +490,8 @@ def _choose_numbers(title: str, text: Sequence[str], rows: Sequence[Row], back: 
         _say(f"  A number from 0 to {len(numbered)}.")
 
 
-def choose(title: str, text: Sequence[str], rows: Sequence[Row], back: str = "Back", inline: bool = False) -> Any:
+def choose(title: str, text: Sequence[str], rows: Sequence[Row], back: str = "Back", inline: bool = False,
+           popup: Optional[int] = None) -> Any:
     """Show one screen and do what is chosen.
 
     Returns
@@ -456,7 +500,7 @@ def choose(title: str, text: Sequence[str], rows: Sequence[Row], back: str = "Ba
         What the chosen row returned, or `BACK`.
     """
     if _Mode.arrows:
-        return _choose_keys(title, text, rows, back, inline)
+        return _choose_keys(title, text, rows, back, inline, popup)
     return _choose_numbers(title, text, rows, back)
 
 
@@ -758,7 +802,11 @@ def _host(entry: str) -> str:
 
 
 def _allow(names: Sequence[str]) -> None:
-    """Allow presets or hosts: said in full, asked for with the word, then done by ``walls net allow``."""
+    """Allow presets or hosts, then done by ``walls net allow``.
+
+    With the arrow keys it is asked for on a screen of its own
+    (`_allow_asked`); with numbers it is said in full and takes the word.
+    """
     from . import presets as PR
 
     mode, allow = _network_now()
@@ -772,6 +820,11 @@ def _allow(names: Sequence[str]) -> None:
     if not new:
         _say("  On the list already.")
         return
+    if _Mode.arrows:
+        if _allow_asked(wanted, hosts, new, mode, allow):
+            _say("  $ walls net allow " + " ".join(shlex.quote(n) for n in names))
+            _allowed(names)
+        return
     _say("  $ walls net allow " + " ".join(shlex.quote(n) for n in names))
     for name in wanted:
         _say(f"  {name}: {PR.PRESETS[name].opens}")
@@ -781,10 +834,66 @@ def _allow(names: Sequence[str]) -> None:
     if mode != "relay":
         _say("  (The network is not limited to the list now, so this has no effect yet.)")
     if confirmed(S.loosens("network.allow", allow, [*allow, *new])):
-        said = captured(["net", "allow", "--yes", "--", *names])
-        for line in said.splitlines():       # the preset's own text was shown above the question
-            if line.startswith(("added to", "Note:", "This applies")):
-                _say("  " + line)
+        _allowed(names)
+
+
+def _allowed(names: Sequence[str]) -> None:
+    """Run ``walls net allow`` for what was agreed to, and say what it changed."""
+    said = captured(["net", "allow", "--yes", "--", *names])
+    for line in said.splitlines():           # the preset's own text was shown above the question
+        if line.startswith(("added to", "Note:", "This applies")):
+            _say("  " + line)
+
+
+def _allow_asked(wanted: Sequence[str], hosts: Sequence[str], new: Sequence[str], mode: str,
+                 allow: Sequence[str]) -> bool:
+    """Ask on the menu's screen whether *new* may be allowed: what it risks, then yes or no.
+
+    Parameters
+    ----------
+    wanted, hosts
+        The presets and the single hosts asked for, as `presets.resolve`
+        gives them.
+    new
+        The entries that would be added.
+    mode, allow
+        The network of a box and the list, as they are.
+
+    Returns
+    -------
+    :
+        Whether "Yes" was chosen.  The cursor starts on "No", and keys
+        typed before the question was in sight are dropped.
+    """
+    from . import presets as PR
+
+    shown = [_safe(_host(e)) for e in new]
+    one = len(shown) == 1
+    text: List[str] = []
+    for name in wanted:
+        text += [f"'{name}' is walls' name for {PR.PRESETS[name].label}.", PR.PRESETS[name].danger, ""]
+    for host in hosts:
+        holders = PR.presets_of(host)
+        if holders:
+            preset = PR.PRESETS[holders[0]]
+            text += [f"{_safe(_host(host))} is one of the hosts of '{holders[0]}' ({preset.label}).", preset.danger, ""]
+        else:
+            text += [PR.UNKNOWN_DANGER.format(host=_safe(_host(host))), ""]
+    if not one:
+        text += ["It allows: " + ", ".join(shown), ""]
+    text.append("It counts for boxes of all folders, from their next start."
+                + ("" if mode == "relay" else " The network of a box is not limited to the list now, so it has "
+                                               "no effect yet."))
+    what, it = (shown[0], "it") if one else (f"these {len(shown)} hosts", "them")
+    _discard_typed_ahead()
+    named = " and ".join(f"'{name}'" for name in wanted)
+    title = f"Allow {shown[0]}?" if one else f"Allow the hosts of {named}?" if named else f"Allow {what}?"
+    answer = choose(title, text, [
+        Row("action", f"Yes, I know {what} and that having Claude connect to {it} is in my best interest.",
+            act=lambda: True, quiet=True),
+        Row("action", f"No, do not allow {what if one else it}", act=lambda: False, quiet=True),
+    ], back="No", popup=1)
+    return answer is True
 
 
 def _allow_host() -> None:
@@ -868,6 +977,7 @@ def hosts() -> None:
                     else "")
             rows.append(Row("check", f"{name:<{width}}{preset.label}", on={"all": True, "some": None}.get(state, False),
                             note=note,
+                            quiet=state != "all",
                             act=(lambda name=name: run(["net", "remove", name])) if state == "all"
                             else (lambda name=name: _allow([name]))))
             if state != "some":
@@ -877,7 +987,7 @@ def hosts() -> None:
                     rows.append(Row("check", _host(entry), on=True, indent=4,
                                     act=lambda entry=entry: run(["net", "remove", "--", entry])))
                 else:
-                    rows.append(Row("check", _host(entry), on=False, indent=4,
+                    rows.append(Row("check", _host(entry), on=False, indent=4, quiet=True,
                                     note="a box asked for it" if entry in asked_of_presets else "",
                                     act=lambda entry=entry: _allow([entry])))
         for entry in allow:
@@ -886,11 +996,11 @@ def hosts() -> None:
                                 act=lambda entry=entry: take_off(entry)))
         for entry in gone:
             if entry not in allow and not PR.presets_of(entry):
-                rows.append(Row("check", _host(entry), on=False, note="removed just now",
+                rows.append(Row("check", _host(entry), on=False, note="removed just now", quiet=True,
                                 act=lambda entry=entry: _allow([entry])))
         new = [entry for entry in asked if entry not in gone]
         for entry in new[:ASKED_MAX]:
-            rows.append(Row("check", _host(entry), on=False, note="a box asked for it; not known to walls",
+            rows.append(Row("check", _host(entry), on=False, note="a box asked for it; not known to walls", quiet=True,
                             act=lambda entry=entry: _allow([entry])))
         if new:
             text.append("Hosts a box asked for are listed without a tick. Claude can be misled by text it reads "

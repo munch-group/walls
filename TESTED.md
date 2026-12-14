@@ -1559,3 +1559,13 @@ Not tried: a real terminal program over ssh with a person at it, inside
 `tmux`, a terminal that is not UTF-8 (the arrows are then written as
 words), a box printing to the same terminal while the menu is open, and
 the job step cancelled while the menu waits.
+
+The question before a host is allowed (2026-12-14): yes or no by arrow
+keys on the menu's own screen, in place of the typed `yes`. Unit tests:
+the text per preset and the general one, the rows, the cursor on No, keys
+sent ahead of the question dropped. `test/cluster/menukeys.py` again,
+locally and through `srun --pty` on a compute node: all eight cases hold
+(`python` allowed with Up and Enter, `conda` asked and answered No, the
+question alone on its screen; with arrows lost, nothing allowed). Seen by
+hand in a terminal of 16 lines: the text is cut, the question whole. Not
+tried: at a real terminal, by a person.

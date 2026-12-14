@@ -41,12 +41,16 @@ class Preset:
     sends
         Anyone can receive data on these hosts (an account of the sender's
         choice): applying the preset is asked for, default no.
+    danger
+        What allowing it risks, in a few sentences for someone who does not
+        know the hosts: shown before `walls permissions` allows any of it.
     """
 
     label: str
     opens: str
     entries: Tuple[str, ...]
     sends: bool = False
+    danger: str = ""
 
 
 PRESETS: Dict[str, Preset] = {
@@ -55,12 +59,18 @@ PRESETS: Dict[str, Preset] = {
         "Claude Code can talk to Anthropic's service, log in, and download its own updates. "
         "What Claude reads in a box is sent to that service as part of its work.",
         ("api.anthropic.com:443", "claude.ai:443", "downloads.claude.ai:443", "platform.claude.com:443"),
+        danger="These hosts belong to Anthropic, and Claude Code does not work without them. Everything Claude "
+               "reads in a box is sent to Anthropic's service as part of its work: your files in the folder and "
+               "what commands print. Keep what must not leave this machine out of the folders a box can read.",
     ),
     "python": Preset(
         "Python packages (PyPI)",
         "pip, uv and pixi can download Python packages from PyPI. Packages are code from strangers; "
         "in a box they can do what the box can do.",
         ("files.pythonhosted.org:443", "pypi.org:443"),
+        danger="Anyone can publish a package on PyPI. Installing a package runs its code in the box, where it can "
+               "read and change everything the box can, and use every host on this list. Some packages are traps "
+               "with a name close to a well-known one: look at the names Claude installs.",
     ),
     "conda": Preset(
         "conda packages (conda-forge, bioconda, Anaconda's own)",
@@ -68,6 +78,10 @@ PRESETS: Dict[str, Preset] = {
         "and bioconda, and from Anaconda's own repository.",
         ("conda-mapping.prefix.dev:443", "conda.anaconda.org:443", "repo.anaconda.cloud:443",
          "repo.anaconda.com:443"),
+        danger="Installing a package runs its code in the box, where it can read and change everything the box "
+               "can, and use every host on this list. conda-forge and bioconda review what they take, but "
+               "anyone can open a channel of their own on anaconda.org, and these hosts serve those too: look at "
+               "the channels and names Claude installs from.",
     ),
     "github": Preset(
         "GitHub: download, and upload",
@@ -77,8 +91,18 @@ PRESETS: Dict[str, Preset] = {
         ("api.github.com:443", "codeload.github.com:443", "github.com:443", "raw.githubusercontent.com:443",
          "release-assets.githubusercontent.com:443"),
         sends=True,
+        danger="GitHub takes uploads from anyone with an account. Once it is allowed, anything Claude can read "
+               "in a box could be sent to any GitHub account, not only yours, and what is fetched from GitHub "
+               "is code from strangers. Claude can be talked into either by text it reads. To publish your own "
+               "work you do not need this: 'walls push' does it from outside the box.",
     ),
 }
+
+#: What allowing a host that walls does not know risks; ``{host}`` is its name.
+UNKNOWN_DANGER = ("walls does not know {host}. A box can send data to every host it reaches: once this one is "
+                  "allowed, anything Claude can read in a box could be sent there. If Claude asked for it, text "
+                  "it read (a web page, a README, a package) may have told it to. Allow it only if you know the "
+                  "site, its name is spelled right, and the work needs it.")
 
 #: Hosts that a tool asks for by itself and does not need: ``target -> what it is``.
 #: `describe` says so, so that nobody allows them to make a line in the log go away.
