@@ -93,9 +93,11 @@ class Setting:
     #: Whether a change from one value to another weakens the wall, and how.
     #: None: not known, so every change counts as weakening.
     loosens: Optional[Loosens] = None
-    #: False: `walls permissions` shows it with its command and does not change it.
-    #: These are the settings that switch a check of walls off or decide
-    #: where walls keeps its own files; they take a typed command.
+    #: Whether `walls permissions` holds it.  The menu holds what a box may
+    #: read, write, reach and submit.  Left out: how a box looks, which image
+    #: it runs, where walls keeps its files, the limits for all folders
+    #: together, and every setting that switches a check of walls off (those
+    #: take a typed command, named where walls refuses).
     menu: bool = True
 
 
@@ -135,7 +137,7 @@ SETTINGS: Dict[str, Setting] = {
     "mounts.workdir": Setting(
         "Where the walled folder is in the box",
         "host: at the same path as outside. Or a path, such as /work, to hide where the folder really is.",
-        "folders", _never),
+        "folders", _never, menu=False),
     "path.mount_host_path": Setting(
         "Programs of this machine in a box",
         "Makes the folders on your PATH readable in a box, so the programs you have outside work inside.",
@@ -143,7 +145,7 @@ SETTINGS: Dict[str, Setting] = {
     "path.exclude": Setting(
         "PATH folders that are left out",
         "Patterns of PATH folders that are not made readable in a box (the box has its own /bin and /usr).",
-        "folders", _when_removed("boxes can read more of the folders on your PATH")),
+        "folders", _when_removed("boxes can read more of the folders on your PATH"), menu=False),
     "path.parents": Setting(
         "Whole folders around PATH folders",
         "A program in .../bin often needs the folder around it. That folder is made readable only when it is "
@@ -163,10 +165,12 @@ SETTINGS: Dict[str, Setting] = {
         + _COUNT, "slurm", _when_larger("boxes can submit more jobs a day")),
     "slurm.user_max_jobs": Setting(
         "Most jobs at once, all folders", "The same limit for all your boxes together. "
-        "auto: the largest limit any one folder has.", "slurm", _when_larger("boxes can have more jobs at once")),
+        "auto: the largest limit any one folder has.", "slurm",
+        _when_larger("boxes can have more jobs at once"), menu=False),
     "slurm.user_max_submissions_per_day": Setting(
         "Most submissions a day, all folders", "The same limit for all your boxes together. "
-        "auto: the largest limit any one folder has.", "slurm", _when_larger("boxes can submit more jobs a day")),
+        "auto: the largest limit any one folder has.", "slurm",
+        _when_larger("boxes can submit more jobs a day"), menu=False),
     "slurm.max_time": Setting(
         "Longest time of a job", "As Slurm writes it: 00:15:00, or 1-00:00:00 for a day. " + _COUNT,
         "slurm", _when_larger("jobs can run longer", _seconds)),
@@ -185,7 +189,7 @@ SETTINGS: Dict[str, Setting] = {
     "slurm.keep_days": Setting(
         "Days a finished job's record is kept",
         "The record holds the job's script and Slurm's messages about it ('walls-job-log' in a box).",
-        "slurm", _never),
+        "slurm", _never, menu=False),
     "slurm.bin_dir": Setting(
         "Where Slurm's programs are", "The folder with sbatch and squeue on this cluster.",
         "slurm", menu=False),
@@ -196,22 +200,22 @@ SETTINGS: Dict[str, Setting] = {
     # --- shell
     "shell.import_aliases": Setting(
         "Your aliases in a box", "Brings the aliases of your shell into the box.", "shell",
-        _when_on("boxes can read the text of your aliases")),
+        _when_on("boxes can read the text of your aliases"), menu=False),
     "shell.import_color_aliases": Setting(
-        "Your colour aliases in a box", "Brings aliases such as ls --color into the box.", "shell", _never),
+        "Your colour aliases in a box", "Brings aliases such as ls --color into the box.", "shell", _never, menu=False),
     "shell.prompt": Setting(
-        "The prompt in a box", "host: your own prompt. Or the text of a prompt.", "shell", _never),
+        "The prompt in a box", "host: your own prompt. Or the text of a prompt.", "shell", _never, menu=False),
     "shell.prompt_prefix": Setting(
         "What marks the prompt of a box", "Put before the prompt, so a box is told from a plain shell.",
-        "shell", _never),
+        "shell", _never, menu=False),
     "shell.env_pass": Setting(
         "Environment variables a box gets",
         "Names of variables of your shell that are handed to a box. Apart from these and the proxy settings, "
         "your environment is left out, so that logins and tokens in it stay outside.",
-        "shell", _when_added("boxes can read the new variables"), menu=False),
+        "shell", _when_added("boxes can read the new variables")),
     # --- image
     "image.default": Setting(
-        "The image boxes start from", "A name from 'walls image list'.", "image", _never),
+        "The image boxes start from", "A name from 'walls image list'.", "image", _never, menu=False),
     "image.source": Setting(
         "Where the first image comes from", "What 'walls setup' and 'walls image pull' fetch.",
         "image", menu=False),
@@ -221,7 +225,7 @@ SETTINGS: Dict[str, Setting] = {
         "Tell Claude that it is in a box",
         "Puts a short file where Claude Code reads its instructions; it says that this is a walls box and "
         "where the limits are written. Off: Claude finds the limits out by running into them.",
-        "image", _never),
+        "image", _never, menu=False),
     # --- advanced
     "apptainer.private_pid": Setting(
         "A process list of its own for a box",
@@ -346,7 +350,7 @@ def page() -> str:
             if global_only(key):
                 notes.append("For all folders only.")
             if not s.menu:
-                notes.append("Not changed in `walls permissions`.")
+                notes.append("Not in `walls permissions`.")
             out.append(f"| `{key}` | `{default}` | {' '.join([text.replace('|', chr(92) + '|')] + notes)} |")
         out.append("")
     return "\n".join(out)

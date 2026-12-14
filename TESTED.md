@@ -1581,3 +1581,13 @@ folders; every question before a weakening change as yes or no on the
 menu's screen. `test/cluster/menukeys.py`, locally and through
 `srun --pty` on a compute node: all eight cases hold. Not run for real: a
 box started with a folder's own list or kind of network.
+
+`walls permissions` after two adversarial reviews (2026-12-14): the
+settings of permissions only, no row that names a command, and the
+navigation made the same on every screen. Unit tests: what the menu holds
+and that nothing in it is a command; rows set for all folders and built in
+cannot be chosen; the Variables screen; on a pseudo-terminal: the left
+arrow does not quit, the cursor stays on its row when a list grows,
+choosing what holds does nothing, the hint follows the row.
+`test/cluster/menukeys.py`, locally and through `srun --pty` on a compute
+node: all eight cases hold.

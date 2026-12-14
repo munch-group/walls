@@ -94,7 +94,7 @@ def walk(menu: T.Menu, send) -> tuple:
     alone = menu.screen().startswith("Permissions for box in proj:\n")                            # the menu has the screen to itself
     send(WALK[0])
     said = menu.until(PAUSE)
-    alone = alone and "Network of a box" not in said and "$ walls config set apptainer.network" in said
+    alone = alone and "Network\n" not in said and "$ walls config set apptainer.network" in said
     send(WALK[1])
     asked = menu.until("No, do not allow them")
     time.sleep(0.7)      # keys in the first half second of the question are dropped
@@ -107,7 +107,7 @@ def walk(menu: T.Menu, send) -> tuple:
     hosts = menu.send(ENTER, then="> [ ] conda")
     alone = alone and hosts.startswith("Hosts on the list\n") and "$ walls" not in hosts
     menu.send(LEFT, LEFT, then="Show what was refused")
-    last = menu.send(LEFT)
+    last = menu.send(b"q")
     kept = "$ walls net allow python" in last and "Hosts on the list" not in last   # afterwards: what was done
     ok = limited == "relay" and "pypi.org:443" in listed and "conda" not in value("network.allow") and alone and kept
     return ok, (f"network {limited}, python on the list: {'pypi.org:443' in listed}, menu alone on its screen: "
@@ -163,7 +163,7 @@ def _(menu):
 
 @case("ctrl-c")
 def _(menu):
-    menu.send(RIGHT, then="Network of a box")
+    menu.send(RIGHT, then="Network\n")
     menu.send(b"\x03")
     return menu.out.rstrip().endswith(b"\x1b[?1049l"), "the ordinary screen is back"
 

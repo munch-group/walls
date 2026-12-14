@@ -36,7 +36,7 @@ def decoded(data: bytes, n: int) -> list:
 
 def test_the_keys() -> None:
     assert decoded(b"\x1b[A\x1b[B\x1b[C\x1b[D\r\n kjhlqb\x04", 14) == [
-        "up", "down", "right", "left", "enter", "enter", "enter", "up", "down", "left", "right", "left", "left", "end"]
+        "up", "down", "right", "left", "enter", "enter", "enter", "up", "down", "left", "right", "leave", "leave", "end"]
     assert decoded(b"\x1bOA\x1bOB\x1bOC\x1bOD", 4) == ["up", "down", "right", "left"]      # as some terminals send them
 
 
@@ -116,17 +116,17 @@ def test_moving_ticking_and_leaving(at) -> None:
     first = m.until("Show what was refused")
     assert first.startswith("Permissions for box in proj:\n")                                                 # alone on its screen
     assert "> Network      same network as this machine" in first and "\x1b[1;36m" in m.out.decode()
-    assert "↑↓ move   Enter choose   → open   ← quit" in first
+    assert "↑↓ move   Enter choose   → open   q quit" in first
     assert "  * Show what was refused" in first and "Type a number" not in first
-    net = m.send(RIGHT, then="Network of a box")
+    net = m.send(RIGHT, then="Network\n")
     assert "> (x) Same network as this machine" in net and "  ( ) No network" in net
     assert "  ( ) Only the hosts on the list   (nothing yet: Claude needs the preset claude)   → edit the list" in net
-    assert net.startswith("Network of a box\n") and "Show what was refused" not in net     # only this screen
+    assert net.startswith("Network\n") and "Show what was refused" not in net     # only this screen
     said = m.send(DOWN, DOWN, ENTER, then=PAUSE)                                       # narrower: no question
-    assert "$ walls config set apptainer.network -- relay" in said and "Network of a box" not in said
+    assert "$ walls config set apptainer.network -- relay" in said and "Network\n" not in said
     assert cfg()["apptainer"]["network"] == "relay"
     net = m.send(ENTER, then="> (x) Only the hosts")                                   # read; the menu again
-    assert net.startswith("Network of a box\n") and "$ walls" not in net
+    assert net.startswith("Network\n") and "$ walls" not in net
     hosts = m.send(ENTER, then="Hosts on the list")                                    # what holds opens its list
     assert "> [ ] claude" in hosts and "  * Add another host" in hosts and PAUSE not in hosts
     asked = m.send(DOWN, b" ", then="No, do not allow them")                           # space ticks as Enter does
@@ -155,10 +155,11 @@ def test_moving_ticking_and_leaving(at) -> None:
     assert "$ walls net remove python" in said and cfg()["network"]["allow"] == []
     m.send(ENTER, then="> [ ] python")
     m.send(UP, UP, then="> * Show the list in full")                                   # up from the top: the last row
-    net = m.send(LEFT, then="Network of a box")
+    net = m.send(LEFT, then="Network\n")
     assert "Hosts on the list" not in net
     m.send(LEFT, then="Show what was refused")
-    last = m.send(LEFT)
+    assert m.send(LEFT).startswith("Permissions for box in proj:")                    # the left arrow does not quit
+    last = m.send(b"q")
     assert m.close() == 0 and m.restored()
     # after the menu, the terminal shows what was done, as commands to type again, and no menu
     for line in ("$ walls config set apptainer.network -- relay", "$ walls net allow python",
@@ -188,7 +189,7 @@ def test_a_change_that_weakens_is_asked_on_a_screen_of_its_own(at) -> None:
     assert "$ walls config set slurm.enabled -- true" in said and "Type yes" not in said
     assert cfg()["slurm"]["enabled"] is True and cfg(everywhere=True)["slurm"]["enabled"] is False
     m.send(ENTER, then="> [x] Slurm jobs from a box")
-    m.send(LEFT, LEFT)
+    m.send(LEFT, b"q")
     assert m.close() == 0
 
 
@@ -215,12 +216,12 @@ def test_a_list_longer_than_the_terminal_is_shown_in_part(at) -> None:
     screen = "\n".join(m.screen().splitlines()[-14:])
     assert "    ..." in screen and "> [ ] Slurm jobs from a box" in screen and "Days a finished job" not in screen
     assert all(len(line) < 80 for line in m.screen().splitlines())                     # a long text is folded
-    m.send(UP, then=">     Days a finished job's record is kept: 14")
+    m.send(UP, then=">     The account jobs are charged to: (empty)")
     screen = "\n".join(m.screen().splitlines()[-14:])
     assert "    ..." in screen and "Slurm jobs from a box" not in screen
     assert screen.count("Slurm jobs\n") == 1                                           # drawn over, not below
     assert len(m.screen().splitlines()) <= 14                                          # all of it fits the terminal
-    m.send(LEFT, LEFT)
+    m.send(LEFT, b"q")
     assert m.close() == 0
 
 
@@ -259,3 +260,25 @@ def test_no_colour_when_asked(at, monkeypatch: pytest.MonkeyPatch) -> None:
     assert "> Network" in screen and b"36m" not in m.out and b"\x1b[0m" not in m.out
     m.send(LEFT)
     assert m.close() == 0
+
+
+def test_the_cursor_stays_on_its_row_and_what_holds_already_does_nothing(at) -> None:
+    m = at()
+    m.until("Show what was refused")
+    net = m.send(RIGHT, then="Network\n")
+    same = m.send(ENTER)                                                # (x) Same network: it holds already
+    assert same.startswith("Network\n") and PAUSE not in same and "It is so already" not in same
+    m.send(LEFT, then="Show what was refused")
+    m.send(DOWN, DOWN, DOWN, RIGHT, then="Variables\n")
+    assert "> * Add a variable" in m.screen() and "  [x] TERM   built in" in m.screen()     # fixed rows: not to choose
+    m.send(ENTER, then="Name of the variable")
+    m.send(b"LANG\r", then="No, leave it as it is")
+    time.sleep(0.7)
+    m.send(UP, ENTER, then=PAUSE)
+    after = m.send(ENTER, then="[x] LANG")
+    assert "> * Add a variable" in after                                # not the row that took its place in the list
+    assert "untick" not in after and "Enter choose" in after            # the hint is of the row the cursor is on
+    assert "Enter untick" in m.send(UP, then="> [x] LANG")
+    m.send(LEFT, then="Show what was refused")
+    last = m.send(b"q")
+    assert m.close() == 0 and "$ walls config add shell.env_pass -- LANG" in last and PAUSE not in last
