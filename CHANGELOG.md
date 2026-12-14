@@ -2,7 +2,7 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## 0.4.13 (not yet released)
+## 0.4.13 (2026-12-14)
 
 - **`walls home list`** shows the box homes of your folders (0.4.12 gave each folder one of its own) with the folder each belongs to and its size; **`walls home remove [DIR|NAME]`** deletes one after a question (the home of the current folder by default). It refuses while a box with that home runs on the same machine; it cannot see boxes on other machines or waiting jobs.
 
