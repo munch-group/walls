@@ -30,7 +30,8 @@ def run(*args: str, input: str | None = None):
 
 
 def allowed() -> list:
-    return C.effective(C.load_raw(), None)["network"]["allow"]
+    """The list for boxes of the current folder: what is written for it and for all folders."""
+    return C.effective(C.load_raw(), Path.cwd())["network"]["allow"]
 
 
 def test_the_presets_are_entries_of_the_list_and_hold_no_upload_host() -> None:
@@ -84,7 +85,7 @@ def test_allow_list_and_remove(env: dict) -> None:
     assert "python: Python packages (PyPI)  [on the list]" in every
 
     gone = run("net", "remove", "python")
-    assert "removed from network.allow (global): files.pythonhosted.org:443, pypi.org:443" in gone.output
+    assert "removed from network.allow for " in gone.output and ": files.pythonhosted.org:443, pypi.org:443" in gone.output
     assert set(allowed()) == set(PR.PRESETS["conda"].entries)
     assert "is not on the list" in run("net", "remove", "pypi.org").output
     assert run("net", "remove", "no such thing").exit_code != 0
@@ -93,7 +94,7 @@ def test_allow_list_and_remove(env: dict) -> None:
 def test_what_is_asked_for_before_it_is_allowed(env: dict) -> None:
     # a preset that data can be sent to: asked, default no
     no = run("net", "allow", "github", input="\n")
-    assert no.exit_code != 0 and "Allow it?" in no.output and "every folder" in no.output and allowed() == []
+    assert no.exit_code != 0 and "Allow it?" in no.output and "Every box started in" in no.output and allowed() == []
     assert "could be uploaded to any GitHub account" in no.output
     yes = run("net", "allow", "github", input="y\n")
     assert yes.exit_code == 0 and "github.com:443" in allowed()
@@ -176,7 +177,7 @@ def no_box(monkeypatch):
 
 
 def network() -> tuple:
-    cfg = C.effective(C.load_raw(), None)
+    cfg = C.effective(C.load_raw(), Path.cwd())
     return cfg["apptainer"]["network"], cfg["network"]["allow"]
 
 
@@ -322,9 +323,11 @@ def test_an_entry_typed_in_another_form_is_the_same_entry(env: dict) -> None:
     assert PR.normal(["GitHub.com:443", "github.com:443"]) == ["github.com:443"]
     listed = run("net", "list").output
     assert "github (" in listed and listed.count("github.com:443") >= 1
-    out = run("net", "remove", "github")
+    out = run("net", "remove", "github")           # from the folder: what is for all folders stays, and is named
+    assert out.exit_code == 0 and len(network()[1]) == 3 and "walls net remove github.com:443 --global" in out.output
+    out = run("net", "remove", "github", "--global")
     assert out.exit_code == 0 and network()[1] == [], out.output
-    assert run("config", "add", "network.allow", "PyPI.org:443", "--global").exit_code == 0
+    assert run("config", "add", "network.allow", "PyPI.org:443").exit_code == 0          # the folder's own
     assert run("net", "remove", "pypi.org").exit_code == 0 and network()[1] == []
 
 
@@ -385,3 +388,27 @@ def test_a_misspelled_preset_is_helped_and_given_no_command_to_copy() -> None:
     assert "'pyton' is neither a preset nor a host name" in text and "did you mean python?" in text
     assert "claude, python, conda, github" in text and "pyton:443" not in text and "--global" not in text
 
+
+
+def test_a_folder_has_hosts_of_its_own_on_top_of_those_for_all_folders(env: dict, tmp_path: Path) -> None:
+    """'walls net allow' is for boxes of the current folder; --global for all. A folder's hosts add."""
+    other = tmp_path / "shared" / "other"
+    other.mkdir()
+    assert run("net", "allow", "claude", "--global").exit_code == 0
+    out = run("net", "allow", "python")
+    assert out.exit_code == 0 and f"added to network.allow for {env['proj']}" in out.output
+    everywhere = C.effective(C.load_raw(), None)["network"]["allow"]
+    assert everywhere == list(PR.PRESETS["claude"].entries)
+    assert set(allowed()) == set(PR.PRESETS["claude"].entries) | set(PR.PRESETS["python"].entries)
+    assert C.effective(C.load_raw(), other)["network"]["allow"] == everywhere        # not for another folder
+    assert "pypi.org:443" in run("net", "list").output
+    # removing from the folder leaves what is for all folders, and names the command for it
+    out = run("net", "remove", "python", "claude")
+    assert "removed from network.allow for " in out.output and "pypi.org:443" in out.output
+    assert "api.anthropic.com:443 stays: it is allowed for all folders" in out.output
+    assert "walls net remove api.anthropic.com:443 --global" in out.output and allowed() == everywhere
+    # the kind of network of one folder
+    assert run("config", "set", "apptainer.network", "relay").exit_code == 0
+    assert C.effective(C.load_raw(), None)["apptainer"]["network"] == "host"
+    assert C.effective(C.load_raw(), other)["apptainer"]["network"] == "host"
+    assert C.effective(C.load_raw(), env["proj"])["apptainer"]["network"] == "relay"

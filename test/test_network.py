@@ -35,9 +35,12 @@ def launch(env: dict, raw: dict, environ: dict | None = None, **kw):
 
 
 def test_the_setting(env: dict) -> None:
-    assert C.DEFAULTS["apptainer"]["network"] == "host" and "apptainer.network" in C.GLOBAL_ONLY_KEYS
+    assert C.DEFAULTS["apptainer"]["network"] == "host" and "apptainer.network" not in C.GLOBAL_ONLY_KEYS
     run = CliRunner().invoke
-    assert run(walls, ["config", "set", "apptainer.network", "none"]).exit_code != 0          # one folder
+    assert run(walls, ["config", "set", "apptainer.network", "none"]).exit_code == 0          # one folder
+    assert C.effective(C.load_raw(), None)["apptainer"]["network"] == "host"
+    assert C.effective(C.load_raw(), os.getcwd())["apptainer"]["network"] == "none"
+    assert run(walls, ["config", "unset", "apptainer.network"]).exit_code == 0
     assert run(walls, ["config", "set", "apptainer.network", "off", "--global"]).exit_code != 0
     said = run(walls, ["config", "set", "apptainer.network", "none", "--global"])
     assert said.exit_code == 0 and "keeps its network" in said.output and "walls slurm jobs" in said.output

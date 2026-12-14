@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -35,8 +36,9 @@ def menu(*answers: str):
     return CliRunner().invoke(walls, ["permissions"], input="".join(a + "\n" for a in answers))
 
 
-def cfg(folder=None) -> dict:
-    return C.effective(C.load_raw(), folder)
+def cfg(folder="here") -> dict:
+    """What holds for boxes of the current folder (the default), of *folder*, or (None) for all folders."""
+    return C.effective(C.load_raw(), Path.cwd() if folder == "here" else folder)
 
 
 def number(out: str, label: str, last: bool = True) -> str:
@@ -127,13 +129,13 @@ def test_allowing_anything_takes_the_word_and_is_shown_first(env: dict) -> None:
     for name in ("python", "github"):
         for answer in ("", "y", "no"):
             out = hosts(HOSTS[name], answer)
-            assert "This weakens the wall: every box can reach the new hosts, and send data there." in out.output
+            assert "This weakens the wall: boxes can reach the new hosts, and send data there." in out.output
             assert allow() == [], (name, answer)
     out = hosts(HOSTS["python"], "yes")
     shown, question = out.output.index("$ walls net allow python"), out.output.index("Type yes and Enter to change it, or just Enter to cancel")
-    assert shown < question and out.output.index("For boxes of all folders: files.pythonhosted.org:443, pypi.org:443") < question
+    assert shown < question and out.output.index("): files.pythonhosted.org:443, pypi.org:443") < question
     assert out.output.index(PR.PRESETS["python"].opens) < question
-    assert "added to network.allow (global)" in out.output and set(allow()) == set(PR.PRESETS["python"].entries)
+    assert "added to network.allow for " in out.output and set(allow()) == set(PR.PRESETS["python"].entries)
     assert "[x] python" in out.output
     # taking the tick away gives nothing away: no question
     out = hosts(HOSTS["python"])
@@ -143,14 +145,15 @@ def test_allowing_anything_takes_the_word_and_is_shown_first(env: dict) -> None:
     assert "only the hosts on the list: part of python" in menu("0").output
     out = hosts(HOSTS["python"], "yes")
     assert "[-] python  Python packages (PyPI)   1 of its 2 hosts are allowed; this row allows the rest" in out.output
-    assert "For boxes of all folders: files.pythonhosted.org:443\n" in out.output
+    assert "): files.pythonhosted.org:443\n" in out.output
     assert set(allow()) == set(PR.PRESETS["python"].entries)
 
 
 def test_a_preset_allowed_in_part_names_its_hosts_each_with_a_box(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     """What the rest of a preset is can be read before it is allowed, and one host of it can be taken alone."""
-    CliRunner().invoke(walls, ["config", "add", "network.allow", "claude.ai:443", "--global"])
-    monkeypatch.setattr(R, "read_log", lambda: [{"target": "api.anthropic.com:443", "reason": R.NOT_LISTED}])
+    CliRunner().invoke(walls, ["config", "add", "network.allow", "claude.ai:443"])
+    monkeypatch.setattr(R, "read_log", lambda: [{"target": "api.anthropic.com:443", "reason": R.NOT_LISTED,
+                                                 "folder": C.folder_key(env["proj"])}])
     out = hosts().output
     at = out.index("[-] claude")
     lines = out[at:].splitlines()[:5]
@@ -194,11 +197,15 @@ def test_hosts_a_box_asked_for_are_rows_to_tick_and_take_the_word(env: dict) -> 
     log.parent.mkdir(parents=True)
     rows = ["pypi.org:443", "api.anthropic.com.evil.example:443", "\x1b]0;title\x07.example:443", "127.0.0.1:8888",
             "data.example.org:8080", "login1:443", "zenodo.org:443", "zenodo.org:443"]
-    log.write_text("".join(json.dumps({"time": "t", "folder": "/p", "target": t, "status": 403,
+    here = C.folder_key(env["proj"])
+    log.write_text("".join(json.dumps({"time": "t", "folder": here, "target": t, "status": 403,
                                        "reason": R.NOT_LISTED}) + "\n" for t in rows)
-                   + json.dumps({"time": "t", "folder": "/p", "target": "other.example:443", "status": 502,
-                                 "reason": "could not connect"}) + "\n")
+                   + json.dumps({"time": "t", "folder": here, "target": "other.example:443", "status": 502,
+                                 "reason": "could not connect"}) + "\n"
+                   + json.dumps({"time": "t", "folder": "/another/folder", "target": "elsewhere.example:443",
+                                 "status": 403, "reason": R.NOT_LISTED}) + "\n")
     out = hosts().output
+    assert "elsewhere.example" not in out                               # what a box of another folder asked for
     assert "\x1b" not in out and "\x07" not in out
     asked = [ln for ln in chosen(out) if "a box asked for it; not known to walls" in ln]
     assert [ln.split("] ")[1].split()[0] for ln in asked] == ["api.anthropic.com.evil.example", "zenodo.org"]
@@ -211,23 +218,23 @@ def test_hosts_a_box_asked_for_are_rows_to_tick_and_take_the_word(env: dict) -> 
     row = number(out, "zenodo.org")
     out = hosts(row, "")
     assert "$ walls net allow zenodo.org:443" in out.output and "zenodo.org:443: not known to walls" in out.output
-    assert out.output.index("For boxes of all folders: zenodo.org:443") < out.output.index("Type yes and Enter to change it, or just Enter to cancel")
+    assert out.output.index("): zenodo.org:443") < out.output.index("Type yes and Enter to change it, or just Enter to cancel")
     assert allow() == []
     out = hosts(row, "yes")
     assert allow() == ["zenodo.org:443"] and "[x] zenodo.org   added by hand" in out.output
     # many names do not push the rest off the screen
-    log.write_text("".join(json.dumps({"time": "t", "folder": "/p", "target": f"h{i:03}.example:443", "status": 403,
+    log.write_text("".join(json.dumps({"time": "t", "folder": here, "target": f"h{i:03}.example:443", "status": 403,
                                        "reason": R.NOT_LISTED}) + "\n" for i in range(40)))
     out = hosts().output
     assert out.count("a box asked for it; not known") == 15 and "25 more hosts were asked for" in out
     # the first screen's action shows the same as the command, and says where to tick
     out = menu(MAIN["refused"], "0").output
-    assert "$ walls net log --summary" in out and "the list of hosts" in out and "$ walls slurm log --refused" in out
+    assert "$ walls net log --here --summary" in out and "the list of hosts" in out and "$ walls slurm log --refused" in out
 
 
 def test_the_network_itself(env: dict) -> None:
     out = menu(MAIN["network"], NET["limit"], "0", "0")                   # narrower: no question
-    assert "$ walls config set --global apptainer.network -- relay" in out.output and "Type yes" not in out.output
+    assert "$ walls config set apptainer.network -- relay" in out.output and "Type yes" not in out.output
     assert cfg()["apptainer"]["network"] == "relay" and "nothing yet: Claude needs the preset claude" in out.output
     assert "This applies to boxes started from now on." in out.output
     assert "(x) Only the hosts on the list" in out.output
@@ -248,7 +255,7 @@ def test_slurm_on_and_a_limit(env: dict) -> None:
     assert number(first, "Longest time of a job") == SLURM["max_time"] and "[ ] Slurm jobs from a box" in first
     out = menu(MAIN["slurm"], SLURM["enabled"], "yes", "0", "0")          # tick it
     assert "boxes can submit jobs in your name" in out.output and cfg()["slurm"]["enabled"] is True
-    assert "$ walls config set --global slurm.enabled -- true" in out.output
+    assert "$ walls config set slurm.enabled -- true" in out.output
     assert "[x] Slurm jobs from a box" in out.output and "Slurm jobs   on" in out.output
     out = menu(MAIN["slurm"], SLURM["enabled_more"], "0", "0", "0")       # the same as one of two
     assert "(x) On" in out.output and "( ) Off" in out.output
@@ -268,43 +275,53 @@ def test_slurm_on_and_a_limit(env: dict) -> None:
     assert "walls cannot tell whether this change weakens the wall." in out.output and cfg()["slurm"]["account"] == "abc"
     assert "This weakens the wall: walls" not in out.output
     out = menu(MAIN["slurm"], SLURM["account"], "2", "yes", "0", "0", "0")          # back to what is built in
-    assert "$ walls config unset --global slurm.account" in out.output and cfg()["slurm"]["account"] == ""
+    assert "$ walls config unset slurm.account" in out.output and cfg()["slurm"]["account"] == ""
     out = menu(MAIN["slurm"], SLURM["enabled"], "0", "0")                 # the tick taken away: no question
     assert cfg()["slurm"]["enabled"] is False and "Type yes" not in out.output
 
 
-def test_a_change_is_held_against_the_value_where_it_is_written(env: dict) -> None:
-    """A folder with a higher value of its own must not hide that a change for all folders weakens."""
-    here = str(env["proj"])
+def test_a_change_is_for_this_folder_and_held_against_what_holds_here(env: dict) -> None:
+    """The menu changes the permissions of the current folder only, and never asks where a change counts."""
+    here = os.path.realpath(str(env["proj"]))
     jobs = (MAIN["slurm"], SLURM["max_jobs"])
-    out = menu(*jobs, "1", "2", "0", "0", "0")
-    assert "Where should it count?" not in out.output and "counts for all folders" in out.output
-    W.add(env["proj"], "folder")
-    CliRunner().invoke(walls, ["config", "set", "slurm.max_jobs", "10"])                 # this folder: 10
-    assert cfg(here)["slurm"]["max_jobs"] == 10 and cfg()["slurm"]["max_jobs"] == 2
-    out = menu(*jobs, "1", "8", "2", "", "0", "0", "0")                                  # 8 for all folders: Enter
-    assert "Where should it count?" in out.output and "For boxes of all folders." in out.output
-    assert "Change it for this folder only" in out.output and "Change it for all folders" in out.output
-    assert "boxes can have more jobs at once" in out.output and cfg()["slurm"]["max_jobs"] == 2
-    assert "(in this folder; for all folders: 2)" in out.output
-    out = menu(*jobs, "1", "8", "1", "0", "0", "0")                                      # 8 here, from 10: narrower
-    assert "For boxes of this folder only" in out.output and "Type yes" not in out.output
-    assert cfg(here)["slurm"]["max_jobs"] == 8
-    out = menu(*jobs, "1", "1", "0", "0", "0", "0")                                      # where? no answer
-    assert cfg(here)["slurm"]["max_jobs"] == 8
-    # a switch that is on here can be turned on for all folders, with the word
-    CliRunner().invoke(walls, ["config", "set", "slurm.enabled", "true"])
-    out = menu(MAIN["slurm"], SLURM["enabled_more"], "1", "2", "", "0", "0", "0")
-    assert "boxes can submit jobs in your name" in out.output and cfg()["slurm"]["enabled"] is False
+    CliRunner().invoke(walls, ["config", "set", "slurm.max_jobs", "5", "--global"])
+    out = menu(*jobs, "1", "8", "", "0", "0", "0")                                       # 8 here, from 5: Enter
+    assert "Where should it count?" not in out.output and "counts for all folders" not in out.output
+    assert f"For boxes started in this folder ({here})." in out.output
+    assert "boxes can have more jobs at once" in out.output and cfg()["slurm"]["max_jobs"] == 5
+    out = menu(*jobs, "1", "8", "yes", "0", "0", "0")
+    assert "$ walls config set slurm.max_jobs -- 8" in out.output and "--global" not in out.output
+    assert cfg()["slurm"]["max_jobs"] == 8 and cfg(None)["slurm"]["max_jobs"] == 5
+    assert "(in this folder; for all folders: 5)" in out.output
+    out = menu(*jobs, "1", "6", "0", "0", "0")                                           # from 8: narrower
+    assert "Type yes" not in out.output and cfg()["slurm"]["max_jobs"] == 6
     # back to the value for all folders
-    out = menu(*jobs, "2", "1", "0", "0", "0")
-    assert "$ walls config unset slurm.max_jobs" in out.output and cfg(here)["slurm"]["max_jobs"] == 2
-    # a setting for all folders only is not asked about
+    out = menu(*jobs, "2", "0", "0", "0")
+    assert "$ walls config unset slurm.max_jobs" in out.output and cfg()["slurm"]["max_jobs"] == 5
+    assert "no value of its own" in menu(*jobs, "2", "0", "0", "0").output
+    # the network is a permission of the folder too
     out = menu(MAIN["network"], NET["limit"], "0", "0")
-    assert "Where should it count?" not in out.output and cfg()["apptainer"]["network"] == "relay"
+    assert cfg()["apptainer"]["network"] == "relay" and cfg(None)["apptainer"]["network"] == "host"
+    # a setting for all folders only is shown with its command
+    inside = menu(MAIN["slurm"])
+    out = menu(MAIN["slurm"], number(inside.output, S.SETTINGS["slurm.user_max_jobs"].label), "1", "9", "yes",
+               "0", "0", "0")
+    assert "For all folders only." in out.output and "walls config set slurm.user_max_jobs VALUE --global" in out.output
+    assert cfg(None)["slurm"]["user_max_jobs"] == C.default_of("slurm.user_max_jobs")
 
 
-def test_folders_are_checked_shown_in_full_and_removed_where_they_are_written(env: dict, tmp_path: Path) -> None:
+def test_the_folder_is_recorded_as_walled_and_a_folder_no_box_starts_in_is_refused(env: dict) -> None:
+    here = os.path.realpath(str(env["proj"]))
+    assert not W.entries()
+    assert menu("0").exit_code == 0
+    assert [(e.path, e.kind) for e in W.entries()] == [(here, "folder")]
+    os.chdir(env["home"])
+    out = menu("0")
+    assert out.exit_code != 0 and "walls starts no box in this folder" in out.output and "home folder" in out.output
+    assert len(W.entries()) == 1
+
+
+def test_folders_are_checked_shown_in_full_and_removed_for_this_folder_only(env: dict, tmp_path: Path) -> None:
     data = tmp_path / "shared" / "data"
     data.mkdir()
     write = number(menu(MAIN["folders"]).output, "Add a folder a box can write")
@@ -312,29 +329,27 @@ def test_folders_are_checked_shown_in_full_and_removed_where_they_are_written(en
     assert "is not a folder that exists" in out.output and "Type yes" not in out.output
     out = menu(MAIN["folders"], write, str(data), "", "0", "0")
     question = out.output.index("Type yes and Enter to change it, or just Enter to cancel")
-    assert out.output.index(f"$ walls config add --global mounts.rw -- {data}") < question
+    assert out.output.index(f"$ walls config add mounts.rw -- {data}") < question
     assert out.output.index(f"The folder: {data}, to read and write.") < question
-    assert out.output.index("For boxes of all folders.") < question and cfg()["mounts"]["rw"] == []
+    assert out.output.index("For boxes started in this folder") < question and cfg()["mounts"]["rw"] == []
     out = menu(MAIN["folders"], write, str(data), "yes", "0", "0")
-    assert cfg()["mounts"]["rw"] == [str(data)], out.output
+    assert cfg()["mounts"]["rw"] == [str(data)] and cfg(None)["mounts"]["rw"] == [], out.output
     assert f"[x] {data}   read and write" in out.output
-    # a folder that has it for itself must not hide that adding it for all folders weakens
-    W.add(env["proj"], "folder")
+    # what is set for all folders is shown and not changed here: its row says the command
     other = tmp_path / "shared" / "other"
     other.mkdir()
-    CliRunner().invoke(walls, ["config", "add", "mounts.rw", str(other)])
-    write = number(menu(MAIN["folders"]).output, "Add a folder a box can write")
-    out = menu(MAIN["folders"], write, str(other), "2", "", "0", "0")
-    assert "boxes can change and delete everything in the new folders" in out.output
-    assert cfg()["mounts"]["rw"] == [str(data)]
-    # a row says where its entry is written; the tick taken away removes it there, without a question
+    CliRunner().invoke(walls, ["config", "add", "mounts.rw", str(other), "--global"])
     out = menu(MAIN["folders"], "0", "0")
-    assert f"[x] {data}   read and write; all folders" in out.output
-    assert f"[x] {other}   read and write; this folder only" in out.output
-    out = menu(MAIN["folders"], number(out.output, f"{other}   read and write; this folder only"), "0", "0")
-    assert f"$ walls config remove mounts.rw -- {other}" in out.output and "removed 1 value" in out.output
-    assert cfg(str(env["proj"]))["mounts"]["rw"] == [str(data)] and "Type yes" not in out.output
-    assert f"[ ] {other}   read and write" in out.output               # in sight, to put back
+    assert f"[x] {other}   read and write; for all folders" in out.output
+    out = menu(MAIN["folders"], number(out.output, f"{other}   read and write; for all folders"), "0", "0")
+    assert "This menu changes the permissions of this folder only." in out.output
+    assert f"walls config remove mounts.rw {other} --global" in out.output
+    assert sorted(cfg()["mounts"]["rw"]) == sorted([str(data), str(other)])
+    # the folder's own: the tick taken away removes it, without a question
+    out = menu(MAIN["folders"], number(out.output, f"{data}   read and write"), "0", "0")
+    assert f"$ walls config remove mounts.rw -- {data}" in out.output and "removed 1 value" in out.output
+    assert cfg()["mounts"]["rw"] == [str(other)] and "Type yes" not in out.output
+    assert f"[ ] {data}   read and write" in out.output                # in sight, to put back
 
 
 def test_built_in_entries_stay_and_a_folder_s_list_of_partitions_is_whole(env: dict) -> None:
@@ -345,10 +360,9 @@ def test_built_in_entries_stay_and_a_folder_s_list_of_partitions_is_whole(env: d
     line = next(ln for ln in out.output.splitlines() if "/bin   built in: stays" in ln)
     assert "[x]" in line and line not in chosen(out.output)
     CliRunner().invoke(walls, ["config", "set", "slurm.partitions", "short", "normal", "--global"])
-    W.add(env["proj"], "folder")
     inside = menu(MAIN["slurm"], SLURM["partitions"])
     assert "[x] short" in inside.output
-    out = menu(MAIN["slurm"], SLURM["partitions"], number(inside.output, "Add an entry"), "gpu", "1", "yes",
+    out = menu(MAIN["slurm"], SLURM["partitions"], number(inside.output, "Add an entry"), "gpu", "yes",
                "0", "0", "0")
     assert "$ walls config set slurm.partitions -- short normal gpu" in out.output
     assert cfg(str(env["proj"]))["slurm"]["partitions"] == ["short", "normal", "gpu"]
@@ -429,7 +443,7 @@ def test_the_question_before_a_host_is_allowed_says_what_it_risks(env: dict, mon
         M._allow([name])
         title, text, labels, popup = seen[-1]
         assert title == f"Allow the hosts of '{name}'?" and PR.PRESETS[name].danger in text and popup == 1
-        assert "It counts for boxes of all folders" in text and "has no effect yet" in text
+        assert "It counts for boxes started in this folder" in text and "has no effect yet" in text
         many = f"these {len(PR.PRESETS[name].entries)} hosts"
         assert labels == [f"Yes, I know {many} and that having Claude connect to them is in my best interest.",
                           "No, do not allow them"]
@@ -451,3 +465,22 @@ def test_the_question_before_a_host_is_allowed_says_what_it_risks(env: dict, mon
     monkeypatch.setattr(M, "choose", lambda *a, **k: a[2][0].act())      # Yes
     M._allow(["zenodo.org"])
     assert allow() == ["zenodo.org:443"]
+
+
+def test_hosts_for_all_folders_are_shown_and_not_changed_in_the_menu(env: dict) -> None:
+    CliRunner().invoke(walls, ["setup", "--no-image", "--no-claude", "--network", "own"])        # for all folders
+    CliRunner().invoke(walls, ["net", "allow", "example.org", "--yes", "--global"])
+    out = hosts().output
+    assert "[x] claude  Claude Code itself   for all folders" in out
+    assert "[x] example.org   added by hand; for all folders" in out
+    before = cfg(None)["network"]["allow"]
+    out = hosts(HOSTS["claude"])
+    assert "This menu changes the permissions of this folder only." in out.output
+    assert "walls net remove claude --global" in out.output and cfg(None)["network"]["allow"] == before
+    out = hosts(number(out.output, "example.org"))
+    assert "walls net remove example.org:443 --global" in out.output and cfg(None)["network"]["allow"] == before
+    # what the folder adds is its own, and comes off again here
+    out = hosts(HOSTS["python"], "yes")
+    assert set(allow()) - set(before) == set(PR.PRESETS["python"].entries) and cfg(None)["network"]["allow"] == before
+    out = hosts(HOSTS["python"])
+    assert "$ walls net remove python" in out.output and allow() == before

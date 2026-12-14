@@ -107,8 +107,8 @@ Show and change settings in \~/.walls/config.toml.
 
 ```text
 Network:
-  apptainer.network                   How much of the network a box has  (host or none or relay; global)
-  network.allow                       The hosts a box can reach  (global)
+  apptainer.network                   How much of the network a box has  (host or none or relay)
+  network.allow                       The hosts a box can reach
 Folders:
   mounts.ro                           More folders a box can read
   mounts.rw                           More folders a box can write
@@ -471,8 +471,11 @@ Let boxes reach a preset of hosts, or a host.
 
 NAME is a preset: 'walls net list --presets' shows them and what each
 opens. HOST is a host name, reached over https (port 443). The entries
-are added to network.allow for all folders; they count when
-apptainer.network is relay.
+are added to network.allow for the boxes of the current folder, or
+with --global for the boxes of all folders; they count when
+apptainer.network is relay. A folder's hosts add to those for all
+folders. All boxes share one home folder, so this keeps order between
+your folders and is not a wall between their boxes.
 
 The relay cannot tell reading from writing: a box can send what it
 reads to any host on the list that takes it. walls asks before it adds
@@ -483,6 +486,8 @@ Takes `NAME|HOST...`.
 | Option | |
 |---|---|
 | `-y, --yes` | Do not ask before allowing what data could be sent to. |
+| `--global` | Apply globally instead of to the current folder. |
+| `--folder DIR` | Apply to the folder DIR instead of the current folder. |
 
 #### `walls net list` {#walls-net-list}
 
@@ -527,10 +532,16 @@ walls net remove [OPTIONS] NAME|HOST...
 
 Take a preset of hosts, or a host, off the list boxes reach.
 
-An entry that another preset on the list holds stays. A host can be
-given as it stands on the list (host:port).
+Off the list of the current folder, or with --global off the list for
+all folders. An entry that another preset on the list holds stays. A
+host can be given as it stands on the list (host:port).
 
 Takes `NAME|HOST...`.
+
+| Option | |
+|---|---|
+| `--global` | Apply globally instead of to the current folder. |
+| `--folder DIR` | Apply to the folder DIR instead of the current folder. |
 
 ### `walls permissions` {#walls-permissions}
 

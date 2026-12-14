@@ -102,8 +102,10 @@ def at(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         os.close(menu.fd)
 
 
-def cfg() -> dict:
-    return C.effective(C.load_raw(), None)
+def cfg(everywhere: bool = False) -> dict:
+    """What holds for boxes of the test's folder, or (*everywhere*) for all folders."""
+    proj = Path(os.environ["WALLS_HOME"]).parents[1] / "shared" / "proj"
+    return C.effective(C.load_raw(), None if everywhere else proj)
 
 
 PAUSE = "Enter: back to the menu"
@@ -121,7 +123,7 @@ def test_moving_ticking_and_leaving(at) -> None:
     assert "  ( ) Only the hosts on the list   (nothing yet: Claude needs the preset claude)   → edit the list" in net
     assert net.startswith("Network of a box\n") and "Show what was refused" not in net     # only this screen
     said = m.send(DOWN, DOWN, ENTER, then=PAUSE)                                       # narrower: no question
-    assert "$ walls config set --global apptainer.network -- relay" in said and "Network of a box" not in said
+    assert "$ walls config set apptainer.network -- relay" in said and "Network of a box" not in said
     assert cfg()["apptainer"]["network"] == "relay"
     net = m.send(ENTER, then="> (x) Only the hosts")                                   # read; the menu again
     assert net.startswith("Network of a box\n") and "$ walls" not in net
@@ -143,8 +145,8 @@ def test_moving_ticking_and_leaving(at) -> None:
     time.sleep(0.8)                                                                    # dropped, nothing allowed
     assert cfg()["network"]["allow"] == [] and "No, do not allow them" in m.screen()
     said = m.send(UP, ENTER, then=PAUSE)                                               # Yes, chosen in sight
-    assert "$ walls net allow python" in said and "added to network.allow (global)" in said
-    assert "$ walls config set --global apptainer.network" in said                     # what was done stays in sight
+    assert "$ walls net allow python" in said and "added to network.allow for " in said
+    assert "$ walls config set apptainer.network" in said                     # what was done stays in sight
     assert set(cfg()["network"]["allow"]) == {"pypi.org:443", "files.pythonhosted.org:443"}
     m.send(UP, DOWN, b"x")                                                             # only Enter goes on
     assert PAUSE in m.screen()
@@ -159,29 +161,33 @@ def test_moving_ticking_and_leaving(at) -> None:
     last = m.send(LEFT)
     assert m.close() == 0 and m.restored()
     # after the menu, the terminal shows what was done, as commands to type again, and no menu
-    for line in ("$ walls config set --global apptainer.network -- relay", "$ walls net allow python",
+    for line in ("$ walls config set apptainer.network -- relay", "$ walls net allow python",
                  "$ walls net remove python"):
         assert line in last, line
     assert "Hosts on the list" not in last and m.out.endswith(b"\x1b[?1049l")
 
 
-def test_a_question_in_the_middle_of_a_change_is_asked_below_it(at) -> None:
-    """Where a change counts is asked on the ordinary screen, under what was typed, and drawn over when answered."""
-    from walls import walled as W
-
-    home = os.environ["WALLS_HOME"]
-    proj = Path(home).parents[1] / "shared" / "proj"
-    W.add(proj, "folder")
+def test_a_change_that_weakens_is_asked_on_a_screen_of_its_own(at) -> None:
+    """Every question before a change is yes or no by arrow keys, for this folder, and nothing asks where it counts."""
     m = at()
     m.until("Show what was refused")
     m.send(DOWN, DOWN, RIGHT, then="Slurm jobs from a box")
-    asked = m.send(ENTER, then="Where should it count?")
-    assert "> * Change it for this folder only" in asked and "← do not change it" in asked
-    asked = m.send(DOWN, ENTER, then="or just Enter to cancel:")
-    assert "Where should it count?" not in asked and "For boxes of all folders." in asked
-    m.send(b"\r", then=PAUSE)
-    assert C.effective(C.load_raw(), None)["slurm"]["enabled"] is False
-    m.send(ENTER, then="> [ ] Slurm jobs from a box")
+    asked = m.send(ENTER, then="No, leave it as it is")
+    assert asked.startswith("Weaken the wall of this folder?\n") and "$ walls" not in asked
+    assert "Slurm jobs from a box (slurm.enabled): now off, afterwards on." in asked
+    assert "This weakens the wall: boxes can submit jobs in your name" in asked
+    assert "For boxes started in this folder" in asked and "The command: walls config set slurm.enabled -- true" in asked
+    assert "  * Yes, I know what this lets a box do and that it is in my best interest.\n> * No, leave it" in asked
+    assert "Where should it count?" not in asked and "Type yes" not in asked
+    time.sleep(0.7)
+    back = m.send(ENTER, then="> [ ] Slurm jobs from a box")                            # No: the list, unchanged
+    assert back.startswith("Slurm jobs\n") and cfg()["slurm"]["enabled"] is False
+    m.send(ENTER, then="No, leave it as it is")
+    time.sleep(0.7)
+    said = m.send(UP, ENTER, then=PAUSE)
+    assert "$ walls config set slurm.enabled -- true" in said and "Type yes" not in said
+    assert cfg()["slurm"]["enabled"] is True and cfg(everywhere=True)["slurm"]["enabled"] is False
+    m.send(ENTER, then="> [x] Slurm jobs from a box")
     m.send(LEFT, LEFT)
     assert m.close() == 0
 

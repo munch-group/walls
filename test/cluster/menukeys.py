@@ -51,6 +51,7 @@ def value(key: str) -> str:
 def reset() -> None:
     walls("config", "set", "install.allow_writable", "true", "--global")   # the source tree is under the home
     walls("config", "set", "apptainer.network", "host", "--global")
+    walls("config", "unset", "apptainer.network")
     walls("net", "remove", "python", "conda", "github", "claude")
 
 
@@ -93,7 +94,7 @@ def walk(menu: T.Menu, send) -> tuple:
     alone = menu.screen().startswith("Permissions for box in proj:\n")                            # the menu has the screen to itself
     send(WALK[0])
     said = menu.until(PAUSE)
-    alone = alone and "Network of a box" not in said and "$ walls config set --global apptainer.network" in said
+    alone = alone and "Network of a box" not in said and "$ walls config set apptainer.network" in said
     send(WALK[1])
     asked = menu.until("No, do not allow them")
     time.sleep(0.7)      # keys in the first half second of the question are dropped

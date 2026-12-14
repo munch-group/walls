@@ -1569,3 +1569,15 @@ locally and through `srun --pty` on a compute node: all eight cases hold
 question alone on its screen; with arrows lost, nothing allowed). Seen by
 hand in a terminal of 16 lines: the text is cut, the question whole. Not
 tried: at a real terminal, by a person.
+
+`walls permissions` for the current folder only, and the network per
+folder (2026-12-14). Unit tests: every change of the menu is written for
+the folder and none with `--global`; no question where a change counts;
+what is set for all folders is shown and its row names the command; the
+folder is put on the record of walled folders and the home folder is
+refused; `walls net allow` and `remove` for the folder, with `--global`,
+and what stays; a folder's kind of network and hosts beside those for all
+folders; every question before a weakening change as yes or no on the
+menu's screen. `test/cluster/menukeys.py`, locally and through
+`srun --pty` on a compute node: all eight cases hold. Not run for real: a
+box started with a folder's own list or kind of network.

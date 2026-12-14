@@ -497,9 +497,13 @@ def launch(env: dict, raw: dict, environ: dict | None = None, **kw):
 
 
 def test_the_settings(env: dict) -> None:
-    assert {"apptainer.network", "network.allow"} <= C.GLOBAL_ONLY_KEYS and C.DEFAULTS["network"]["allow"] == []
+    assert not {"apptainer.network", "network.allow"} & C.GLOBAL_ONLY_KEYS and C.DEFAULTS["network"]["allow"] == []
     run = CliRunner().invoke
-    assert run(walls, ["config", "add", "network.allow", "example.com:443"]).exit_code != 0       # one folder
+    # one folder: its hosts add to those for all folders
+    assert run(walls, ["config", "add", "network.allow", "example.com:443"]).exit_code == 0
+    assert C.effective(C.load_raw(), None)["network"]["allow"] == []
+    assert C.effective(C.load_raw(), os.getcwd())["network"]["allow"] == ["example.com:443"]
+    assert run(walls, ["config", "unset", "network.allow"]).exit_code == 0
     assert run(walls, ["config", "add", "network.allow", "*.example.com:443", "--global"]).exit_code != 0
     assert run(walls, ["config", "add", "network.allow", "example.com", "--global"]).exit_code != 0
     said = run(walls, ["config", "set", "apptainer.network", "relay", "--global"])
@@ -589,7 +593,7 @@ def test_downloads_run_under_the_relay_and_hosts_the_list_lacks_are_asked_for(en
     assert ran == [{"net_bin": "/n/bin", "net_run": "/n/run"}]
     assert C.effective(C.load_raw(), None)["network"]["allow"] == []         # for this one box: nothing was written
     # the preset on the list: no question, the box has the list as it is
-    assert run(walls, ["net", "allow", "claude", "other.example", "--yes"]).exit_code == 0
+    assert run(walls, ["net", "allow", "claude", "other.example", "--yes", "--global"]).exit_code == 0
     quiet = run(walls, ["claude", "install"])
     assert quiet.exit_code == 0 and "Let this one box" not in quiet.output and "other.example:443" in started[-1][0]
     # a failure under the relay says what was refused meanwhile, as data, and the two ways on

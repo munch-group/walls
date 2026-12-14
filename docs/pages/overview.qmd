@@ -77,7 +77,7 @@ walls-info              # in a box: prints it
 A few things to know:
 
 - Nothing is written to your project or your real home, and a Claude that you run outside a box is told nothing.
-- The file tells Claude that lifting a limit is your decision, and that commands starting with `walls` are yours to run, outside the box. Read a command before you run it because Claude asked: `walls net allow HOST` opens a host to every box of every folder, and `walls net log` shows what a box really asked for.
+- The file tells Claude that lifting a limit is your decision, and that commands starting with `walls` are yours to run, outside the box. Read a command before you run it because Claude asked: `walls net allow HOST` opens a host to every box started in the folder you run it in (with `--global`: every box of every folder), and `walls net log` shows what a box really asked for.
 - The box of a Slurm job gets a text of its own.
 - Every box has `WALLS_BOX=1` in its environment, for scripts and other agents.
 - An image that brings its own `/etc/claude-code` has it covered. To leave it alone, or to tell Claude nothing: `walls config set claude.instructions false --global` (or `--folder DIR`). `/walls/info` is in the box either way.
@@ -189,7 +189,7 @@ there. If Claude asked for it, text it read (a web page, a README, a package)
 may have told it to. Allow it only if you know the site, its name is spelled
 right, and the work needs it.
 
-It counts for boxes of all folders, from their next start.
+It counts for boxes started in this folder (/home/you/project), from their next start.
 
 ==============================================================================
   * Yes, I know zenodo.org and that having Claude connect to it is in my best
@@ -202,7 +202,9 @@ A host that a box asked for and did not get is listed there without a tick, so y
 
 Where there is no terminal, and with `walls permissions --numbers`, the same rows are numbered and a number and Enter chooses. Use `--numbers` if the arrow keys do not work in your terminal.
 
-Run it in a terminal outside the box. Everything it changes is changed by a `walls` command, which it shows before it runs it, so you can type the same later or put it in a script. A change that weakens the wall (a host or a preset on the list, no limits on the network, a folder a box can read or write, Slurm jobs on, a higher limit) is shown in full first, with the command, what it names and whether it is for this folder or all folders, and is made only after you type the word `yes`; taking a tick away needs no word. Allowing a host or a preset is asked on a screen of its own instead, described below. The sections below say what each setting means; [Settings](settings.html) lists them all.
+Run it in a terminal outside the box. Everything it changes is changed by a `walls` command, which it shows before it runs it, so you can type the same later or put it in a script. A change that weakens the wall (a host or a preset on the list, no limits on the network, a folder a box can read or write, Slurm jobs on, a higher limit) is asked for first on a screen of its own, which says what it gives a box and shows the command, and you choose yes or no with the arrow keys (the cursor starts on No); taking a tick away is not asked for.
+
+The menu changes the permissions of the folder you run it in, and of no other: every change is written for that folder. What is set for all folders (by `walls setup`, or with `--global`) is shown, marked "for all folders", and a row of that kind names the command that changes it. Running the menu in a folder also puts the folder on walls' record of walled folders (`walls config walled`), as starting a box in it would. In a folder walls starts no box in, such as your home folder, the menu says so and ends. The sections below say what each setting means; [Settings](settings.html) lists them all.
 
 ## Network
 
@@ -241,7 +243,7 @@ When something Claude tried was refused, `walls net log --summary` lists what it
 Three things to know before you allow something:
 
 - **The list cannot tell reading from writing.** A box can send what it reads to any host on the list that takes it. The package presets hold download hosts only. `github` is different, and `walls net allow github` asks first: anything Claude can read in a box could be uploaded to any GitHub account. To publish your own work you do not need it: `walls push` does that from outside the box.
-- **The list is for all folders.** A host you allow while working on one project is reachable from every box, also one in a folder with other data.
+- **A folder has its own hosts, on top of those for all folders.** `walls net allow` and `walls permissions` allow a host for boxes started in the current folder; `walls net allow --global` and `walls setup` for boxes of all folders. This keeps order between your projects; it is not a wall between their boxes. All boxes share one home folder, so a program in one box can leave something behind that runs in a box of another folder and uses the hosts allowed there.
 - **A box chooses what it asks for.** `walls net log --summary` says what walls knows about each refused host and names a command only for presets. Claude can be misled by text it reads (a web page, a README, a package). Before you allow a site it asks for, check that you know the site and why the work needs it: `walls net allow` asks first for a host that walls does not know.
 
 If walls was set up before version 0.4.7, nothing was changed: a box still has the whole network of its host, including every service that listens on the host's `localhost`, and every start says so in one line. `walls setup` asks once, or say it outright:
@@ -250,7 +252,7 @@ If walls was set up before version 0.4.7, nothing was changed: a box still has t
 walls setup --network packages    # own | packages | all
 ```
 
-Underneath are two global settings, `apptainer.network` (`host`, `none` or `relay`) and the list `network.allow`:
+Underneath are two settings, `apptainer.network` (`host`, `none` or `relay`) and the list `network.allow`. Both can be set for all folders (`--global`) and for one folder, whose own kind of network counts in place of the one for all folders and whose own hosts add to theirs:
 
 ```bash
 walls config set apptainer.network none --global     # no network in any box

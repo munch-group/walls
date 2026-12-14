@@ -122,7 +122,7 @@ SETTINGS: Dict[str, Setting] = {
         "The hosts a box can reach",
         "Counts with apptainer.network = relay. Each entry is a host and a port (pypi.org:443). A box can "
         "also send data to any host on it. 'walls net allow' adds named sets of hosts.",
-        "network", _when_added("every box can reach the new hosts, and send data there")),
+        "network", _when_added("boxes can reach the new hosts, and send data there")),
     # --- folders
     "mounts.ro": Setting(
         "More folders a box can read",

@@ -8,8 +8,8 @@ Every setting of walls, generated from the table the program itself reads (`wall
 
 | Setting | Default | What it is |
 |---|---|---|
-| `apptainer.network` | `host` | How much of the network a box has. host: everything this machine reaches. relay: only the hosts on the list (network.allow). none: no network at all. The box of a Slurm job has a network only with host. One of: host, none, relay. For all folders only. |
-| `network.allow` | `(none)` | The hosts a box can reach. Counts with apptainer.network = relay. Each entry is a host and a port (pypi.org:443). A box can also send data to any host on it. 'walls net allow' adds named sets of hosts. For all folders only. |
+| `apptainer.network` | `host` | How much of the network a box has. host: everything this machine reaches. relay: only the hosts on the list (network.allow). none: no network at all. The box of a Slurm job has a network only with host. One of: host, none, relay. |
+| `network.allow` | `(none)` | The hosts a box can reach. Counts with apptainer.network = relay. Each entry is a host and a port (pypi.org:443). A box can also send data to any host on it. 'walls net allow' adds named sets of hosts. |
 
 ## Folders
 

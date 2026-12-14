@@ -289,7 +289,8 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
     writable = writable_path_note(launch.left_out)
     if writable:
         warnings.append(writable)
-    if _network_unset(_load_raw()) and not dry_run:
+    chosen_here = "network" in _load_raw().get("folders", {}).get(C.folder_key(cwd), {}).get("apptainer", {})
+    if _network_unset(_load_raw()) and not chosen_here and not dry_run:
         click.echo("walls: note: the network of boxes was never chosen, so this box reaches everything you reach "
                    "from this machine. 'walls setup' at a terminal asks (or: 'walls setup --network packages').", err=True)
     for w in warnings:
@@ -503,24 +504,43 @@ def net_group() -> None:
     """
 
 
-def _net_state() -> tuple:
-    """The network setting and the list, and a refusal when walls is installed where a box writes."""
+_HERE = object()
+
+
+def _net_state(folder: object = _HERE) -> tuple:
+    """The network setting and the list, and a refusal when walls is installed where a box writes.
+
+    Parameters
+    ----------
+    folder
+        The folder whose boxes are meant (the current one when not given),
+        or None for what holds for all folders.
+    """
     from . import hostenv, selfcheck
 
-    cfg = _cfg()
-    why = selfcheck.install_problem(hostenv.checker(cwd=False), [], allow=bool(cfg["install"]["allow_writable"]))
+    why = selfcheck.install_problem(hostenv.checker(cwd=False), [],
+                                    allow=bool(_cfg()["install"]["allow_writable"]))
     if why:
         _fail(why)
     from . import presets as PR
 
+    cfg = _cfg(os.getcwd() if folder is _HERE else folder)        # type: ignore[arg-type]
     return cfg["apptainer"].get("network", "host"), PR.normal(cfg["network"]["allow"])
 
 
-def _as_written(entries: Sequence[str]) -> List[str]:
-    """The entries of the list in the configuration, as typed there, that are *entries* to the relay."""
+def _net_own(folder: Optional[str]) -> List[str]:
+    """The entries of the list as written for *folder* itself (None: for all folders), as typed there."""
+    table = _load_raw()
+    if folder is not None:
+        table = table.get("folders", {}).get(C.folder_key(folder), {})
+    return [str(raw) for raw in table.get("network", {}).get("allow", [])]
+
+
+def _as_written(entries: Sequence[str], folder: Optional[str]) -> List[str]:
+    """The entries written for *folder* (None: all folders), as typed there, that are *entries* to the relay."""
     from . import presets as PR
 
-    return [str(raw) for raw in _cfg()["network"]["allow"] if PR.normal([raw])[0] in entries]
+    return [raw for raw in _net_own(folder) if PR.normal([raw])[0] in entries]
 
 
 def _net_note(network: str) -> None:
@@ -536,13 +556,17 @@ def _net_note(network: str) -> None:
 @net_group.command("allow")
 @click.argument("names", nargs=-1, required=True, metavar="NAME|HOST...")
 @click.option("--yes", "-y", is_flag=True, help="Do not ask before allowing what data could be sent to.")
-def net_allow(names: Sequence[str], yes: bool) -> None:
+@_scope_options
+def net_allow(names: Sequence[str], yes: bool, global_: bool, folder: Optional[str]) -> None:
     """Let boxes reach a preset of hosts, or a host.
 
     NAME is a preset: 'walls net list --presets' shows them and what each
     opens. HOST is a host name, reached over https (port 443). The entries
-    are added to network.allow for all folders; they count when
-    apptainer.network is relay.
+    are added to network.allow for the boxes of the current folder, or
+    with --global for the boxes of all folders; they count when
+    apptainer.network is relay. A folder's hosts add to those for all
+    folders. All boxes share one home folder, so this keeps order between
+    your folders and is not a wall between their boxes.
 
     The relay cannot tell reading from writing: a box can send what it
     reads to any host on the list that takes it. walls asks before it adds
@@ -550,7 +574,8 @@ def net_allow(names: Sequence[str], yes: bool) -> None:
     """
     from . import presets as PR
 
-    network, allow = _net_state()
+    folder = _scope(global_, folder, check=True)
+    network, allow = _net_state(folder)
     try:
         wanted, hosts = PR.resolve(names)
     except PR.PresetError as exc:
@@ -580,32 +605,40 @@ def net_allow(names: Sequence[str], yes: bool) -> None:
         _net_note(network)
         return
     if ask and not yes:
-        click.echo("Every box of every folder could send data there, also folders with other data than this one.")
+        click.echo("Every box of every folder could send data there, also folders with other data than this one."
+                   if folder is None else
+                   f"Every box started in {W.printable(C.folder_key(folder))} could send data there.")
         if not click.confirm("Allow it?", default=False):
             click.echo("Nothing was changed.")
             sys.exit(1)
-    _edit(C.add_values, None, "network.allow", adding)
-    click.echo(f"added to network.allow (global): {', '.join(adding)}")
+    _edit(C.add_values, folder, "network.allow", adding)
+    click.echo(f"added to network.allow{_where(folder)}: {', '.join(adding)}")
     _net_note(network)
 
 
 @net_group.command("remove")
 @click.argument("names", nargs=-1, required=True, metavar="NAME|HOST...")
-def net_remove(names: Sequence[str]) -> None:
+@_scope_options
+def net_remove(names: Sequence[str], global_: bool, folder: Optional[str]) -> None:
     """Take a preset of hosts, or a host, off the list boxes reach.
 
-    An entry that another preset on the list holds stays. A host can be
-    given as it stands on the list (host:port).
+    Off the list of the current folder, or with --global off the list for
+    all folders. An entry that another preset on the list holds stays. A
+    host can be given as it stands on the list (host:port).
     """
     from . import presets as PR
     from . import relay as R
 
-    network, allow = _net_state()
+    folder = _scope(global_, folder)
+    network, allow = _net_state(folder)
+    own = PR.normal(_net_own(folder))
+    elsewhere: List[str] = []
     removing: List[str] = []
     for name in names:
         if name in PR.PRESETS:
             gone, kept = PR.removable(name, allow)
-            removing += [e for e in gone if e not in removing]
+            removing += [e for e in gone if e not in removing and e in own]
+            elsewhere += [e for e in gone if e not in own and e not in elsewhere]
             for entry in kept:
                 click.echo(f"{entry} stays: another preset on the list holds it")
             continue
@@ -613,16 +646,21 @@ def net_remove(names: Sequence[str]) -> None:
             entry = R.check_entry(name if name.startswith("[") or ":" in name else name + ":443")
         except ValueError as exc:
             _fail(f"{name!r} is not the name of a preset ({', '.join(PR.PRESETS)}) and not a host: {exc}")
-        if entry in allow and entry not in removing:
+        if entry in own and entry not in removing:
             removing.append(entry)
+        elif entry in allow and entry not in elsewhere:
+            elsewhere.append(entry)
         elif entry not in allow:
             click.echo(f"{entry} is not on the list")
+    for entry in elsewhere:      # with a folder: what is left is written for all folders
+        click.echo(f"{entry} stays: it is allowed for all folders. To take it off there: "
+                   f"walls net remove {entry} --global")
     if not removing:
         click.echo("Nothing to remove.")
         _net_note(network)
         return
-    _edit(C.remove_values, None, "network.allow", _as_written(removing))
-    click.echo(f"removed from network.allow (global): {', '.join(removing)}")
+    _edit(C.remove_values, folder, "network.allow", _as_written(removing, folder))
+    click.echo(f"removed from network.allow{_where(folder)}: {', '.join(removing)}")
     _net_note(network)
 
 
@@ -651,6 +689,8 @@ def net_list(show_presets: bool) -> None:
             "none": "nothing (apptainer.network is 'none'; the list below counts for nothing)",
             "relay": "only the hosts below (apptainer.network is 'relay')"}[network]
     click.echo(f"Boxes reach: {said}")
+    click.echo(f"(boxes started in {W.printable(C.folder_key(os.getcwd()))}: what is set for this folder and "
+               "for all folders)")
     left = list(allow)
     for name, preset in PR.PRESETS.items():
         st = PR.state(name, allow)
@@ -1277,7 +1317,7 @@ def _network_for_download(cfg: C.Config, with_network: bool, command: str, yes: 
             click.echo(f"'{command}' downloads Claude Code, and the list of hosts boxes reach lacks: "
                        f"{', '.join(missing)}.\nThe box of this command runs programs from the box home, which "
                        "any earlier box may have written. With a yes they reach these hosts too, in this one box. "
-                       "To put them on the list for every box instead: walls net allow claude")
+                       "To put them on the list for every box instead: walls net allow claude --global")
             if not (yes or click.confirm("Let this one box reach them?", default=False)):
                 _fail("not started")
             cfg["network"]["allow"] = allow + missing
@@ -1592,7 +1632,7 @@ def config_set(key: str, values: Sequence[str], global_: bool, folder: Optional[
     _edit(C.set_value, folder, key, value)
     click.echo(f"{key}{_where(folder)} = {value!r}")
     if key == "apptainer.network" and value == "relay":
-        allowed = _cfg().get("network", {}).get("allow", [])
+        allowed = _cfg(folder).get("network", {}).get("allow", [])
         click.echo("From the next start on, a box has no network but the hosts in network.allow"
                    + (f" ({', '.join(allowed)})" if allowed else " (empty now: 'walls net allow claude' adds "
                       "what Claude Code needs; 'walls net list --presets' shows the others)")

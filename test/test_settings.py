@@ -33,7 +33,7 @@ def test_the_choices_are_the_ones_the_check_takes() -> None:
 def test_the_kinds_come_from_the_defaults() -> None:
     assert S.kind("slurm.enabled") == "bool" and S.kind("slurm.max_jobs") == "number"
     assert S.kind("slurm.user_max_jobs") == "number" and S.kind("mounts.rw") == "list"
-    assert S.kind("slurm.max_time") == "text" and S.global_only("network.allow") and not S.global_only("mounts.rw")
+    assert S.kind("slurm.max_time") == "text" and not S.global_only("network.allow") and S.global_only("paths.home") and not S.global_only("mounts.rw")
 
 
 def test_what_weakens_the_wall() -> None:
@@ -65,7 +65,7 @@ def test_the_help_of_walls_config_lists_every_key() -> None:
     out = CliRunner().invoke(walls, ["config", "--help"]).output
     for key in C.known_keys():
         assert key in out, key
-    assert "Network:" in out and "(host or none or relay; global)" in out and "--global" in out
+    assert "Network:" in out and "(host or none or relay)" in out and "--global" in out
 
 
 def test_the_settings_page_is_the_one_the_table_gives() -> None:

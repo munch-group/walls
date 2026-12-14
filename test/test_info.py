@@ -83,8 +83,7 @@ def test_the_text_for_each_setting() -> None:
     assert "It is this folder on the host" not in plain
 
     none = I.render(facts(network="none"))
-    assert section(none, "NETWORK").startswith("None.") and "apptainer.network host --global" in none
-    assert "every box of every folder" in section(none, "NETWORK")
+    assert section(none, "NETWORK").startswith("None.") and "apptainer.network host --folder DIR" in none
 
     relay = I.render(facts(network="relay", allow=["api.anthropic.com:443", "github.com:443"], slurm=True))
     net = section(relay, "NETWORK")
@@ -150,7 +149,7 @@ def test_every_host_command_in_the_text_exists() -> None:
             seen_commands.add(command)
     assert {"mounts.rw", "mounts.ro", "apptainer.network", "slurm.enabled"} <= seen_keys
     assert all(k in keys for k in seen_keys)
-    assert "network.allow" in C.GLOBAL_ONLY_KEYS and "apptainer.network" in C.GLOBAL_ONLY_KEYS
+    assert "network.allow" not in C.GLOBAL_ONLY_KEYS and "apptainer.network" not in C.GLOBAL_ONLY_KEYS
     assert "mounts.rw" not in C.GLOBAL_ONLY_KEYS and "slurm.enabled" not in C.GLOBAL_ONLY_KEYS
     assert {"net log", "net allow", "push"} <= seen_commands
     assert {"log", "allow"} <= set(walls.commands["net"].commands) and "push" in walls.commands

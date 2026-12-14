@@ -241,7 +241,8 @@ def render(facts: Facts) -> str:
                 add(f"    walls net allow {name:<8}  {label}")
         add("For a single host the user runs:")
         add("    walls net allow HOST")
-        add("Either counts for every box of every folder afterwards, and the relay")
+        add("Run in this folder, either counts for the boxes of this folder (with")
+        add("--global: of every folder) afterwards, and the relay")
         add("cannot tell reading from writing: data can be sent to a host that is")
         add("allowed. Say which preset or host the work needs and why; do not ask for")
         add("more than that. For one file or repository the user can instead download")
@@ -256,8 +257,7 @@ def render(facts: Facts) -> str:
         else:
             add("None. No host can be reached, and a server you start is reachable")
             add("inside this box only. The user changes it with:")
-            add("    " + _config("set apptainer.network host", global_only=True) + "    (or relay)")
-            add("--global means it counts for every box of every folder.")
+            add("    " + _config("set apptainer.network host") + "    (or relay)")
 
     add("")
     add("SLURM")

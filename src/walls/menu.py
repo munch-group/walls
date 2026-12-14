@@ -520,22 +520,10 @@ def _here() -> str:
     return os.path.realpath(os.getcwd())
 
 
-def _walled_here() -> bool:
-    """Whether the current folder is one that boxes have been started in."""
-    from . import walled as W
-
-    return any(e.path == _here() and e.kind == "folder" for e in W.entries())
-
-
-def _for_all(where: Sequence[str]) -> bool:
-    return "--global" in where
-
-
-def value_at(key: str, where: Optional[Sequence[str]] = None) -> Any:
-    """The value of *key* that holds for all folders (*where* says ``--global``) or for the current one."""
+def value_at(key: str, everywhere: bool = False) -> Any:
+    """The value of *key* that holds for boxes of the current folder, or (*everywhere*) for all folders."""
     section, name = C.split_key(key)
-    folder = None if where is not None and _for_all(where) else os.getcwd()
-    return C.effective(_raw(), folder)[section][name]
+    return C.effective(_raw(), None if everywhere else os.getcwd())[section][name]
 
 
 def _own_list(key: str, folder: bool) -> List[str]:
@@ -547,24 +535,32 @@ def _own_list(key: str, folder: bool) -> List[str]:
     return [str(v) for v in table.get(section, {}).get(name, [])]
 
 
-def scope(key: str) -> Optional[List[str]]:
-    """The arguments that say where a change of *key* counts, asked for when there is a choice.
+def _own(key: str) -> bool:
+    """Whether the current folder has a value of its own for *key*."""
+    section, name = C.split_key(key)
+    return name in _raw().get("folders", {}).get(C.folder_key(os.getcwd()), {}).get(section, {})
 
-    A setting that counts for all folders only, and a change made from a
-    folder that is not walled, is for all folders.  None: the question was
-    left without an answer.
+
+def _elsewhere(command: str) -> None:
+    """Say that something is set for all folders, which this menu leaves alone, and the command for it."""
+    _say("  That is set for all folders. This menu changes the permissions of this folder only.")
+    _say(f"  For all folders:  {command}")
+
+
+def _asked(title: str, text: Sequence[str], yes: str, no: str) -> bool:
+    """A question that stands out, on the menu's screen: *yes* or *no*, chosen with the arrow keys.
+
+    The cursor starts on *no*, and keys typed before the question was in
+    sight are dropped.
     """
-    if S.global_only(key) or not _walled_here():
-        return ["--global"]
-    picked = choose("Where should it count?", [], [
-        action(f"Change it for this folder only ({_safe(_here())})", lambda: []),
-        action("Change it for all folders", lambda: ["--global"]),
-    ], back="Do not change it", inline=True)
-    return None if picked is BACK else picked
+    _discard_typed_ahead()
+    answer = choose(title, text, [Row("action", yes, act=lambda: True, quiet=True),
+                                  Row("action", no, act=lambda: False, quiet=True)], back="No", popup=1)
+    return answer is True
 
 
 def confirmed(reason: Optional[str]) -> bool:
-    """Whether a change may be written: at once when it gives nothing away, else after the word ``yes``."""
+    """With numbers: whether a change may be written. At once when it gives nothing away, else after ``yes``."""
     if not reason:
         return True
     _say("  " + (reason if reason == S.UNKNOWN else f"This weakens the wall: {reason}") + ".")
@@ -576,29 +572,43 @@ def confirmed(reason: Optional[str]) -> bool:
     return True
 
 
-def apply(key: str, where: Sequence[str], old: Any, new: Any, args: Sequence[str], what: str = "") -> None:
-    """Make one change: show the command, what it names and for whom; ask when it weakens; run it."""
-    _say("  $ walls " + " ".join(shlex.quote(a) for a in args))
-    _say("  " + ("For boxes of all folders." if _for_all(where) else
-                 f"For boxes of this folder only ({_safe(_here())})."))
+def apply(key: str, old: Any, new: Any, args: Sequence[str], what: str = "") -> None:
+    """Make one change for the current folder: ask when it weakens the wall, show the command, run it.
+
+    With the arrow keys a change that weakens is asked for on a screen of
+    its own, before anything is printed; with numbers it is shown in full
+    and takes the word ``yes``.
+    """
+    command = "walls " + " ".join(shlex.quote(a) for a in args)
+    place = f"For boxes started in this folder ({_safe(_here())})."
+    reason = S.loosens(key, old, new)
+    if reason and _Mode.arrows:
+        s = S.SETTINGS[key]
+        text = [f"{s.label} ({key}): now {_shown(old)}, afterwards {_shown(new)}."]
+        text += [what] if what else []
+        text += ["", (reason if reason == S.UNKNOWN else f"This weakens the wall: {reason}") + ".",
+                 s.help, "", place + " It counts from their next start.", f"The command: {command}"]
+        if not _asked("Weaken the wall of this folder?", text,
+                      "Yes, I know what this lets a box do and that it is in my best interest.",
+                      "No, leave it as it is"):
+            return
+        reason = None
+    _say("  $ " + command)
+    _say("  " + place)
     if what:
         _say("  " + what)
-    if confirmed(S.loosens(key, old, new)) and run(args, quiet=True):
+    if confirmed(reason) and run(args, quiet=True):
         _say(FROM_NOW_ON)
 
 
-def change(key: str, new_of: Callable[[Any], Any], args_of: Callable[[List[str], Any], List[str]],
-           what: str = "") -> None:
-    """Ask where a change of *key* counts, then make it against the value that holds there."""
-    where = scope(key)
-    if where is None:
-        return
-    old = value_at(key, where)
+def change(key: str, new_of: Callable[[Any], Any], args_of: Callable[[Any], List[str]], what: str = "") -> None:
+    """Change *key* for the current folder, against the value that holds there."""
+    old = value_at(key)
     new = new_of(old)
     if new == old:
         _say("  It is so already.")
         return
-    apply(key, where, old, new, args_of(where, new), what)
+    apply(key, old, new, args_of(new), what)
 
 
 def _ask(text: str) -> str:
@@ -624,7 +634,7 @@ def _set_to(key: str, typed: str) -> None:
         _say("  " + _safe(exc))
         return
     if _checked(key, new):
-        change(key, lambda old: new, lambda where, new: ["config", "set", *where, key, "--", typed])
+        change(key, lambda old: new, lambda new: ["config", "set", key, "--", typed])
 
 
 def _set(key: str) -> None:
@@ -653,9 +663,9 @@ def _add_entry(key: str, typed: str) -> None:
         said = f"The folder: {_safe(path)}, {'to read and write' if key == 'mounts.rw' else 'to read only'}."
     if key in C.REPLACE_LIST_KEYS:      # a folder's list stands in place of the one for all folders
         change(key, lambda old: list(dict.fromkeys([*old, typed])),
-               lambda where, new: ["config", "set", *where, key, "--", *new], said)
+               lambda new: ["config", "set", key, "--", *new], said)
     else:
-        change(key, lambda old: [*old, typed], lambda where, new: ["config", "add", *where, key, "--", typed], said)
+        change(key, lambda old: [*old, typed], lambda new: ["config", "add", key, "--", typed], said)
 
 
 def _add(key: str, what: str) -> None:
@@ -665,45 +675,45 @@ def _add(key: str, what: str) -> None:
         _add_entry(key, typed)
 
 
-def _remove_entry(key: str, value: str, where: Sequence[str], gone: List[str]) -> None:
-    """Remove one entry of a list from where it is written; *gone* keeps it in sight, not ticked."""
-    old = value_at(key, where)
-    apply(key, where, old, [x for x in old if x != value], ["config", "remove", *where, key, "--", value])
+def _remove_entry(key: str, value: str, gone: List[str]) -> None:
+    """Remove one entry of a list of the current folder; *gone* keeps it in sight, not ticked."""
+    old = value_at(key)
+    apply(key, old, [x for x in old if x != value], ["config", "remove", key, "--", value])
     if value not in gone:
         gone.append(value)
 
 
 def _entry_rows(key: str, gone: List[str], note: str = "") -> List[Row]:
-    """The entries of the list *key* as rows to tick: a tick taken away removes the entry where it is written.
+    """The entries of the list *key* as rows to tick: a tick taken away removes an entry of this folder.
 
-    An entry that is built in cannot be chosen.  One that was removed on
-    this screen (*gone*) stays in sight without its tick, to put back.
+    An entry that is built in cannot be chosen, and one that is set for all
+    folders is not changed here: its row says the command.  One that was
+    removed on this screen (*gone*) stays in sight without its tick, to put
+    back.
     """
     here, everywhere = _own_list(key, True), _own_list(key, False)
-    told = _walled_here() and not S.global_only(key)
     rows: List[Row] = []
     now = [str(v) for v in value_at(key)]
     for v in now:
-        levels = [w for w, own in (([], here), (["--global"], everywhere)) if v in own]
-        if not levels:
+        if v in here:
+            rows.append(Row("check", v, on=True, note=note, act=lambda v=v: _remove_entry(key, v, gone)))
+        elif v in everywhere:
+            command = "walls config remove " + " ".join(shlex.quote(a) for a in (key, v)) + " --global"
+            rows.append(Row("check", v, on=True, note="; ".join(filter(None, [note, "for all folders"])),
+                            act=lambda command=command: _elsewhere(command)))
+        else:
             rows.append(Row("check", v, on=True, note="; ".join(filter(None, [note, "built in: stays"]))))
-        for where in levels:
-            level = ("all folders" if _for_all(where) else "this folder only") if told else ""
-            rows.append(Row("check", v, on=True, note="; ".join(filter(None, [note, level])),
-                            act=lambda v=v, where=where: _remove_entry(key, v, where, gone)))
     rows += [Row("check", v, on=False, note=note, act=lambda v=v: _add_entry(key, v)) for v in gone if v not in now]
     return rows
 
 
 def _unset(key: str) -> None:
-    """Take a value away, so that the one behind it counts: the default, or the one for all folders."""
-    where = scope(key)
-    if where is None:
+    """Take this folder's own value away, so that the one for all folders counts."""
+    if not _own(key):
+        _say("  This folder has no value of its own for it: it is as for all folders.")
         return
-    old = value_at(key, where)
-    new = C.default_of(key) if _for_all(where) else value_at(key, ["--global"])
-    apply(key, where, old, new, ["config", "unset", *where, key],
-          f"Afterwards: {_shown(new)}" + ("" if _for_all(where) else " (as for all folders)") + ".")
+    new = value_at(key, everywhere=True)
+    apply(key, value_at(key), new, ["config", "unset", key], f"Afterwards: {_shown(new)} (as for all folders).")
 
 
 def setting(key: str) -> None:
@@ -712,19 +722,19 @@ def setting(key: str) -> None:
 
     def screen() -> Any:
         s = S.SETTINGS[key]
-        value, for_all = value_at(key), value_at(key, ["--global"])
+        value, for_all = value_at(key), value_at(key, everywhere=True)
         text = [s.help] if s.help else []
         text.append(f"Now: {_shown(value)}" + (f"    (in this folder; for all folders: {_shown(for_all)})"
                                                if value != for_all else "")
                     + f"    (built in: {_shown(C.default_of(key))})")
-        text.append("For all folders only." if S.global_only(key) else
-                    "Can differ per folder; you are asked where a change counts." if _walled_here() else
-                    "A change here counts for all folders (no box was started in this folder yet).")
-        if not s.menu:
-            text += ["Not changed in the menu: it switches a check of walls off, or says where walls keeps "
+        if S.global_only(key) or not s.menu:
+            text += ["For all folders only. Not changed in the menu, which changes the permissions of this "
+                     "folder only." if S.global_only(key) else
+                     "Not changed in the menu: it switches a check of walls off, or says where walls keeps "
                      "its own files.", f"The command:  walls config set {key} VALUE"
                      + (" --global" if S.global_only(key) else "")]
             return choose(f"{s.label}  ({key})", text, [])
+        text.append("A change here is for boxes started in this folder.")
         kind = S.kind(key)
         rows: List[Row] = []
         if kind == "bool":
@@ -738,9 +748,7 @@ def setting(key: str) -> None:
             rows.append(action("Add an entry", lambda: _add(key, "The entry to add")))
         else:
             rows.append(action("Change the value", lambda: _set(key)))
-        rows.append(action("Reset to the built-in value" + ("" if S.global_only(key) or not _walled_here() else
-                                                            " (in this folder: to the value for all folders)"),
-                           lambda: _unset(key)))
+        rows.append(action("Reset to the value for all folders", lambda: _unset(key)))
         return choose(f"{s.label}  ({key})", text, rows)
 
     loop(screen)
@@ -757,7 +765,7 @@ def _line(key: str) -> Row:
     """A setting as one row of a list: a switch as a box to tick, anything else as its label and value."""
     s = S.SETTINGS[key]
     value = value_at(key)
-    if not s.menu:
+    if not s.menu or S.global_only(key):
         return nav(f"{s.label}: {_shown(value)}", lambda: setting(key), note="(by command)")
     if S.kind(key) == "bool":
         return Row("check", s.label, on=bool(value), act=lambda: _set_to(key, "false" if value else "true"),
@@ -769,10 +777,11 @@ def _line(key: str) -> Row:
 # The screens written by hand
 # --------------------------------------------------------------------------
 
-def _network_now() -> Tuple[str, List[str]]:
+def _network_now(everywhere: bool = False) -> Tuple[str, List[str]]:
+    """The network of a box and its list of hosts, for the current folder or (*everywhere*) for all folders."""
     from . import presets as PR
 
-    cfg = C.effective(_raw(), None)
+    cfg = C.effective(_raw(), None if everywhere else os.getcwd())
     return cfg["apptainer"].get("network", "host"), PR.normal(cfg["network"]["allow"])
 
 
@@ -830,7 +839,7 @@ def _allow(names: Sequence[str]) -> None:
         _say(f"  {name}: {PR.PRESETS[name].opens}")
     for host in hosts:
         _say(f"  {_safe(host)}: {PR.describe(host, allow)[0]}")
-    _say("  For boxes of all folders: " + _safe(", ".join(new)))
+    _say(f"  For boxes started in this folder ({_safe(_here())}): " + _safe(", ".join(new)))
     if mode != "relay":
         _say("  (The network is not limited to the list now, so this has no effect yet.)")
     if confirmed(S.loosens("network.allow", allow, [*allow, *new])):
@@ -881,7 +890,7 @@ def _allow_asked(wanted: Sequence[str], hosts: Sequence[str], new: Sequence[str]
             text += [PR.UNKNOWN_DANGER.format(host=_safe(_host(host))), ""]
     if not one:
         text += ["It allows: " + ", ".join(shown), ""]
-    text.append("It counts for boxes of all folders, from their next start."
+    text.append(f"It counts for boxes started in this folder ({_safe(_here())}), from their next start."
                 + ("" if mode == "relay" else " The network of a box is not limited to the list now, so it has "
                                                "no effect yet."))
     what, it = (shown[0], "it") if one else (f"these {len(shown)} hosts", "them")
@@ -903,7 +912,7 @@ def _allow_host() -> None:
 
 
 def _asked_for(allow: Sequence[str]) -> Tuple[List[str], List[str]]:
-    """What boxes asked for and were refused because it is not on the list.
+    """What boxes of the current folder asked for and were refused because it is not on the list.
 
     Returns
     -------
@@ -918,8 +927,9 @@ def _asked_for(allow: Sequence[str]) -> Tuple[List[str], List[str]]:
 
     hosts: List[str] = []
     of_presets: List[str] = []
+    here = C.folder_key(os.getcwd())
     for e in R.read_log():
-        if e.get("reason") != R.NOT_LISTED or not isinstance(e.get("target"), str):
+        if e.get("reason") != R.NOT_LISTED or not isinstance(e.get("target"), str) or e.get("folder") != here:
             continue
         try:
             target = R.check_entry(e["target"])
@@ -962,8 +972,9 @@ def hosts() -> None:
 
     def screen() -> Any:
         mode, allow = _network_now()
+        for_all = _network_now(everywhere=True)[1]
         asked, asked_of_presets = _asked_for(allow)
-        text = ["A box reaches the hosts ticked here, and can also send data to them."]
+        text = ["A box started in this folder reaches the hosts ticked here, and can also send data to them."]
         if mode != "relay":
             text.append("Not in force now: the network of a box is not limited to this list (one screen back).")
         rows: List[Row] = []
@@ -976,14 +987,19 @@ def hosts() -> None:
                     "a box asked for it" if state == "none" and any(e in asked_of_presets for e in preset.entries)
                     else "")
             rows.append(Row("check", f"{name:<{width}}{preset.label}", on={"all": True, "some": None}.get(state, False),
-                            note=note,
+                            note="for all folders" if all(e in for_all for e in preset.entries) else note,
                             quiet=state != "all",
-                            act=(lambda name=name: run(["net", "remove", name])) if state == "all"
+                            act=(lambda name=name: _elsewhere(f"walls net remove {name} --global"))
+                            if all(e in for_all for e in preset.entries)
+                            else (lambda name=name: run(["net", "remove", name])) if state == "all"
                             else (lambda name=name: _allow([name]))))
             if state != "some":
                 continue
             for entry in preset.entries:     # allowed in part: which hosts, each with a box of its own
-                if entry in held:
+                if entry in for_all:
+                    rows.append(Row("check", _host(entry), on=True, indent=4, note="for all folders",
+                                    act=lambda entry=entry: _elsewhere(f"walls net remove {entry} --global")))
+                elif entry in held:
                     rows.append(Row("check", _host(entry), on=True, indent=4,
                                     act=lambda entry=entry: run(["net", "remove", "--", entry])))
                 else:
@@ -991,7 +1007,11 @@ def hosts() -> None:
                                     note="a box asked for it" if entry in asked_of_presets else "",
                                     act=lambda entry=entry: _allow([entry])))
         for entry in allow:
-            if not PR.presets_of(entry):
+            if not PR.presets_of(entry) and entry in for_all:
+                rows.append(Row("check", _host(entry), on=True, note="added by hand; for all folders",
+                                act=lambda entry=entry: _elsewhere(
+                                    f"walls net remove {shlex.quote(entry)} --global")))
+            elif not PR.presets_of(entry):
                 rows.append(Row("check", _host(entry), on=True, note="added by hand",
                                 act=lambda entry=entry: take_off(entry)))
         for entry in gone:
@@ -1003,11 +1023,11 @@ def hosts() -> None:
             rows.append(Row("check", _host(entry), on=False, note="a box asked for it; not known to walls", quiet=True,
                             act=lambda entry=entry: _allow([entry])))
         if new:
-            text.append("Hosts a box asked for are listed without a tick. Claude can be misled by text it reads "
+            text.append("Hosts a box of this folder asked for are listed without a tick. Claude can be misled by text it reads "
                         "(a web page, a README, a package): before you tick one, check that you know the site, "
                         "that it is spelled right and why the work needs it.")
         if len(new) > ASKED_MAX:
-            text.append(f"{len(new) - ASKED_MAX} more hosts were asked for: walls net log --summary")
+            text.append(f"{len(new) - ASKED_MAX} more hosts were asked for: walls net log --here --summary")
         rows += [action("Add another host", _allow_host),
                  action("Show the list in full (walls net list)", lambda: run(["net", "list"]))]
         return choose("Hosts on the list", text, rows)
@@ -1076,7 +1096,7 @@ def allowed_now() -> None:
 
 def refused() -> None:
     """What boxes asked for and did not get: hosts, and Slurm requests."""
-    run(["net", "log", "--summary"])
+    run(["net", "log", "--here", "--summary"])
     _say("  In the menu: Network, then the list of hosts. The hosts a box asked for are there to tick.")
     _say()
     run(["slurm", "log", "--refused"])
@@ -1089,6 +1109,34 @@ def all_settings() -> None:
 
     loop(lambda: choose("All settings", ["What is set now, in full: walls config show"], [
         nav(title, (lambda keys=keys, title=title: group(keys, title))) for _g, title, keys in S.by_group()]))
+
+
+def _wall_here() -> None:
+    """Put the current folder on the record of walled folders, as the start of a box in it would.
+
+    The menu sets the permissions of boxes started here, so the folder is
+    one that boxes are started in.  A folder walls starts no box in (the
+    home folder, ``/``, one of walls' own) is refused, with the reason.
+    """
+    from pathlib import Path
+
+    from . import launch as L
+    from . import walled as W
+
+    cfg = C.effective(_raw(), os.getcwd())
+    home = Path(os.path.realpath(os.environ.get("HOME") or os.path.expanduser("~")))
+    try:
+        L.check_writable(Path(_here()), cfg, home, "walled folder")
+        why = L.mount_problem(os.getcwd(), cfg)
+    except L.LaunchError as exc:
+        why = str(exc)
+    if why:
+        raise click.ClickException("walls starts no box in this folder, so there are no permissions to set "
+                                   f"here: {why}")
+    try:
+        W.add(_here(), "folder", again=True)
+    except OSError as exc:
+        raise click.ClickException(f"cannot record this folder as walled: {exc}") from exc
 
 
 def main(numbers: bool = False) -> None:
@@ -1105,6 +1153,7 @@ def main(numbers: bool = False) -> None:
         raise click.ClickException("this is a walls box. Settings are changed outside the box: run "
                                    "'walls permissions' in a terminal there.")
     cli._net_state()          # the installation check of a box start: a box must not have changed what runs here
+    _wall_here()
     _Mode.arrows = _use_arrows(numbers)
     _Mode.colour = _Mode.arrows and not os.environ.get("NO_COLOR")
     _Mode.keys = Keys(sys.stdin.fileno()) if _Mode.arrows else None
