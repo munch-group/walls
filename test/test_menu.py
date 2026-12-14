@@ -314,8 +314,11 @@ def test_a_change_is_for_this_folder_and_held_against_what_holds_here(env: dict)
 
 def test_the_folder_is_recorded_as_walled_and_a_folder_no_box_starts_in_is_refused(env: dict) -> None:
     here = os.path.realpath(str(env["proj"]))
+    assert menu("0").exit_code == 0 and menu(MAIN["slurm"], "0", "0").exit_code == 0
+    assert not W.entries()                                              # looking records nothing
+    menu(MAIN["slurm"], SLURM["enabled"], "", "0", "0")                 # asked, and not answered yes
     assert not W.entries()
-    assert menu("0").exit_code == 0
+    menu(MAIN["network"], NET["limit"], "0", "0")                       # the first change
     assert [(e.path, e.kind) for e in W.entries()] == [(here, "folder")]
     os.chdir(env["home"])
     out = menu("0")

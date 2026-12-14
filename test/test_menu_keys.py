@@ -115,7 +115,7 @@ def test_moving_ticking_and_leaving(at) -> None:
     m = at()
     first = m.until("Show what was refused")
     assert first.startswith("Permissions for box in proj:\n")                                                 # alone on its screen
-    assert "> Network      same network as this machine" in first and "\x1b[1;36m" in m.out.decode()
+    assert "> Network      same network as this machine" in first and "\x1b[1m" in m.out.decode() and "36m" not in m.out.decode()
     assert "↑↓ move   Enter choose   → open   q quit" in first
     assert "  * Show what was refused" in first and "Type a number" not in first
     net = m.send(RIGHT, then="Network\n")
@@ -257,7 +257,7 @@ def test_numbers_where_keys_cannot_be_used_and_when_asked_for(at) -> None:
 def test_no_colour_when_asked(at, monkeypatch: pytest.MonkeyPatch) -> None:
     m = at(env={"NO_COLOR": "1"})
     screen = m.until("Show what was refused")
-    assert "> Network" in screen and b"36m" not in m.out and b"\x1b[0m" not in m.out
+    assert "> Network" in screen and b"\x1b[1m" not in m.out and b"\x1b[0m" not in m.out
     m.send(LEFT)
     assert m.close() == 0
 

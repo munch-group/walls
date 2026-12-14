@@ -58,8 +58,6 @@ ESC_WAIT = 0.15
 #: what was typed before it could be read does not answer it.
 POPUP_WAIT = 0.5
 
-#: The colour of a screen (an SGR number), to set it apart from what commands print.
-COLOUR = "36"
 
 #: A variable with one of these in its name is said to look like a login before it is handed to a box.
 SECRET_WORDS = ("TOKEN", "KEY", "SECRET", "PASS", "CREDENTIAL", "AUTH", "COOKIE")
@@ -211,7 +209,8 @@ class _Mode:
     """How the screens are shown in this run."""
 
     arrows = False
-    colour = False
+    #: Whether the row the cursor is on is bold and rows that cannot be chosen are dim (the text's own colour).
+    styled = False
     keys: Optional[Keys] = None
     cursor: Dict[str, Tuple[str, int]] = {}
     #: Whether the terminal shows the menu's own screen (its alternate screen) now.
@@ -311,7 +310,10 @@ def run(args: Sequence[str], quiet: bool = False) -> bool:
         _say("  Stopped.")
         return False
     except SystemExit as exc:
-        return not exc.code
+        if exc.code:
+            return False
+    if list(args[:1]) == ["config"] or list(args[:2]) in (["net", "allow"], ["net", "remove"]):
+        _record_here()       # a permission of this folder was changed: it is a folder boxes are started in
     return True
 
 
@@ -324,9 +326,10 @@ def captured(args: Sequence[str]) -> str:
 
 
 def _paint(text: str, bold: bool = False, dim: bool = False) -> str:
-    if not _Mode.colour:
+    """*text* in the terminal's own colour: bold, dim or as it is."""
+    if not _Mode.styled or not (bold or dim):
         return text
-    return f"\x1b[{'1;' if bold else '2;' if dim else ''}{COLOUR}m{text}\x1b[0m"
+    return f"\x1b[{'1' if bold else '2'}m{text}\x1b[0m"
 
 
 def _body(rows: Sequence[Row]) -> List[Tuple[str, Optional[int]]]:
@@ -1052,7 +1055,8 @@ def hosts() -> None:
             rows.append(Row("check", _host(entry), on=False, note="a box asked for it; not known to walls", quiet=True,
                             act=lambda entry=entry: _allow([entry])))
         if new:
-            text.append("Hosts a box of this folder asked for are listed without a tick. Claude can be misled by text it reads "
+            text.append("Hosts a box of this folder asked for are listed without a tick. Claude can be misled "
+                        "by text it reads "
                         "(a web page, a README, a package): before you tick one, check that you know the site, "
                         "that it is spelled right and why the work needs it.")
         if len(new) > ASKED_MAX:
@@ -1148,32 +1152,33 @@ def refused() -> None:
     run(["slurm", "log", "--refused"])
 
 
-def _wall_here() -> None:
-    """Put the current folder on the record of walled folders, as the start of a box in it would.
-
-    The menu sets the permissions of boxes started here, so the folder is
-    one that boxes are started in.  A folder walls starts no box in (the
-    home folder, ``/``, one of walls' own) is refused, with the reason.
-    """
+def _no_box_here() -> Optional[str]:
+    """Why walls starts no box in the current folder (the home folder, ``/``, one of walls' own), or None."""
     from pathlib import Path
 
     from . import launch as L
-    from . import walled as W
 
     cfg = C.effective(_raw(), os.getcwd())
     home = Path(os.path.realpath(os.environ.get("HOME") or os.path.expanduser("~")))
     try:
         L.check_writable(Path(_here()), cfg, home, "walled folder")
-        why = L.mount_problem(os.getcwd(), cfg)
+        return L.mount_problem(os.getcwd(), cfg)
     except L.LaunchError as exc:
-        why = str(exc)
-    if why:
-        raise click.ClickException("walls starts no box in this folder, so there are no permissions to set "
-                                   f"here: {why}")
+        return str(exc)
+
+
+def _record_here() -> None:
+    """Put the current folder on the record of walled folders, as the start of a box in it would.
+
+    Done when the menu first changes a permission of the folder, not when
+    it is opened: looking changes nothing.
+    """
+    from . import walled as W
+
     try:
         W.add(_here(), "folder", again=True)
     except OSError as exc:
-        raise click.ClickException(f"cannot record this folder as walled: {exc}") from exc
+        _say(f"  (This folder could not be recorded as walled: {_safe(exc)})")
 
 
 def main(numbers: bool = False) -> None:
@@ -1190,9 +1195,12 @@ def main(numbers: bool = False) -> None:
         raise click.ClickException("this is a walls box. Settings are changed outside the box: run "
                                    "'walls permissions' in a terminal there.")
     cli._net_state()          # the installation check of a box start: a box must not have changed what runs here
-    _wall_here()
+    why = _no_box_here()
+    if why:
+        raise click.ClickException("walls starts no box in this folder, so there are no permissions to set "
+                                   f"here: {why}")
     _Mode.arrows = _use_arrows(numbers)
-    _Mode.colour = _Mode.arrows and not os.environ.get("NO_COLOR")
+    _Mode.styled = _Mode.arrows and not os.environ.get("NO_COLOR")
     _Mode.keys = Keys(sys.stdin.fileno()) if _Mode.arrows else None
     _Mode.cursor = {}
 
