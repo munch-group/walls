@@ -269,7 +269,12 @@ ul.task-list li input[type="checkbox"] {
 <tr class="even">
 <td><code>path.parents</code></td>
 <td><code>~/.pixi</code></td>
-<td>Whole folders around PATH folders. A program in …/bin often needs the folder around it. That folder is made readable only when it is one of these or lies in one: everything in it can be read in every box. For all folders only. Not in <code>walls permissions</code>.</td>
+<td>Whole folders around PATH folders. A program in …/bin often needs the folder around it. That folder is made readable only when it is one of these or lies in one: everything in it can be read in a box.</td>
+</tr>
+<tr class="odd">
+<td><code>paths.own_home</code></td>
+<td><code>true</code></td>
+<td>A box home of this folder’s own. The boxes of a folder have a home folder of their own (under ~/.walls/homes), so nothing a box writes there reaches the boxes of another folder. Claude Code is installed and logged in once for each such home. Off: the folder’s boxes use the one home that is shared (paths.home).</td>
 </tr>
 </tbody>
 </table>
@@ -460,7 +465,7 @@ ul.task-list li input[type="checkbox"] {
 <tr class="odd">
 <td><code>slurm.allow_shared_pid</code></td>
 <td><code>false</code></td>
-<td>Slurm in a box that shares the machine’s processes. Such a box can signal the programs walls runs to keep the limits, so walls refuses it. true allows it. For all folders only. Not in <code>walls permissions</code>.</td>
+<td>Slurm in a box that shares the machine’s processes. Such a box can signal the programs walls runs to keep the limits, so walls refuses it. true allows it.</td>
 </tr>
 <tr class="even">
 <td><code>apptainer.private_pid</code></td>
@@ -480,7 +485,7 @@ ul.task-list li input[type="checkbox"] {
 <tr class="odd">
 <td><code>paths.home</code></td>
 <td><code>~/.walls/home</code></td>
-<td>The home folder of boxes. What a box has as its home: shared by all boxes, and not your own home folder. For all folders only. Not in <code>walls permissions</code>.</td>
+<td>The shared home folder of boxes. The home of boxes of folders that have none of their own (paths.own_home off). Not your own home folder. For all folders only. Not in <code>walls permissions</code>.</td>
 </tr>
 <tr class="even">
 <td><code>paths.work</code></td>
@@ -495,12 +500,12 @@ ul.task-list li input[type="checkbox"] {
 <tr class="even">
 <td><code>install.allow_writable</code></td>
 <td><code>false</code></td>
-<td>Run walls from a folder a box can write. walls refuses to start a box when its own programs lie where a box can change them. true switches that off (for developing walls itself). For all folders only. Not in <code>walls permissions</code>.</td>
+<td>Run walls from a folder a box can write. walls refuses to start a box when its own programs lie where a box can change them. true switches that off (for developing walls itself). Not in <code>walls permissions</code>.</td>
 </tr>
 <tr class="odd">
 <td><code>launch.allow_shared_keyring</code></td>
 <td><code>false</code></td>
-<td>Start a box that shares your session keyring. walls refuses to start a box that it cannot give a keyring of its own. true starts it with yours, and a warning. For all folders only. Not in <code>walls permissions</code>.</td>
+<td>Start a box that shares your session keyring. walls refuses to start a box that it cannot give a keyring of its own. true starts it with yours, and a warning.</td>
 </tr>
 <tr class="even">
 <td><code>push.allow_old_git</code></td>

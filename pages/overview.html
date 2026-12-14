@@ -269,11 +269,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="quick-start" class="level2">
 <h2 class="anchored" data-anchor-id="quick-start">Quick start</h2>
-<p>The one-time setup command creates the <code>~/.walls</code> folder, asks how much of the network Claude may use, pulls the default Linux image, and makes a dedicated install of Claude Code for use with <code>walls</code>. Run it on a compute node:</p>
+<p>The one-time setup command creates the <code>~/.walls</code> folder, asks how much of the network Claude may use and pulls the default Linux image. Run it on a compute node:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--pty</span> walls setup</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Now you can <code>cd</code> to the folder you want to work in and start Claude there, or a shell:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--pty</span> walls <span class="at">--</span> claude   <span class="co"># Claude Code in a box; the folder is at the same path</span></span>
 <span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="ex">srun</span> <span class="at">--pty</span> walls             <span class="co"># a bash shell in a box</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The first time you start <code>claude</code> in a folder, walls offers to install Claude Code for that folder, and Claude asks you to log in. Each folder has a box home of its own, with its own Claude Code, login and conversations, so nothing a box writes there reaches the boxes of your other folders. (<code>walls config set paths.own_home false</code> in a folder gives it the one home that folders without their own share. If you used an earlier version of walls, all your boxes share that home until you choose: <code>walls setup</code> asks.)</p>
 <p>walls refuses to wall in <code>/</code> or your whole home folder, and never gives a container write access to its own supporting folders.</p>
 <p>See the <a href="cli.html">CLI reference</a> for all subcommands and options.</p>
 </section>
@@ -325,13 +326,15 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="the-permissions-menu" class="level2">
 <h2 class="anchored" data-anchor-id="the-permissions-menu">The permissions menu</h2>
-<p><code>walls permissions</code> shows what a box started in the current folder may do, as lists to move in: the network it reaches, the folders it reads and writes, the Slurm jobs it may submit and the variables of your shell it is handed. It holds the settings of permissions only; how a box looks, which image it runs and where walls keeps its files are set with <code>walls config</code> (<a href="settings.html">Settings</a>).</p>
+<p><code>walls permissions</code> shows what a box started in the current folder may do, as lists to move in: the network it reaches, the folders it reads and writes, the Slurm jobs it may submit, the variables of your shell it is handed, whether its home is the folder’s own, and whether it may ever share your session keyring. It holds the settings of permissions only; how a box looks, which image it runs and where walls keeps its files are set with <code>walls config</code> (<a href="settings.html">Settings</a>).</p>
 <pre><code>Permissions for box in myproject:
 
 &gt; Network      only the hosts on the list: claude, python, conda   →
   Folders      the folder a box is started in, and 0 more          →
   Slurm jobs   off                                                 →
   Variables    10 of your shell's variables are handed to a box    →
+  Box home     this folder's own                                   →
+  Keyring      a box never shares yours                            →
 
   * Show what a box started here is allowed
   * Show what was refused
@@ -433,7 +436,7 @@ It counts for boxes started in this folder (/home/you/project), from their next 
 <p>Three things to know before you allow something:</p>
 <ul>
 <li><strong>The list cannot tell reading from writing.</strong> A box can send what it reads to any host on the list that takes it. The package presets hold download hosts only. <code>github</code> is different, and <code>walls net allow github</code> asks first: anything Claude can read in a box could be uploaded to any GitHub account. To publish your own work you do not need it: <code>walls push</code> does that from outside the box.</li>
-<li><strong>A folder has its own hosts, on top of those for all folders.</strong> <code>walls net allow</code> and <code>walls permissions</code> allow a host for boxes started in the current folder; <code>walls net allow --global</code> and <code>walls setup</code> for boxes of all folders. This keeps order between your projects; it is not a wall between their boxes. All boxes share one home folder, so a program in one box can leave something behind that runs in a box of another folder and uses the hosts allowed there.</li>
+<li><strong>A folder has its own hosts, on top of those for all folders.</strong> <code>walls net allow</code> and <code>walls permissions</code> allow a host for boxes started in the current folder; <code>walls net allow --global</code> and <code>walls setup</code> for boxes of all folders. Between folders that each have a box home of their own (the default), this is a wall: a box of one folder cannot leave something for a box of another. Folders that use the shared home (<code>paths.own_home</code> off, or an earlier setup you did not change) are not apart in that way: a program in one box can leave something behind that runs in a box of another such folder and uses the hosts allowed there.</li>
 <li><strong>A box chooses what it asks for.</strong> <code>walls net log --summary</code> says what walls knows about each refused host and names a command only for presets. Claude can be misled by text it reads (a web page, a README, a package). Before you allow a site it asks for, check that you know the site and why the work needs it: <code>walls net allow</code> asks first for a host that walls does not know.</li>
 </ul>
 <p>If walls was set up before version 0.4.7, nothing was changed: a box still has the whole network of its host, including every service that listens on the host’s <code>localhost</code>, and every start says so in one line. <code>walls setup</code> asks once, or say it outright:</p>
@@ -549,7 +552,7 @@ It counts for boxes started in this folder (/home/you/project), from their next 
 </tbody>
 </table>
 <p><code>auto</code> is the largest value the folder setting has anywhere in your configuration (globally, or in any folder), so raising a limit for one folder raises the cap for all of them to at least that. Set a number to fix the cap: <code>walls config set slurm.user_max_jobs 32 --global</code>. <code>walls config show --global</code> and <code>walls doctor</code> show the caps in force and where an <code>auto</code> value comes from. The day of the daily counts is the day in UTC.</p>
-<p>The limits of a folder keep order between your own folders; they are not a wall between boxes. All boxes of a user share one home folder, so a program in one box can leave something behind that runs in a box of another folder and submits from there. What bounds everything a box can do in Slurm is the pair of caps for all folders. Settings of a folder apply to exactly that folder: a box started in a folder inside it has the global limits.</p>
+<p>The limits of a folder keep order between your own folders. Where folders share a box home (<code>paths.own_home</code> off, or an earlier setup), a program in one box can leave something behind that runs in a box of another folder and submits from there. What bounds everything a box can do in Slurm is the pair of caps for all folders. Settings of a folder apply to exactly that folder: a box started in a folder inside it has the global limits.</p>
 <section id="what-a-box-can-find-out" class="level3">
 <h3 class="anchored" data-anchor-id="what-a-box-can-find-out">What a box can find out</h3>
 <p>In a box, <code>walls-limits</code> prints what may be submitted and how much is left, one <code>key=value</code> per line:</p>
