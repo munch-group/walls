@@ -133,6 +133,7 @@ ul.task-list li input[type="checkbox"] {
   <li><a href="#walls-claude" id="toc-walls-claude" class="nav-link" data-scroll-target="#walls-claude"><code>walls claude</code></a></li>
   <li><a href="#walls-config" id="toc-walls-config" class="nav-link" data-scroll-target="#walls-config"><code>walls config</code></a></li>
   <li><a href="#walls-doctor" id="toc-walls-doctor" class="nav-link" data-scroll-target="#walls-doctor"><code>walls doctor</code></a></li>
+  <li><a href="#walls-home" id="toc-walls-home" class="nav-link" data-scroll-target="#walls-home"><code>walls home</code></a></li>
   <li><a href="#walls-image" id="toc-walls-image" class="nav-link" data-scroll-target="#walls-image"><code>walls image</code></a></li>
   <li><a href="#walls-job-run" id="toc-walls-job-run" class="nav-link" data-scroll-target="#walls-job-run"><code>walls job-run</code></a></li>
   <li><a href="#walls-net" id="toc-walls-net" class="nav-link" data-scroll-target="#walls-net"><code>walls net</code></a></li>
@@ -229,34 +230,38 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <td>Check the runtime, image, box home folder and the current folder.</td>
 </tr>
 <tr class="even">
+<td><a href="#walls-home"><code>walls home</code></a></td>
+<td>The box homes of your folders: list them, or remove one.</td>
+</tr>
+<tr class="odd">
 <td><a href="#walls-image"><code>walls image</code></a></td>
 <td>Download, build, list and select .sif images.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><a href="#walls-job-run"><code>walls job-run</code></a></td>
 <td>Run a job submitted from a box (called by the job itself, not by hand).</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><a href="#walls-net"><code>walls net</code></a></td>
 <td>Choose which hosts boxes reach, and see what they were refused.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><a href="#walls-permissions"><code>walls permissions</code></a></td>
 <td>Change what a box is permitted, in lists to move in and tick.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><a href="#walls-push"><code>walls push</code></a></td>
 <td>Push BRANCH of a walled repository without running git in it.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><a href="#walls-run"><code>walls run</code></a></td>
 <td>Start a box in the current folder: <code>walls [DIRS...] [-- CMD...]</code>.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><a href="#walls-setup"><code>walls setup</code></a></td>
 <td>One-time setup: folders, config file, network, default image and Claude Code.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><a href="#walls-slurm"><code>walls slurm</code></a></td>
 <td>Look at the jobs that boxes have submitted to Slurm.</td>
 </tr>
@@ -645,7 +650,7 @@ Checks of walls, and where it keeps its files:
 <h4 class="anchored" data-anchor-id="walls-config-walled"><code>walls config walled</code></h4>
 <pre class="console"><code>walls config walled [OPTIONS]</code></pre>
 <p>List what walls has let boxes write: walled folders and read-write mounts.</p>
-<p>walls records every folder it walls and every read-write mount it gives. A program, a PATH folder or a mount in one of these places is treated as something a box may have prepared, also when walls is started somewhere else: all boxes share one box home, so what runs in one can run in all.</p>
+<p>walls records every folder it walls and every read-write mount it gives. A program, a PATH folder or a mount in one of these places is treated as something a box may have prepared, also when walls is started somewhere else: what runs in one box can leave something for another.</p>
 <p>Drop an entry only for a folder no box was ever let into by mistake, or whose content you have looked through: its files are trusted again afterwards.</p>
 <table class="caption-top table">
 <colgroup>
@@ -671,6 +676,56 @@ Checks of walls, and where it keeps its files:
 <h3 class="anchored" data-anchor-id="walls-doctor"><code>walls doctor</code></h3>
 <pre class="console"><code>walls doctor [OPTIONS]</code></pre>
 <p>Check the runtime, image, box home folder and the current folder.</p>
+</section>
+<section id="walls-home" class="level3">
+<h3 class="anchored" data-anchor-id="walls-home"><code>walls home</code></h3>
+<pre class="console"><code>walls home [OPTIONS] COMMAND [ARGS]...</code></pre>
+<p>The box homes of your folders: list them, or remove one.</p>
+<p>The boxes of each walled folder have a home folder of their own, under ~/.walls/homes (the setting paths.own_home). It holds Claude Code, its login and its conversations for that folder, and whatever else boxes of the folder wrote into their home.</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Subcommand</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="#walls-home-list"><code>walls home list</code></a></td>
+<td>List the box homes, with the folder each belongs to and its size.</td>
+</tr>
+<tr class="even">
+<td><a href="#walls-home-remove"><code>walls home remove</code></a></td>
+<td>Delete the box home of a folder: of DIR (default: the current folder), or by a NAME of...</td>
+</tr>
+</tbody>
+</table>
+<section id="walls-home-list" class="level4">
+<h4 class="anchored" data-anchor-id="walls-home-list"><code>walls home list</code></h4>
+<pre class="console"><code>walls home list [OPTIONS]</code></pre>
+<p>List the box homes, with the folder each belongs to and its size.</p>
+</section>
+<section id="walls-home-remove" class="level4">
+<h4 class="anchored" data-anchor-id="walls-home-remove"><code>walls home remove</code></h4>
+<pre class="console"><code>walls home remove [OPTIONS] [DIR|NAME]</code></pre>
+<p>Delete the box home of a folder: of DIR (default: the current folder), or by a NAME of 'walls home list'.</p>
+<p>Everything in it is deleted: Claude Code as installed for the folder, its login and its conversations there. The folder itself is not touched. The next box started in the folder gets a new, empty home. Refused while a box with that home runs on this machine; walls cannot see boxes on other machines or jobs that are waiting, so make sure there are none.</p>
+<p>Takes <code>[DIR|NAME]</code>.</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Option</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>-y, --yes</code></td>
+<td>Do not ask.</td>
+</tr>
+</tbody>
+</table>
+</section>
 </section>
 <section id="walls-image" class="level3">
 <h3 class="anchored" data-anchor-id="walls-image"><code>walls image</code></h3>
