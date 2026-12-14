@@ -100,7 +100,7 @@ A new setting, global only, a list of `host:port` entries:
 
 - Global only, for the reason `apptainer.network` is: all boxes share one
   box home, so a looser rule for one folder is a looser rule for all.
-  (Changed 2026-12-14 by the owner's choice, 0.4.10: both settings can be
+  (Changed 2026-12-14 by the owner's choice, 0.4.11: both settings can be
   set for one folder, whose hosts add to those for all folders, so that
   `walls permissions` changes the current folder only. The reason above
   still holds and is said in the help and the guide: a folder's list keeps
