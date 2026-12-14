@@ -135,7 +135,7 @@ Permissions for box in myproject:
 > Network      only the hosts on the list: claude, python, conda   →
   Folders      the folder a box is started in, and 0 more          →
   Slurm jobs   off                                                 →
-  Variables    9 of your shell's variables are handed to a box     →
+  Variables    10 of your shell's variables are handed to a box    →
 
   * Show what a box started here is allowed
   * Show what was refused
@@ -200,6 +200,8 @@ It counts for boxes started in this folder (/home/you/project), from their next 
 ```
 
 A host that a box asked for and did not get is listed there without a tick, so you do not have to copy its name. Claude chose that name, and Claude can be misled by text it reads: tick it only when you know the site, it is spelled right and the work needs it.
+
+Where the menu asks you to type something (a folder, a host, a number) and walls does not take what you typed, it says why and asks again; Enter alone cancels. Text is folded to the width of your terminal (at most 100 characters), and a text longer than the screen is shown a screen at a time: Enter for the next part, `q` for enough.
 
 Where there is no terminal, and with `walls permissions --numbers`, the same rows are numbered and a number and Enter chooses. Use `--numbers` if the arrow keys do not work in your terminal.
 

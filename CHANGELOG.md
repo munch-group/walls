@@ -2,7 +2,7 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## 0.4.10 (not yet released)
+## 0.4.10 (2026-12-14)
 
 - **`walls permissions` holds the settings of permissions only, and nothing in it is a command to type.** "All settings" is gone, and with it every row marked "(by command)". The menu has four screens: Network, Folders, Slurm jobs and, new, Variables (the variables of your shell that are handed to a box, `shell.env_pass`: a name that looks like a login or a token is said to). Folders also holds "Programs of this machine in a box" (`path.mount_host_path`) and says what a box reads with it. Slurm jobs says the limits for all folders together and that a higher limit of the folder raises them. Left out, and set with `walls config`: how a box looks (prompt, aliases), the image, where walls keeps its files, the limits for all folders together, and every setting that switches a check of walls off. The settings page marks them "Not in `walls permissions`".
 - `walls permissions` is in the terminal's own text colour again (0.4.9 made it cyan): with a screen of its own, the menu no longer needs a colour to be told from what commands print. The row the cursor is on is bold and rows that cannot be chosen are dim; `NO_COLOR` turns both off.

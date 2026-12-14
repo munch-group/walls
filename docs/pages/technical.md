@@ -147,6 +147,15 @@ gives Apptainer from a short list instead of passing your shell's. So:
   and neither can its job.
 - Variables reach the box only by name, through `shell.env_pass`. A name
   or value that cannot be handed over safely is left out with a warning.
+  The names walls hands over by default are those of the terminal and its
+  colours, and `SLURM_ACCOUNT`. That one is a name to read and nothing
+  more: Slurm commands of a box are run by walls outside the box, with an
+  environment walls builds itself and the account in `slurm.account`, and
+  no `SLURM_*` variable of a box is carried into a job.
+- The limit on jobs at once for all boxes together (`slurm.user_max_jobs`)
+  counts per user of the cluster: live jobs submitted through another
+  settings folder (`WALLS_HOME`) count too. The count of submissions a day
+  is kept in the settings folder and counts those made through it.
 - The proxy variables are passed, because a box on a host behind a proxy
   needs them. A value that holds a login (`http://user:password@...`) is
   not passed: a box reads its environment.
