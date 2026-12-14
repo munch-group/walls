@@ -589,7 +589,7 @@ def test_downloads_run_under_the_relay_and_hosts_the_list_lacks_are_asked_for(en
     assert no.exit_code != 0 and "lacks: " + ", ".join(need) in no.output and "walls net allow claude" in no.output
     assert "earlier box may have written" in no.output and not started and not ran
     yes = run(walls, ["claude", "install"], input="y\n")
-    assert yes.exit_code == 0 and started[-1][0] == need and started[-1][1].endswith("_walls-admin")
+    assert yes.exit_code == 0 and started[-1][0] == need and os.path.basename(started[-1][1]).startswith("_walls-admin")
     assert ran == [{"net_bin": "/n/bin", "net_run": "/n/run"}]
     assert C.effective(C.load_raw(), None)["network"]["allow"] == []         # for this one box: nothing was written
     # the preset on the list: no question, the box has the list as it is
@@ -602,7 +602,8 @@ def test_downloads_run_under_the_relay_and_hosts_the_list_lacks_are_asked_for(en
     import json, time
     from walls import provision
     row = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "target": "moved.example:443", "status": 403,
-           "folder": C.folder_key(str(provision.admin_dir(C.effective(C.load_raw(), None)))), "reason": R.NOT_LISTED}
+           "folder": C.folder_key(str(provision.admin_dir(C.effective(C.load_raw(), os.getcwd())))),   # of this folder's home
+           "reason": R.NOT_LISTED}
     other = dict(row, folder="/some/other/box", target="elsewhere.example:443")
     real_update = lambda cfg, **kw: (open(log, "a").write(json.dumps(row) + "\n" + json.dumps(other) + "\n"), 3)[1]
     monkeypatch.setattr(P, "update_claude", real_update)

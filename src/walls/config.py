@@ -32,6 +32,12 @@ DEFAULTS: Config = {
         "home": "~/.walls/home",
         "work": "~/.walls/work",
         "images": "~/.walls/images",
+        # A home of its own for the boxes of each walled folder, under
+        # ~/.walls/homes, in place of the one home in paths.home that all
+        # boxes share.  A folder can be given the shared one (false).  An
+        # installation of an earlier version whose shared home is in use
+        # keeps it until this is set (see `own_home`).
+        "own_home": True,
     },
     "image": {
         "default": "ubuntu",
@@ -494,9 +500,69 @@ def effective(raw: Config, folder: Optional[os.PathLike | str] = None) -> Config
         if ftable:
             cfg = merge(cfg, ftable)
     for name, default in DEFAULTS["paths"].items():
-        if cfg["paths"][name] == default:  # the built-in folders follow $WALLS_HOME
+        if isinstance(default, str) and cfg["paths"][name] == default:  # the built-in folders follow $WALLS_HOME
             cfg["paths"][name] = str(walls_home() / name)
+    own = own_home(raw, folder, shared=cfg["paths"]["home"])
+    cfg["paths"]["own_home"] = own
+    if own and folder is not None:
+        cfg["paths"]["home"] = str(own_home_path(folder))
     return cfg
+
+
+def own_home_path(folder: os.PathLike | str) -> Path:
+    """Where the home of the boxes of the walled *folder* is, when it has one of its own.
+
+    Under the walls home, which no box can write, and named like the
+    folder's scratch folder: the last part of the path and a short hash of
+    all of it.
+    """
+    from .walled import scratch_name
+
+    return walls_home() / "homes" / scratch_name(folder_key(folder))
+
+
+def shared_home_in_use(shared: os.PathLike | str) -> bool:
+    """Whether Claude Code was installed or run in the home that all boxes share (*shared*)."""
+    home = expand(str(shared))
+    return any(os.path.lexists(home / name) for name in (".claude", ".claude.json", ".local/bin/claude"))
+
+
+def own_home(raw: Config, folder: Optional[os.PathLike | str] = None, shared: Optional[str] = None) -> bool:
+    """Whether the boxes of *folder* (None: of a folder with nothing set) have a home of their own.
+
+    What is set for the folder counts, then what is set for all folders.
+    Where neither is set, the answer is yes, with one exception: an
+    installation whose shared home is in use.  That is one of an earlier
+    version, where every folder's Claude Code, login and conversations
+    are in the shared home; it keeps the shared home until the owner has
+    said which it is to be (``walls setup`` asks).
+
+    Parameters
+    ----------
+    raw
+        The configuration as read from the file.
+    folder
+        The walled folder, or None.
+    shared
+        The shared home, when the caller has worked it out already.
+    """
+    tables = [raw.get("folders", {}).get(folder_key(folder), {})] if folder is not None else []
+    for table in (*tables, raw):
+        value = table.get("paths", {}).get("own_home") if isinstance(table.get("paths"), dict) else None
+        if isinstance(value, bool):
+            return value
+    if shared is None:
+        shared = raw.get("paths", {}).get("home") if isinstance(raw.get("paths"), dict) else None
+        shared = shared or str(walls_home() / "home")
+    return not shared_home_in_use(shared)
+
+
+def own_home_undecided(raw: Config) -> bool:
+    """Whether this is an installation of an earlier version that was not asked yet: the shared home is in use
+    and nothing is set for all folders."""
+    paths = raw.get("paths", {}) if isinstance(raw.get("paths"), dict) else {}
+    return not isinstance(paths.get("own_home"), bool) and shared_home_in_use(
+        paths.get("home") or str(walls_home() / "home"))
 
 
 def user_caps(raw: Config) -> Dict[str, tuple]:

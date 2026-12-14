@@ -67,7 +67,7 @@ WRAP_DEFAULT = 80
 WRAP_MAX = 100
 
 #: Titles of screens of one setting that the first screen names otherwise.
-TITLES = {"shell.env_pass": "Variables", "launch.allow_shared_keyring": "Keyring"}
+TITLES = {"shell.env_pass": "Variables", "launch.allow_shared_keyring": "Keyring", "paths.own_home": "Box home"}
 
 #: The note of a row that holds for all folders, which the menu does not change.
 ALL_FOLDERS = "set for all folders"
@@ -1295,6 +1295,9 @@ def main(numbers: bool = False) -> None:
             nav("Variables    " + (f"{len(passed)} of your shell's variables are handed to a box" if passed
                                     else "none of your shell's variables is handed to a box"),
                 lambda: setting("shell.env_pass")),
+            nav("Box home     " + ("this folder's own" if cfg["paths"]["own_home"]
+                                    else "shared with the boxes of your other folders"),
+                lambda: setting("paths.own_home")),
             nav("Keyring      " + ("a box may share the session keyring of your shell"
                                     if cfg["launch"]["allow_shared_keyring"] else "a box never shares yours"),
                 lambda: setting("launch.allow_shared_keyring")),

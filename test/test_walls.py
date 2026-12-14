@@ -817,7 +817,7 @@ def test_setup_with_another_image_but_no_default(env, fake_pull):
     fake_pull.mkdir(parents=True)
     (fake_pull / "mine.sif").write_text("sif")
     # declined: no pull, and Claude Code is not attempted without an image
-    r = CliRunner().invoke(walls, ["setup"], input="n\n")
+    r = CliRunner().invoke(walls, ["setup", "--shared-home"], input="n\n")
     assert r.exit_code == 0, r.output
     assert "images you have: mine" in r.output
     assert not (fake_pull / "ubuntu.sif").exists()
@@ -952,14 +952,14 @@ def test_setup_and_claude_commands_can_run_without_private_pid(env, fake_pull, m
     monkeypatch.setattr(P, "supervise", lambda argv, **kw: seen.append(argv) or 0)
     monkeypatch.setattr(P, "claude_installed", lambda cfg, user=None: bool(seen))    # there once the stand-in ran
 
-    r = CliRunner().invoke(walls, ["setup", "--yes"])
+    r = CliRunner().invoke(walls, ["setup", "--yes", "--shared-home"])
     assert r.exit_code != 0 and "'walls setup --no-private-pid'" in r.output, r.output
     assert "'srun --pty walls setup'" in r.output
     r = CliRunner().invoke(walls, ["claude", "install"])
     assert r.exit_code != 0 and "'walls claude install --no-private-pid'" in r.output
     assert not seen
 
-    for args in (["setup", "--yes", "--no-private-pid"], ["claude", "install", "--no-private-pid"],
+    for args in (["setup", "--yes", "--shared-home", "--no-private-pid"], ["claude", "install", "--no-private-pid"],
                  ["claude", "update", "--no-private-pid"]):
         assert CliRunner().invoke(walls, args).exit_code == 0
     assert len(seen) == 3 and all("--pid" not in argv for argv in seen)

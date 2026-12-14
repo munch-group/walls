@@ -236,9 +236,16 @@ SETTINGS: Dict[str, Setting] = {
     "apptainer.extra_args": Setting(
         "More arguments for apptainer", "Only arguments that cannot add a mount are taken.",
         "advanced", menu=False),
+    "paths.own_home": Setting(
+        "A box home of this folder's own",
+        "The boxes of a folder have a home folder of their own (under ~/.walls/homes), so nothing a box "
+        "writes there reaches the boxes of another folder. Claude Code is installed and logged in once for "
+        "each such home. Off: the folder's boxes use the one home that is shared (paths.home).",
+        "folders", _when_off("its boxes share their home folder with the boxes of other folders: what one "
+                             "leaves there, another reads and runs")),
     "paths.home": Setting(
-        "The home folder of boxes", "What a box has as its home: shared by all boxes, and not your own "
-        "home folder.", "advanced", menu=False),
+        "The shared home folder of boxes", "The home of boxes of folders that have none of their own "
+        "(paths.own_home off). Not your own home folder.", "advanced", menu=False),
     "paths.work": Setting(
         "The scratch folders of boxes", "Where a box's /tmp is kept, per walled folder.",
         "advanced", menu=False),

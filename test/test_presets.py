@@ -244,17 +244,17 @@ def test_setup_installs_under_the_relay_and_says_where_to_go_on_a_front_end(env:
     monkeypatch.setattr(P, "install_claude", lambda cfg, **kw: ran.append(kw) or 0)
     monkeypatch.setattr(P, "claude_installed", lambda cfg, user=None: bool(ran))
     monkeypatch.setattr(cli, "private_pid_supported", lambda: False)             # a front end
-    out = run("setup", "--yes")
+    out = run("setup", "--yes", "--shared-home")
     # said before anything is asked or written, and the setup is still a new one afterwards
     assert out.exit_code != 0 and "srun --pty walls setup" in out.output and not ran and not started
     assert not C.config_path().exists() and "How much" not in out.output and "Pull" not in out.output
     assert "Nothing was set up." in out.output and "created" not in out.output and not (env["home"] / ".walls/home").exists()
     assert run("setup", "--network", "own").exit_code != 0 and not C.config_path().exists()
     monkeypatch.setattr(cli, "private_pid_supported", lambda: True)              # a compute node
-    flag = run("setup", "--yes", "--no-private-pid")
+    flag = run("setup", "--yes", "--shared-home", "--no-private-pid")
     assert flag.exit_code != 0 and "would share the host's" in flag.output and "does not let" not in flag.output
     assert not C.config_path().exists()
-    out = run("setup", "--yes")
+    out = run("setup", "--yes", "--shared-home")
     assert out.exit_code == 0 and ran == [{"net_bin": "/n/bin", "net_run": "/n/run"}], out.output
     assert set(PR.PRESETS["claude"].entries) <= set(started[0]) and "Let this one box" not in out.output
     assert "Claude Code is installed at" in out.output

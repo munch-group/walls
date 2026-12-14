@@ -745,7 +745,7 @@ def build_command(
             walled.is_within(str(cwd), p) and p != str(cwd) for p in modes),
         proxies_left_out=[] if no_network else logins,
         ro=[p for p, mode in modes.items() if mode == "ro"],
-        home_in_box=box_home,
+        home_in_box=box_home, own_home=bool(cfg["paths"].get("own_home")),
         network="none" if job and no_network else network,
         allow=listed if network == "relay" and not job else [],
         presets=[(name, preset.label) for name, preset in PRESETS.PRESETS.items()
@@ -1004,6 +1004,43 @@ def fresh_session_keyring() -> bool:
         return False
 
 
+#: What a new box home gets as its ``.bashrc``.
+BASHRC_STUB = """\
+# The home of walls boxes (this folder is $HOME inside the box).
+# walls sources this file first and then sets the prompt, PATH and aliases
+# for the box, so per-box settings belong in 'walls config', not here.
+"""
+
+
+def make_home(path: os.PathLike | str) -> bool:
+    """Make the box home *path* if it is not there, with a first ``.bashrc``; whether it was made.
+
+    A home that exists is left as it is, its ``.bashrc`` too: a box can
+    write there, so the file is only ever created anew and a link in its
+    place is never followed.
+
+    Raises
+    ------
+    LaunchError
+        If the place is a link or not a folder.
+    """
+    home = Path(path)
+    if os.path.islink(home) or (os.path.lexists(home) and not home.is_dir()):
+        raise LaunchError(f"the box home {walled.printable(str(home))} is a link or not a folder; the box is "
+                          "not started")
+    if home.is_dir():
+        return False
+    home.mkdir(parents=True, mode=0o700)
+    os.chmod(home, 0o700)
+    try:
+        fd = os.open(home / ".bashrc", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    except OSError:
+        return True
+    with os.fdopen(fd, "w") as fh:
+        fh.write(BASHRC_STUB)
+    return True
+
+
 def prepare(launch: Launch) -> None:
     """Check that *launch* can start, create its scratch dir and write its rcfile.
 
@@ -1048,6 +1085,9 @@ def prepare(launch: Launch) -> None:
         raise LaunchError(
             f"cannot write the record of what boxes can write ({walled.record_dir()}): {exc}. "
             "walls does not start a box it cannot record: later checks rely on it.") from exc
+    for path, kind in launch.record:
+        if kind == "home":
+            make_home(path)
     launch.workdir.mkdir(parents=True, exist_ok=True)
     if launch.scaffold:
         # Empty read-only mount points for the mirrored project's parents,

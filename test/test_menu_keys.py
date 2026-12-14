@@ -212,7 +212,7 @@ def test_keys_sent_all_at_once_and_noise_between_them(at) -> None:
 
 def test_a_list_longer_than_the_terminal_is_shown_in_part(at) -> None:
     m = at(size=(14, 80))
-    m.until("Show what was refused")
+    m.until("q quit")
     m.send(DOWN, DOWN, RIGHT, then="Slurm jobs from a box")
     screen = "\n".join(m.screen().splitlines()[-14:])
     assert "    ..." in screen and "> [ ] Slurm jobs from a box" in screen and "Days a finished job" not in screen
@@ -315,7 +315,7 @@ def test_in_a_narrow_terminal_rows_and_text_are_folded_not_cut(at) -> None:
 def test_a_text_longer_than_the_screen_is_shown_a_screen_at_a_time(at) -> None:
     m = at(size=(12, 50))                                                              # ten lines of text at a time
     m.until("q quit")
-    m.send(DOWN, DOWN, DOWN, DOWN, DOWN, ENTER, then="q: enough")
+    m.send(DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, ENTER, then="q: enough")
     first = m.screen()
     assert "cannot mount" in first and "walls --dry-run" not in first and PAUSE not in first
     assert max(len(ln) for ln in first.splitlines() if "/" not in ln) <= 49             # folded; a path is left whole

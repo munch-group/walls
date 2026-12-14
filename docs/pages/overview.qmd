@@ -38,7 +38,7 @@ pixi add walls
 
 ## Quick start
 
-The one-time setup command creates the `~/.walls` folder, asks how much of the network Claude may use, pulls the default Linux image, and makes a dedicated install of Claude Code for use with `walls`. Run it on a compute node:
+The one-time setup command creates the `~/.walls` folder, asks how much of the network Claude may use and pulls the default Linux image. Run it on a compute node:
 
 ```bash
 srun --pty walls setup
@@ -50,6 +50,8 @@ Now you can `cd` to the folder you want to work in and start Claude there, or a 
 srun --pty walls -- claude   # Claude Code in a box; the folder is at the same path
 srun --pty walls             # a bash shell in a box
 ```
+
+The first time you start `claude` in a folder, walls offers to install Claude Code for that folder, and Claude asks you to log in. Each folder has a box home of its own, with its own Claude Code, login and conversations, so nothing a box writes there reaches the boxes of your other folders. (`walls config set paths.own_home false` in a folder gives it the one home that folders without their own share. If you used an earlier version of walls, all your boxes share that home until you choose: `walls setup` asks.)
 
 walls refuses to wall in `/` or your whole home folder, and never gives a container write access to its own supporting folders.
 
@@ -127,7 +129,7 @@ walls copies the branch into a clone of its own under `~/.walls/push`, which no 
 
 ## The permissions menu
 
-`walls permissions` shows what a box started in the current folder may do, as lists to move in: the network it reaches, the folders it reads and writes, the Slurm jobs it may submit, the variables of your shell it is handed and whether it may ever share your session keyring. It holds the settings of permissions only; how a box looks, which image it runs and where walls keeps its files are set with `walls config` ([Settings](settings.html)).
+`walls permissions` shows what a box started in the current folder may do, as lists to move in: the network it reaches, the folders it reads and writes, the Slurm jobs it may submit, the variables of your shell it is handed, whether its home is the folder's own, and whether it may ever share your session keyring. It holds the settings of permissions only; how a box looks, which image it runs and where walls keeps its files are set with `walls config` ([Settings](settings.html)).
 
 ```
 Permissions for box in myproject:
@@ -136,6 +138,7 @@ Permissions for box in myproject:
   Folders      the folder a box is started in, and 0 more          →
   Slurm jobs   off                                                 →
   Variables    10 of your shell's variables are handed to a box    →
+  Box home     this folder's own                                   →
   Keyring      a box never shares yours                            →
 
   * Show what a box started here is allowed
@@ -247,7 +250,7 @@ When something Claude tried was refused, `walls net log --summary` lists what it
 Three things to know before you allow something:
 
 - **The list cannot tell reading from writing.** A box can send what it reads to any host on the list that takes it. The package presets hold download hosts only. `github` is different, and `walls net allow github` asks first: anything Claude can read in a box could be uploaded to any GitHub account. To publish your own work you do not need it: `walls push` does that from outside the box.
-- **A folder has its own hosts, on top of those for all folders.** `walls net allow` and `walls permissions` allow a host for boxes started in the current folder; `walls net allow --global` and `walls setup` for boxes of all folders. This keeps order between your projects; it is not a wall between their boxes. All boxes share one home folder, so a program in one box can leave something behind that runs in a box of another folder and uses the hosts allowed there.
+- **A folder has its own hosts, on top of those for all folders.** `walls net allow` and `walls permissions` allow a host for boxes started in the current folder; `walls net allow --global` and `walls setup` for boxes of all folders. Between folders that each have a box home of their own (the default), this is a wall: a box of one folder cannot leave something for a box of another. Folders that use the shared home (`paths.own_home` off, or an earlier setup you did not change) are not apart in that way: a program in one box can leave something behind that runs in a box of another such folder and uses the hosts allowed there.
 - **A box chooses what it asks for.** `walls net log --summary` says what walls knows about each refused host and names a command only for presets. Claude can be misled by text it reads (a web page, a README, a package). Before you allow a site it asks for, check that you know the site and why the work needs it: `walls net allow` asks first for a host that walls does not know.
 
 If walls was set up before version 0.4.7, nothing was changed: a box still has the whole network of its host, including every service that listens on the host's `localhost`, and every start says so in one line. `walls setup` asks once, or say it outright:
@@ -320,7 +323,7 @@ A box keeps the limits it was started with: a changed setting applies to boxes s
 
 `auto` is the largest value the folder setting has anywhere in your configuration (globally, or in any folder), so raising a limit for one folder raises the cap for all of them to at least that. Set a number to fix the cap: `walls config set slurm.user_max_jobs 32 --global`. `walls config show --global` and `walls doctor` show the caps in force and where an `auto` value comes from. The day of the daily counts is the day in UTC.
 
-The limits of a folder keep order between your own folders; they are not a wall between boxes. All boxes of a user share one home folder, so a program in one box can leave something behind that runs in a box of another folder and submits from there. What bounds everything a box can do in Slurm is the pair of caps for all folders. Settings of a folder apply to exactly that folder: a box started in a folder inside it has the global limits.
+The limits of a folder keep order between your own folders. Where folders share a box home (`paths.own_home` off, or an earlier setup), a program in one box can leave something behind that runs in a box of another folder and submits from there. What bounds everything a box can do in Slurm is the pair of caps for all folders. Settings of a folder apply to exactly that folder: a box started in a folder inside it has the global limits.
 
 ### What a box can find out
 

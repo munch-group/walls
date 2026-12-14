@@ -332,7 +332,7 @@ def test_walls_home_must_be_a_plain_place_no_box_writes(env: dict, tmp_path: Pat
     os.remove(env["home"] / ".walls" / "info")
     # the box home set to where the folders are kept
     with pytest.raises(LaunchError, match="which a box can write"):
-        launch(env, {"paths": {"home": str(env["home"] / ".walls" / "info")}})
+        launch(env, {"paths": {"home": str(env["home"] / ".walls" / "info"), "own_home": False}})
     # a WALLS_HOME that Apptainer would split, with the other folders at plain paths
     odd = tmp_path / "a,b"
     odd.mkdir()

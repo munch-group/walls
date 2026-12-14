@@ -23,7 +23,7 @@ from . import images as I
 from . import provision as P
 from . import hostenv
 from . import walled as W
-from .launch import (NO_PRIVATE_PID, NO_PRIVATE_PID_RELAY, RELAY_SHARED_PID, Launch, LaunchError, build_command, check_image, execute,
+from .launch import (NO_PRIVATE_PID, NO_PRIVATE_PID_RELAY, RELAY_SHARED_PID, Launch, LaunchError, build_command, check_image, check_writable, execute,
                      mount_problem, own_keyring, private_pid_supported, seed_record)
 
 _FOLDER_HELP = "Apply to the folder DIR instead of the current folder."
@@ -261,6 +261,8 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
         kw.setdefault("apptainer", "apptainer" if dry_run else None)
         return build_command(build_cfg, cwd, [*ro_dirs, *ro], rw, kw.pop("command"), image, **kw)
 
+    if not dry_run:
+        _claude_for_this_folder(cfg, command, private_pid)
     broker = None
     session_warnings: List[str] = []
     try:
@@ -293,6 +295,10 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
     if _network_unset(_load_raw()) and not chosen_here and not dry_run:
         click.echo("walls: note: the network of boxes was never chosen, so this box reaches everything you reach "
                    "from this machine. 'walls setup' at a terminal asks (or: 'walls setup --network packages').", err=True)
+    if C.own_home_undecided(_load_raw()) and not cfg["paths"]["own_home"] and not dry_run:
+        click.echo("walls: note: all your boxes share one home folder, so a box of one folder can leave files that "
+                   "the boxes of your other folders read and run. 'walls setup' at a terminal offers a home of "
+                   "its own for each folder (or: 'walls setup --own-home').", err=True)
     for w in warnings:
         click.echo(_shown(f"walls: warning: {w}"), err=True)
     if launch.path_alone and (dry_run or _first_time_told(launch)):
@@ -766,7 +772,6 @@ def _net_summary(entries: Sequence[dict]) -> List[str]:
     from . import relay as R
 
     _network, allow = _net_state()
-    admin = C.folder_key(str(P.admin_dir(_cfg())))
     targets: Dict[str, set] = {}
     for e in entries:
         if e.get("reason") != R.NOT_LISTED or not isinstance(e.get("target"), str):
@@ -789,7 +794,7 @@ def _net_summary(entries: Sequence[dict]) -> List[str]:
         where = targets[target]
         # the box that installs runs programs from the box home, which any box may have left there:
         # only for a host walls knows does "the installer asked" say anything
-        by_install = where == {admin} and (preset or target in PR.NOT_NEEDED)
+        by_install = all(P.is_admin_dir(w) for w in where) and (preset or target in PR.NOT_NEEDED)
         click.echo(f"  {_shown(target)}  {said}"
                    + ("  [asked for while installing or updating Claude Code]" if by_install else ""))
         if preset and preset not in offered:
@@ -937,8 +942,29 @@ _PRIVATE_PID_OPTION = click.option(
 
 
 def _admin_cfg(private_pid: Optional[bool]) -> C.Config:
-    """The configuration for a command that runs its own box."""
-    cfg = _cfg()
+    """The configuration for a command that runs its own box, for Claude Code in a box home.
+
+    Where the current folder's boxes have a home of their own, that home
+    and the folder's settings; otherwise the shared home and what holds
+    for all folders.  Refused in a folder that would have a home of its
+    own and in which walls starts no box (your home folder, for example):
+    there is no home to install into.
+    """
+    here = os.getcwd()
+    if not C.own_home(_load_raw(), here):
+        cfg = _cfg()
+        cfg["paths"]["own_home"] = False
+    else:
+        cfg = _cfg(here)
+        try:
+            check_writable(Path(os.path.realpath(here)), cfg,
+                           Path(os.path.realpath(os.environ.get("HOME") or os.path.expanduser("~"))), "walled folder")
+            why = mount_problem(here, cfg)
+        except LaunchError as exc:
+            why = str(exc)
+        if why:
+            _fail("Claude Code is installed for one folder at a time, into the box home of that folder. walls "
+                  f"starts no box in this folder ({why}). Run the command in the folder you start Claude in.")
     if private_pid is not None:
         cfg["apptainer"]["private_pid"] = private_pid
     return cfg
@@ -993,6 +1019,67 @@ _NETWORK_CHOICES: Dict[str, Optional[tuple]] = {"own": ("claude",), "packages": 
 def _at_terminal() -> bool:
     """A person can be asked: standard input and output are a terminal."""
     return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def _setup_home(new: bool, flag: Optional[bool], yes: bool) -> None:
+    """Settle whether each folder's boxes have a home of their own, for all folders, when that was never said.
+
+    A new setup, and one whose shared home was never used, gets homes of
+    their own.  A setup of an earlier version, with Claude Code, its login
+    and its conversations in the shared home, is asked, with "keep it as
+    it is" as the default, and is not changed without a person or a flag.
+    """
+    raw = _load_raw()
+    paths = raw.get("paths", {}) if isinstance(raw.get("paths"), dict) else {}
+    if flag is None and isinstance(paths.get("own_home"), bool):
+        return
+    shared = C.effective(raw)["paths"]["home"]
+    choice = flag
+    if choice is None and (new or not C.shared_home_in_use(shared)):
+        choice = True
+    if choice is None and _at_terminal() and not yes:
+        click.echo(
+            f"\nAll your boxes share one home folder ({shared}). What a box of one folder writes there\n"
+            "(Claude's settings and instructions, a .bashrc, programs) is read and run by the boxes of every\n"
+            "other folder. This version can give each folder a box home of its own instead.\n"
+            "With homes of their own, Claude Code is installed and logged in again in each folder, at its first\n"
+            "start there, and the conversations Claude kept so far stay in the shared home: they are not\n"
+            "deleted, and a folder can be given the shared home back (walls config set paths.own_home false).")
+        choice = click.confirm("Give each folder a box home of its own?", default=False)
+    if choice is None:
+        click.echo(f"\nAll your boxes share one home folder ({shared}). Left as it is. For a box home of its own "
+                   "for each folder: 'walls setup' at a terminal asks, or 'walls setup --own-home'.")
+        return
+    _edit(C.set_value, None, "paths.own_home", choice)
+    click.echo("box home: " + ("one of its own for each folder (paths.own_home = true)" if choice else
+                               f"one for all boxes, {shared} (paths.own_home = false)"))
+
+
+def _claude_for_this_folder(cfg: C.Config, command: Sequence[str], private_pid: Optional[bool]) -> None:
+    """Before `claude` is started in a box whose home has no Claude Code: offer to install it there.
+
+    Asked at a terminal only; elsewhere, and when the answer is no, it is
+    said and the box is started all the same (the image or a folder of the
+    host's PATH may hold a `claude` of its own).
+    """
+    if not command or os.path.basename(command[0]) != "claude" or P.claude_installed(cfg):
+        return
+    home = C.expand(cfg["paths"]["home"])
+    what = (f"Claude Code is not installed in the box home of this folder ({home})."
+            if cfg["paths"]["own_home"] else f"Claude Code is not installed in the box home ({home}).")
+    if not _at_terminal():
+        click.echo(f"walls: note: {what} To install it: 'walls claude install' in this folder, at a terminal.",
+                   err=True)
+        return
+    if not click.confirm(f"{what} Install it now?", default=True):
+        return
+    try:
+        admin = _admin_cfg(private_pid)
+        rc = _install_claude(admin, _network_for_download(admin, False, "walls claude install"))
+    except LaunchError as exc:
+        _fail_box(exc, "walls claude install")
+    if rc != 0:
+        _fail("Claude Code installation failed")
 
 
 def _network_unset(raw: C.Config) -> bool:
@@ -1088,8 +1175,11 @@ def _setup_network(new: bool, flag: Optional[str], yes: bool, ask: bool = True) 
 @click.option("--network", "network", type=click.Choice(list(_NETWORK_CHOICES)), default=None,
               help="How much of the network boxes may use, without being asked: own (Claude's own service only), "
                    "packages (also download Python and conda packages) or all (no limits).")
+@click.option("--own-home/--shared-home", "own_home", default=None,
+              help="A box home of its own for each folder, or one home shared by all boxes, without being asked.")
 @_PRIVATE_PID_OPTION
-def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], private_pid: Optional[bool]) -> None:
+def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], own_home: Optional[bool],
+          private_pid: Optional[bool]) -> None:
     """One-time setup: folders, config file, network, default image and Claude Code.
 
     Everything is kept in ~/.walls (or $WALLS_HOME).  If an earlier walls
@@ -1099,6 +1189,11 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], pr
     chosen. Without a terminal or with --yes, a new setup gets 'packages'
     and an earlier one is left as it is; --network says it outright.
     Change it later with 'walls net allow' and 'walls net remove'.
+
+    The boxes of each folder have a home folder of their own, and Claude
+    Code is installed and logged in for each folder at its first start
+    there. A setup of an earlier version, where all boxes share one home,
+    is asked whether to change to that (--own-home, --shared-home).
     """
     _setup_migrate(yes)
     raw = _load_raw()
@@ -1119,6 +1214,7 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], pr
         click.echo(f"created {p}")
     # the network first, the file after: a setup that is left at the question is still a new one next time
     _setup_network(new, network, yes, ask=not own_list)
+    _setup_home(new, own_home, yes)
     if new:
         raw = _load_raw()
         raw.setdefault("image", {}).setdefault("default", cfg["image"]["default"])
@@ -1134,7 +1230,10 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], pr
         click.echo(f"The default image {img} is missing: fetch it with 'walls image pull', or choose "
                    "another with 'walls image use NAME --global' (see 'walls image list').")
 
-    if not no_claude and not P.claude_installed(cfg):
+    if not no_claude and cfg["paths"]["own_home"]:
+        click.echo("Claude Code is installed for each folder at its first start there: 'walls -- claude' in the "
+                   "folder asks. (Or 'walls claude install' in the folder.)")
+    elif not no_claude and not P.claude_installed(cfg):
         if not img.exists():
             click.echo("Claude Code was not installed, since that needs an image. "
                        "Run 'walls setup' or 'walls claude install' once there is one.")
@@ -1175,14 +1274,14 @@ def doctor() -> None:
         sys.exit(1)
 
 
-def _told_what_was_refused(run: Callable[[], int], relayed: bool, command: str) -> int:
+def _told_what_was_refused(run: Callable[[], int], relayed: bool, command: str, cfg: Optional[C.Config] = None) -> int:
     """Run a download in a box; when it fails under the relay, say what the relay refused meanwhile."""
     from . import relay as R
 
     since = time.strftime("%Y-%m-%dT%H:%M:%S")
     rc = run()
     if rc != 0 and relayed:
-        refused = _refused_since(since, C.folder_key(str(P.admin_dir(_cfg()))))
+        refused = _refused_since(since, C.folder_key(str(P.admin_dir(cfg if cfg is not None else _cfg()))))
         if refused:
             click.echo(_shown("It asked for hosts that are not on the list: " + ", ".join(refused)), err=True)
         click.echo("The hosts Claude Code is downloaded from may have changed since this version of walls: "
@@ -1213,7 +1312,7 @@ def _install_claude(cfg: C.Config, net: Optional[Dict[str, str]] = None) -> int:
             rc = 1
         return rc
 
-    rc = _told_what_was_refused(run, bool(net), "walls claude install")
+    rc = _told_what_was_refused(run, bool(net), "walls claude install", cfg)
     if rc == 0:
         click.echo(
             f"\nClaude Code is installed at {P.claude_binary(cfg)}\n"
@@ -1366,7 +1465,7 @@ def claude_update(private_pid: Optional[bool], with_network: bool) -> None:
     try:
         cfg = _admin_cfg(private_pid)
         net = _network_for_download(cfg, with_network, "walls claude update")
-        sys.exit(_told_what_was_refused(lambda: P.update_claude(cfg, **net), bool(net), "walls claude update"))
+        sys.exit(_told_what_was_refused(lambda: P.update_claude(cfg, **net), bool(net), "walls claude update", cfg))
     except LaunchError as exc:
         _fail_box(exc, "walls claude update")
 

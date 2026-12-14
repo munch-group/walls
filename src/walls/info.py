@@ -94,6 +94,8 @@ class Facts:
     rw: List[str] = field(default_factory=list)
     ro: List[str] = field(default_factory=list)
     home_in_box: str = "~"
+    #: The home is that of the boxes of this folder alone, not shared with the boxes of other folders.
+    own_home: bool = False
     #: ``host``, ``none`` or ``relay``; for a job's box what the job has.
     network: str = "host"
     #: With ``relay``: the entries of ``network.allow``.
@@ -198,10 +200,16 @@ def render(facts: Facts) -> str:
     add("or lands in a small layer that is discarded when the box ends. You are not")
     add("root: no sudo, no apt. Install into the project (pixi, a virtual environment)")
     add("or into the home folder.")
-    add("The home folder is not the user's real home. All of the user's boxes share")
-    add("it, so files in it may come from a box of another project. It has no")
-    add("~/.gitconfig, no ssh keys, no tokens and no settings from the real home")
-    add("unless a box put them there.")
+    if f.own_home:
+        add("The home folder is not the user's real home. It belongs to the boxes of")
+        add("this project alone, so files in it come from earlier boxes of this project.")
+        add("It has no ~/.gitconfig, no ssh keys, no tokens and no settings from the")
+        add("real home unless a box put them there.")
+    else:
+        add("The home folder is not the user's real home. All of the user's boxes share")
+        add("it, so files in it may come from a box of another project. It has no")
+        add("~/.gitconfig, no ssh keys, no tokens and no settings from the real home")
+        add("unless a box put them there.")
     if f.path_alone:
         add("Programs of the host are on PATH from read-only folders. One that needs")
         add("files beside its own folder may not start here; that is not your mistake:")

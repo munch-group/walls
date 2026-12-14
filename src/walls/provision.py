@@ -211,9 +211,25 @@ def claude_installed(cfg: C.Config, user: Optional[str] = None) -> bool:
     return (claude_home / os.path.relpath(target, box_home)).exists()
 
 
+#: The first part of the name of every folder `admin_dir` gives.
+ADMIN = "_walls-admin"
+
+
 def admin_dir(cfg: C.Config) -> Path:
-    """The folder that the box of `run_in_box` has as its ``/work``."""
-    return C.expand(cfg["paths"]["work"]) / "_walls-admin"
+    """The folder that the box of `run_in_box` has as its ``/work``.
+
+    One for each box home: the box writes there and runs programs of its
+    home, so with a folder for all, what the box for one home left would be
+    met by the box for another.
+    """
+    home = C.expand(cfg["paths"]["home"])
+    own = cfg["paths"].get("own_home") and home.parent == C.walls_home() / "homes"
+    return C.expand(cfg["paths"]["work"]) / (f"{ADMIN}-{home.name}" if own else ADMIN)
+
+
+def is_admin_dir(folder: str) -> bool:
+    """Whether *folder* (as the relay's log names it) is one of the folders of `admin_dir`."""
+    return os.path.basename(folder) == ADMIN or os.path.basename(folder).startswith(ADMIN + "-")
 
 
 def admin_launch(cfg: C.Config, command: Sequence[str], **kw):

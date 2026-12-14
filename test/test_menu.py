@@ -57,7 +57,8 @@ def chosen(out: str) -> list:
     return [ln for ln in out.splitlines() if re.match(r"\s+\d+\. ", ln)]
 
 
-MAIN = {"network": "1", "folders": "2", "slurm": "3", "variables": "4", "keyring": "5", "allowed": "6", "refused": "7"}
+MAIN = {"network": "1", "folders": "2", "slurm": "3", "variables": "4", "boxhome": "5", "keyring": "6", "allowed": "7",
+        "refused": "8"}
 NET = {"all": "1", "none": "2", "limit": "3", "list": "4"}
 HOSTS = {"claude": "1", "python": "2", "conda": "3", "github": "4"}
 SLURM = {"enabled": "1", "enabled_more": "2", "max_jobs": "3", "max_time": "5", "partitions": "9", "account": "10"}
@@ -84,7 +85,7 @@ def test_the_first_level_and_leaving_it(env: dict) -> None:
         assert word in out.output
     assert "same network as this machine" in out.output and "Slurm jobs   off" in out.output
     assert menu().exit_code == 0 and menu("").exit_code == 0            # no answers at all, and Enter alone
-    assert "A number from 0 to 7" in menu("99", "x", "0").output
+    assert "A number from 0 to 8" in menu("99", "x", "0").output
     assert "\x1b" not in out.output                                     # no colour and no cursor movement here
 
 
@@ -100,7 +101,7 @@ def test_rows_that_do_something_are_set_apart_and_say_what_they_do(env: dict) ->
             words = line.split(". ", 1)[1].strip()
             if words[:1] in "([" or words in ("Quit", "Back"):
                 continue                                                # a row of state, or the way out
-            if not answers and words.split()[0] in ("Network", "Folders", "Slurm", "Variables", "Keyring"):
+            if not answers and words.split()[0] in ("Network", "Folders", "Slurm", "Variables", "Box", "Keyring"):
                 continue                                                # the screens of the first level
             if words.startswith(S.SETTINGS["path.parents"].label + ": "):
                 continue                                                # a setting with its value, which opens
@@ -402,7 +403,7 @@ def test_the_menu_holds_the_settings_of_permissions_and_no_command_to_type(env: 
     assert in_menu == ["apptainer.network", "network.allow", "mounts.ro", "mounts.rw", "path.mount_host_path",
                        "path.parents", "slurm.enabled", "slurm.max_jobs", "slurm.max_submissions_per_day", "slurm.max_time",
                        "slurm.max_cpus", "slurm.max_mem", "slurm.max_array", "slurm.partitions", "slurm.account",
-                       "slurm.allow_shared_pid", "shell.env_pass", "launch.allow_shared_keyring"]
+                       "slurm.allow_shared_pid", "shell.env_pass", "paths.own_home", "launch.allow_shared_keyring"]
     for key in in_menu:
         if S.SETTINGS[key].group == "slurm":
             assert S.SETTINGS[key].label in screens["slurm"], key
@@ -592,3 +593,18 @@ def test_the_settings_that_became_a_folders_own_are_in_the_menu_except_the_one_f
     assert cfg()["path"]["parents"] == ["~/.pixi", str(tools)] and cfg(None)["path"]["parents"] == ["~/.pixi"]
     # Slurm in a box that shares the machine's processes: a row of the Slurm screen
     assert S.SETTINGS["slurm.allow_shared_pid"].label in menu(MAIN["slurm"], "0").output
+
+
+def test_the_box_home_of_a_folder_is_a_row_of_the_first_screen(env: dict) -> None:
+    assert "Box home     this folder's own" in menu().output
+    out = menu(MAIN["boxhome"], "2", "", "0", "0")                            # off: it weakens, and is asked
+    assert "Type yes" in out.output and "share their home folder with the boxes of other folders" in out.output
+    assert cfg()["paths"]["own_home"] is True
+    out = menu(MAIN["boxhome"], "2", "yes", "0", "0")
+    assert "$ walls config set paths.own_home -- false" in out.output
+    assert cfg()["paths"]["own_home"] is False and cfg(None)["paths"]["own_home"] is True
+    assert cfg()["paths"]["home"] == str(C.walls_home() / "home")
+    assert "Box home     shared with the boxes of your other folders" in menu().output
+    out = menu(MAIN["boxhome"], "1", "0", "0")                                # on again: not asked
+    assert "Type yes" not in out.output and cfg()["paths"]["own_home"] is True
+    assert cfg()["paths"]["home"] == str(C.own_home_path(Path.cwd()))

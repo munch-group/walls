@@ -1633,3 +1633,19 @@ commands are in sight afterwards. With the job cancelled by `scancel` while
 the question about the hosts of python was open, srun ended, the terminal
 was put back, nothing was added to the list and the settings were read as
 before. No test job was left.
+
+A box home for each folder, for real (2026-12-15, `test/cluster/ownhome.py
+DIR install` on a compute node, Slurm 25.11; twice, the second time with the
+code as committed). Three folders: two with a home of their own, one with
+the shared home. The first box in a folder made its home under
+`wallshome/homes`. A file, a line in `.bashrc` and a program in
+`~/.local/bin` left by a box of one folder were there for a later box of
+that folder and for a job it submitted, and not for a box of the other
+folder or of the folder with the shared home; what the shared-home folder
+left did not reach the others. `walls --dry-run` told each box whose home
+it has, and the record of walled folders held both homes. Claude Code was
+installed into one folder's home with the network limited to the preset
+`claude` for that folder (204 MB on disk), ran there (`claude --version`),
+was not there in the other folder (exit 127), and `walls doctor` in the
+other folder said it is missing. The box that installed had a work folder
+named after that home. No test job was left.

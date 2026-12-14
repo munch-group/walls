@@ -1,6 +1,6 @@
 # Plan: a box home of its own for one folder
 
-Status: a plan (2026-12-15). Nothing of it is built. Three decisions are the owner's; they are listed first.
+Status: built 2026-12-15, except step 8 (a command that deletes a home). The owner decided (2026-12-15): a switch per folder (`paths.own_home`), an installation and a login of Claude Code for each home, and, other than recommended below, **a home of its own is the default**, with users of earlier versions offered the change and left as they are until they choose. What was built differently from the steps: the home of a folder is worked out where the settings of a folder are (`walls.config.effective` names it as `paths.home`), so the callers did not change; the box that installs Claude Code has a work folder for each home; `walls -- claude` offers the installation where it is missing. Real runs: `test/cluster/ownhome.py`, `TESTED.md`.
 
 ## What it is for
 

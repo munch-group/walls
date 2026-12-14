@@ -21,11 +21,18 @@ Three things follow from that goal and are true throughout this page:
 - **The wall protects what is outside the folder.** It does not protect the
   folder from the program in it, and it does not protect you from files the
   program wrote once you run them outside a box.
-- **Boxes are not walled off from each other.** All boxes share one home
-  folder, `~/.walls/home`. A box in one folder can leave something there
-  that a box in another folder meets. walls is built with this in mind:
-  wherever a setting could be loosened for one folder and used by another,
-  the setting is global only.
+- **Boxes of one folder share a home; boxes of different folders do not.**
+  The boxes of each walled folder, and the jobs they submit, have a home
+  folder of their own under `~/.walls/homes` (`paths.own_home`, on by
+  default). What a box leaves there, a later box of the same folder
+  meets, and no box of another folder does. Two things still join
+  folders: a folder you mount read-write into both, and the one shared
+  home, `~/.walls/home`, for folders where `paths.own_home` is off. An
+  installation of an earlier version, where every box used the shared
+  home, keeps it until you say otherwise (`walls setup` asks): Claude
+  Code, its login and its conversations are there. The limits for all
+  boxes together and the settings that are global only do not rest on
+  the homes being apart.
 - **walls fails closed.** Where a host cannot give a box one of the
   protections below, walls starts no box and says why. It does not fall
   back to a weaker box unless you set the named setting that allows it.
@@ -49,7 +56,7 @@ apptainer exec --userns --contain --cleanenv --pid --ipc --no-mount bind-paths,h
 | `--contain`, `--no-mount bind-paths,hostfs` | Nothing of the host's file system is mounted unless walls names it. The site's configured bind paths are left out too. |
 | `--cleanenv` | The environment of your shell does not reach the box. walls passes a short list by name. |
 | `--pid`, `--ipc` | The box has its own process and IPC namespaces. |
-| `--home`, `--workdir`, `--writable-tmpfs` | The box home is `~/.walls/home`. `/tmp` and `/var/tmp` are private per folder. Writes outside any mount go to a throwaway layer. |
+| `--home`, `--workdir`, `--writable-tmpfs` | The box home is the folder's own, `~/.walls/homes/<box>` (or the shared `~/.walls/home`). `/tmp` and `/var/tmp` are private per folder. Writes outside any mount go to a throwaway layer. |
 | `--bind $PWD:$PWD:rw` | The walled folder, the only place of yours a box can write by default. |
 
 walls stays running beside the box for its whole life. It relays the
@@ -482,7 +489,7 @@ entries there matters as much as the relay:
 - **Installing and updating Claude Code** run in a box under the relay
   like any other. When the list lacks hosts the download needs, they are
   named and asked for, for that one box: the box runs programs from the
-  shared box home, which an earlier box may have written.
+  box home, which an earlier box may have written.
 
 ### What a box is told about itself
 
@@ -513,9 +520,9 @@ was looked at:
   read-only folders, so a box can neither write the file nor put a
   `managed-settings.json` beside it. It can cover the mount for its own
   processes; that reaches no other box.
-- **The shared box home is still a way to mislead a later box**, as it
-  was before: a box can write `~/.claude/CLAUDE.md` or `~/.bashrc`
-  there. That is why the instructions name a file to read, not a command
+- **The box home is still a way to mislead a later box** of the same
+  folder (of every folder, where the home is the shared one): a box can
+  write `~/.claude/CLAUDE.md` or `~/.bashrc` there. That is why the instructions name a file to read, not a command
   to run (a shell function can take the name of any command, also one
   given by its full path), and why `walls-info` is `bash -p` with
   builtins only. What walls itself says is shown on the host by

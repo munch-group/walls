@@ -341,11 +341,14 @@ def places(cfg: Dict[str, Any], also: Sequence[os.PathLike | str] = ()) -> List[
     These are the entries of the record, the box home and the scratch root
     of the configuration *cfg*, and whatever *also* names (the walled folder
     and read-write mounts of a launch that is being built and is not in the
-    record yet).
+    record yet).  The folder that holds the homes of single folders and the
+    built-in shared home count whole, whether or not a box has used them:
+    *cfg* names the home of one folder only.
     """
     out = [e.path for e in entries()]
     out += [os.path.realpath(expand(cfg["paths"]["home"])),
-            os.path.realpath(expand(cfg["paths"]["work"]))]
+            os.path.realpath(expand(cfg["paths"]["work"])),
+            os.path.realpath(walls_home() / "homes"), os.path.realpath(walls_home() / "home")]
     out += [os.path.realpath(str(p)) for p in also]
     return list(dict.fromkeys(out))
 
