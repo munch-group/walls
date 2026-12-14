@@ -1827,6 +1827,128 @@ _WALLED_KINDS = {"folder": "walled folder", "rw": "read-write mount",
                  "home": "box home", "work": "scratch folders"}
 
 
+def _homes() -> List[tuple]:
+    """The box homes of single folders: ``(name, path, walled folder or None)``, by name.
+
+    The folder is found among the recorded walled folders, by the name
+    walls gives the home of each; a home whose folder was moved, deleted or
+    dropped from the record has none.
+    """
+    root = C.walls_home() / "homes"
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return []
+    of = {W.scratch_name(e.path): e.path for e in W.entries() if e.kind == "folder"}
+    return [(name, root / name, of.get(name)) for name in names if not os.path.islink(root / name)
+            and (root / name).is_dir()]
+
+
+def _size(path: Path) -> int:
+    """The bytes of the files under *path*; links are counted as links, not followed."""
+    total = 0
+    for folder, _dirs, files in os.walk(path, onerror=lambda exc: None):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(folder, name)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def _mb(size: int) -> str:
+    return f"{size / 1e6:.0f} MB" if size >= 1e6 else f"{size / 1e3:.0f} kB"
+
+
+def _uses_here(path: Path) -> List[int]:
+    """The processes of yours on this machine whose command line names *path* (a box with that home)."""
+    found: List[int] = []
+    want = str(path).encode()
+    for name in os.listdir("/proc") if os.path.isdir("/proc") else []:
+        if not name.isdigit() or int(name) == os.getpid():
+            continue
+        try:
+            if os.stat(f"/proc/{name}").st_uid != os.getuid():
+                continue
+            with open(f"/proc/{name}/cmdline", "rb") as fh:
+                parts = fh.read().split(b"\0")
+        except OSError:
+            continue
+        if any(part == want or part.startswith(want + b":") or part.startswith(want + b"/") for part in parts):
+            found.append(int(name))
+    return found
+
+
+@walls.group("home")
+def home_group() -> None:
+    """The box homes of your folders: list them, or remove one.
+
+    The boxes of each walled folder have a home folder of their own, under
+    ~/.walls/homes (the setting paths.own_home). It holds Claude Code, its
+    login and its conversations for that folder, and whatever else boxes of
+    the folder wrote into their home.
+    """
+
+
+@home_group.command("list")
+def home_list() -> None:
+    """List the box homes, with the folder each belongs to and its size."""
+    seed_record()
+    homes = _homes()
+    if not homes:
+        click.echo("no folder has a box home of its own yet")
+    for name, path, folder in homes:
+        click.echo(f"{_mb(_size(path)):>9}  {W.printable(name)}  "
+                   + (W.printable(folder) + ("" if os.path.isdir(folder) else "  (the folder is gone)")
+                      if folder else "(its folder is not known: moved, deleted or dropped from the record)"))
+    shared = C.expand(_cfg()["paths"]["home"])
+    if C.shared_home_in_use(shared):
+        click.echo(f"{_mb(_size(shared)):>9}  the shared home, {shared}")
+
+
+@home_group.command("remove")
+@click.argument("which", required=False, metavar="[DIR|NAME]")
+@click.option("--yes", "-y", is_flag=True, help="Do not ask.")
+def home_remove(which: Optional[str], yes: bool) -> None:
+    """Delete the box home of a folder: of DIR (default: the current folder), or by a NAME of 'walls home list'.
+
+    Everything in it is deleted: Claude Code as installed for the folder,
+    its login and its conversations there. The folder itself is not
+    touched. The next box started in the folder gets a new, empty home.
+    Refused while a box with that home runs on this machine; walls cannot
+    see boxes on other machines or jobs that are waiting, so make sure
+    there are none.
+    """
+    seed_record()
+    homes = {name: (path, folder) for name, path, folder in _homes()}
+    if which is not None and which in homes and not os.path.isdir(which):
+        name = which
+    else:
+        name = W.scratch_name(C.folder_key(which or os.getcwd()))
+    if name not in homes:
+        _fail(f"there is no box home for {W.printable(which or os.getcwd())} (walls home list shows those there are)")
+    path, folder = homes[name]
+    root = os.path.realpath(C.walls_home() / "homes")
+    if os.path.realpath(path) != os.path.join(root, name) or os.path.islink(path):
+        _fail(f"{W.printable(str(path))} is not a folder of its own under {root}; nothing was deleted")
+    running = _uses_here(path)
+    if running:
+        _fail(f"a box with this home is running on this machine (process {running[0]}); nothing was deleted")
+    click.echo(f"The box home {path} ({_mb(_size(path))})"
+               + (f" of the folder {W.printable(folder)}" if folder else ", whose folder is not known")
+               + ".\nDeleting it deletes Claude Code as installed there, its login and its conversations for "
+                 "that folder, and everything else boxes wrote into that home. Boxes on other machines and "
+                 "waiting jobs with this home are not seen from here: make sure there are none.")
+    if not (yes or click.confirm("Delete it?", default=False)):
+        _fail("nothing was deleted")
+    shutil.rmtree(path)
+    try:
+        W.drop(path)
+    except OSError:
+        pass
+    click.echo(f"deleted {path}")
+
+
 @config.command("walled")
 @click.option("--drop", "drop", metavar="DIR", multiple=True,
               help="Take DIR out of the record (it is not put back unless it is walled again).")
@@ -1836,7 +1958,7 @@ def config_walled(drop: Sequence[str]) -> None:
     walls records every folder it walls and every read-write mount it gives.
     A program, a PATH folder or a mount in one of these places is treated as
     something a box may have prepared, also when walls is started somewhere
-    else: all boxes share one box home, so what runs in one can run in all.
+    else: what runs in one box can leave something for another.
 
     Drop an entry only for a folder no box was ever let into by mistake, or
     whose content you have looked through: its files are trusted again

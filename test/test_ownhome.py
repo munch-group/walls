@@ -235,3 +235,69 @@ def test_the_box_that_installs_has_a_work_folder_for_each_home(env: dict) -> Non
     launch = P.admin_launch(C.effective({}, env["proj"]), ["true"], apptainer="apptainer", user="u", host_prompt="",
                             environ={"HOME": str(env["home"]), "PATH": "/usr/bin:/bin"})
     assert home_of(launch) == str(C.own_home_path(env["proj"])) and str(launch.cwd) == str(one)
+
+
+def test_the_homes_are_listed_and_one_is_removed_after_a_question(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert "no folder has a box home of its own yet" in run("home", "list").output
+    homes = {}
+    for name in ("proj", "other"):
+        W.add(env[name], "folder")
+        homes[name] = C.own_home_path(env[name])
+        L.make_home(homes[name])
+        (homes[name] / "kept").write_text("x" * 2000)
+    stray = env["walls"] / "homes" / "gone-00000000"
+    stray.mkdir()
+    out = run("home", "list").output
+    assert f"{homes['proj'].name}  {env['proj']}" in out and f"{homes['other'].name}  {env['other']}" in out
+    assert "gone-00000000  (its folder is not known" in out and "2 kB" in out and "shared home" not in out
+    # of the current folder, asked first, default no
+    out = run("home", "remove", input="\n")
+    assert out.exit_code != 0 and "Delete it? [y/N]" in out.output and "nothing was deleted" in out.output
+    assert str(env["proj"]) in out.output and "its login and its conversations" in out.output
+    assert (homes["proj"] / "kept").exists()
+    out = run("home", "remove", input="y\n")
+    assert out.exit_code == 0 and not homes["proj"].exists() and homes["other"].exists(), out.output
+    assert env["proj"].is_dir()                                             # the folder itself is not touched
+    assert str(homes["proj"]) not in [e.path for e in W.entries()]
+    # of another folder by its path, and of a home without a folder by its name
+    assert run("home", "remove", str(env["other"]), "--yes").exit_code == 0 and not homes["other"].exists()
+    assert run("home", "remove", "gone-00000000", "--yes").exit_code == 0 and not stray.exists()
+    out = run("home", "remove")
+    assert out.exit_code != 0 and "there is no box home for" in out.output
+
+
+def test_a_home_is_not_removed_through_a_link_or_while_a_box_has_it(env: dict, tmp_path: Path,
+                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "precious").write_text("x")
+    root = env["walls"] / "homes"
+    root.mkdir(parents=True)
+    os.symlink(outside, root / W.scratch_name(env["proj"]))                 # a link where the home would be
+    out = run("home", "remove", "--yes")
+    assert out.exit_code != 0 and (outside / "precious").exists()
+    os.remove(root / W.scratch_name(env["proj"]))
+    home = C.own_home_path(env["proj"])
+    L.make_home(home)
+    os.symlink(outside, home / "link")                                      # a link inside it is removed, not followed
+    monkeypatch.setattr(cli, "_uses_here", lambda path: [4242])
+    out = run("home", "remove", "--yes")
+    assert out.exit_code != 0 and "is running on this machine (process 4242)" in out.output and home.exists()
+    monkeypatch.undo()
+    monkeypatch.setenv("HOME", str(env["home"]))
+    monkeypatch.setenv("WALLS_HOME", str(env["walls"]))
+    monkeypatch.chdir(env["proj"])
+    assert run("home", "remove", "--yes").exit_code == 0 and not home.exists() and (outside / "precious").exists()
+
+
+def test_a_running_process_that_names_the_home_is_found(env: dict) -> None:
+    import subprocess
+    import sys
+
+    home = C.own_home_path(env["proj"])
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "--home", f"{home}:/home/u"])
+    try:
+        assert child.pid in cli._uses_here(home) and cli._uses_here(Path(str(home) + "-other")) == []
+    finally:
+        child.kill()
+        child.wait()

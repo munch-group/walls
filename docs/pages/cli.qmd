@@ -48,6 +48,7 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 | [`walls claude`](#walls-claude) | Install or update Claude Code in the shared box home. |
 | [`walls config`](#walls-config) | Show and change settings in \~/.walls/config.toml. |
 | [`walls doctor`](#walls-doctor) | Check the runtime, image, box home folder and the current folder. |
+| [`walls home`](#walls-home) | The box homes of your folders: list them, or remove one. |
 | [`walls image`](#walls-image) | Download, build, list and select .sif images. |
 | [`walls job-run`](#walls-job-run) | Run a job submitted from a box (called by the job itself, not by hand). |
 | [`walls net`](#walls-net) | Choose which hosts boxes reach, and see what they were refused. |
@@ -303,7 +304,7 @@ List what walls has let boxes write: walled folders and read-write mounts.
 walls records every folder it walls and every read-write mount it gives.
 A program, a PATH folder or a mount in one of these places is treated as
 something a box may have prepared, also when walls is started somewhere
-else: all boxes share one box home, so what runs in one can run in all.
+else: what runs in one box can leave something for another.
 
 Drop an entry only for a folder no box was ever let into by mistake, or
 whose content you have looked through: its files are trusted again
@@ -320,6 +321,53 @@ walls doctor [OPTIONS]
 ```
 
 Check the runtime, image, box home folder and the current folder.
+
+### `walls home` {#walls-home}
+
+```console
+walls home [OPTIONS] COMMAND [ARGS]...
+```
+
+The box homes of your folders: list them, or remove one.
+
+The boxes of each walled folder have a home folder of their own, under
+\~/.walls/homes (the setting paths.own_home). It holds Claude Code, its
+login and its conversations for that folder, and whatever else boxes of
+the folder wrote into their home.
+
+| Subcommand | |
+|---|---|
+| [`walls home list`](#walls-home-list) | List the box homes, with the folder each belongs to and its size. |
+| [`walls home remove`](#walls-home-remove) | Delete the box home of a folder: of DIR (default: the current folder), or by a NAME of... |
+
+#### `walls home list` {#walls-home-list}
+
+```console
+walls home list [OPTIONS]
+```
+
+List the box homes, with the folder each belongs to and its size.
+
+#### `walls home remove` {#walls-home-remove}
+
+```console
+walls home remove [OPTIONS] [DIR|NAME]
+```
+
+Delete the box home of a folder: of DIR (default: the current folder), or by a NAME of 'walls home list'.
+
+Everything in it is deleted: Claude Code as installed for the folder,
+its login and its conversations there. The folder itself is not
+touched. The next box started in the folder gets a new, empty home.
+Refused while a box with that home runs on this machine; walls cannot
+see boxes on other machines or jobs that are waiting, so make sure
+there are none.
+
+Takes `[DIR|NAME]`.
+
+| Option | |
+|---|---|
+| `-y, --yes` | Do not ask. |
 
 ### `walls image` {#walls-image}
 

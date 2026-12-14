@@ -51,7 +51,7 @@ srun --pty walls -- claude   # Claude Code in a box; the folder is at the same p
 srun --pty walls             # a bash shell in a box
 ```
 
-The first time you start `claude` in a folder, walls offers to install Claude Code for that folder, and Claude asks you to log in. Each folder has a box home of its own, with its own Claude Code, login and conversations, so nothing a box writes there reaches the boxes of your other folders. (`walls config set paths.own_home false` in a folder gives it the one home that folders without their own share. If you used an earlier version of walls, all your boxes share that home until you choose: `walls setup` asks.)
+The first time you start `claude` in a folder, walls offers to install Claude Code for that folder, and Claude asks you to log in. Each folder has a box home of its own, with its own Claude Code, login and conversations, so nothing a box writes there reaches the boxes of your other folders. (`walls config set paths.own_home false` in a folder gives it the one home that folders without their own share. If you used an earlier version of walls, all your boxes share that home until you choose: `walls setup` asks. `walls home list` shows the homes and their sizes, and `walls home remove` deletes the home of a folder you are done with.)
 
 walls refuses to wall in `/` or your whole home folder, and never gives a container write access to its own supporting folders.
 
