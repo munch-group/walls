@@ -2,14 +2,17 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## 0.4.12 (not yet released)
+## 0.4.13 (not yet released)
+
+- **`walls home list`** shows the box homes of your folders (0.4.12 gave each folder one of its own) with the folder each belongs to and its size; **`walls home remove [DIR|NAME]`** deletes one after a question (the home of the current folder by default). It refuses while a box with that home runs on the same machine; it cannot see boxes on other machines or waiting jobs.
+
+## 0.4.12 (2026-12-14)
 
 - **Each folder has a box home of its own.** The boxes of a walled folder, and the jobs they submit, get a home folder under `~/.walls/homes` that the boxes of no other folder see (`paths.own_home`, on by default). Before, all boxes shared `~/.walls/home`, so a box of one folder could leave settings, instructions for Claude, a `.bashrc` or programs that the boxes of every other folder read and ran, and could pass on what it had read to a folder with more of the network. `walls config set paths.own_home false` in a folder gives it the shared home; `--global` does so for all.
   - **Claude Code is installed and logged in for each folder.** `walls -- claude` in a folder where it is not installed offers to install it there, and Claude then asks for a login. `walls claude install`, `walls claude update` and `walls doctor` act on the home of the folder they are run in. `walls setup` no longer installs Claude Code when folders have homes of their own.
   - **If you used an earlier version, nothing changes until you choose.** Your Claude Code, login and conversations are in the shared home, and all folders keep using it. `walls setup` at a terminal asks whether to give each folder a home of its own (Enter keeps it as it is); `walls setup --own-home` and `--shared-home` say it outright, and `walls config set paths.own_home true` in one folder changes that folder alone. Until you have chosen, each start says in one line that the home is shared. Nothing in the shared home is deleted or moved: conversations kept there are not shown in a new home, and a folder can be given the shared home back.
   - `walls permissions` shows it as the row "Box home" on the first screen. Changing to the shared home is asked for first.
   - What Claude is told in a box (`/walls/info/info.txt`) says whether its home belongs to the folder or is shared.
-  - **`walls home list`** shows the box homes with the folder each belongs to and its size; **`walls home remove [DIR|NAME]`** deletes one after a question (the home of the current folder by default). It refuses while a box with that home runs on the same machine; it cannot see boxes on other machines or waiting jobs.
 
 - **Four more settings can be set for one folder**, where before they could only be set for all folders: `path.parents` (whole folders around the folders on your PATH that a box can read; a folder's own add to those for all folders), `launch.allow_shared_keyring`, `slurm.allow_shared_pid` and `install.allow_writable`. The last three switch a refusal of walls off. Set for one folder, they no longer weaken the others: `walls config set launch.allow_shared_keyring true` in the folder, without `--global`. The messages that name these settings now give the command for the folder first.
 - `walls permissions` holds three of them: "Whole folders around PATH folders" on the Folders screen, "Slurm in a box that shares the machine's processes" on the Slurm screen, and a new row "Keyring" on the first screen. `install.allow_writable` is for developing walls itself and is not in the menu.

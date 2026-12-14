@@ -1634,7 +1634,7 @@ the question about the hosts of python was open, srun ended, the terminal
 was put back, nothing was added to the list and the settings were read as
 before. No test job was left.
 
-A box home for each folder, for real (2026-12-15, `test/cluster/ownhome.py
+A box home for each folder, for real (2026-12-14, `test/cluster/ownhome.py
 DIR install` on a compute node, Slurm 25.11; twice, the second time with the
 code as committed). Three folders: two with a home of their own, one with
 the shared home. The first box in a folder made its home under
