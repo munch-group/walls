@@ -48,7 +48,7 @@ Every setting of walls, generated from the table the program itself reads (`wall
 | `shell.import_color_aliases` | `true` | Your colour aliases in a box. Brings aliases such as ls --color into the box. Not in `walls permissions`. |
 | `shell.prompt` | `host` | The prompt in a box. host: your own prompt. Or the text of a prompt. Not in `walls permissions`. |
 | `shell.prompt_prefix` | `\[\e[1;35m\][walls]\[\e[0m\] ` | What marks the prompt of a box. Put before the prompt, so a box is told from a plain shell. Not in `walls permissions`. |
-| `shell.env_pass` | `TERM, COLORTERM, LS_COLORS, GREP_COLORS, GCC_COLORS, CLICOLOR, CLICOLOR_FORCE, NO_COLOR, FORCE_COLOR` | Environment variables a box gets. Names of variables of your shell that are handed to a box. Apart from these and the proxy settings, your environment is left out, so that logins and tokens in it stay outside. |
+| `shell.env_pass` | `TERM, COLORTERM, LS_COLORS, GREP_COLORS, GCC_COLORS, CLICOLOR, CLICOLOR_FORCE, NO_COLOR, FORCE_COLOR, SLURM_ACCOUNT` | Environment variables a box gets. Names of variables of your shell that are handed to a box. Apart from these and the proxy settings, your environment is left out, so that logins and tokens in it stay outside. |
 
 ## Image and Claude Code
 

@@ -159,8 +159,9 @@ def test_moving_ticking_and_leaving(at) -> None:
     assert "Hosts on the list" not in net
     m.send(LEFT, then="Show what was refused")
     assert m.send(LEFT).startswith("Permissions for box in proj:")                    # the left arrow does not quit
-    last = m.send(b"q")
-    assert m.close() == 0 and m.restored()
+    m.send(b"q")
+    assert m.close(nudge=False) == 0 and m.restored()
+    last = m.screen()                                                                  # once it has ended, not a moment after q
     # after the menu, the terminal shows what was done, as commands to type again, and no menu
     for line in ("$ walls config set apptainer.network -- relay", "$ walls net allow python",
                  "$ walls net remove python"):
@@ -230,17 +231,24 @@ def test_the_terminal_is_put_back_when_the_menu_is_ended(at) -> None:
     m.until("Show what was refused")
     assert not m.restored()                                                            # keys are read one by one
     m.send(b"\x03")
-    assert m.close() == 0 and m.restored() and m.out.endswith(b"\x1b[?1049l\r\n")
+    assert m.close(nudge=False) == 0 and m.restored() and m.out.endswith(b"\x1b[?1049l\r\n")
     m = at()
     m.until("Show what was refused")
     os.kill(m.pid, signal.SIGTERM)
-    m.read(1.0)
+    status = None
+    for _ in range(300):                                                               # until it has ended, not a set time
+        pid, status = os.waitpid(m.pid, os.WNOHANG)
+        if pid:
+            break
+        if not m.read(0.1):
+            time.sleep(0.1)
+    m.read(0.3)
+    assert status == signal.SIGTERM                                                    # ended by the signal, as asked
     assert m.restored() and m.out.endswith(b"\x1b[?1049l")
-    assert os.waitpid(m.pid, 0)[1] == signal.SIGTERM                                   # ended by the signal, as asked
     m = at()
     m.until("Show what was refused")
     m.send(b"\x04")                                                                    # the end of input
-    assert m.close() == 0 and m.restored()
+    assert m.close(nudge=False) == 0 and m.restored()
 
 
 def test_numbers_where_keys_cannot_be_used_and_when_asked_for(at) -> None:
@@ -302,3 +310,21 @@ def test_in_a_narrow_terminal_rows_and_text_are_folded_not_cut(at) -> None:
     m.send(ENTER, then="> [ ] conda")
     m.send(LEFT, LEFT, b"q")
     assert m.close() == 0
+
+
+def test_a_text_longer_than_the_screen_is_shown_a_screen_at_a_time(at) -> None:
+    m = at(size=(12, 50))                                                              # ten lines of text at a time
+    m.until("q quit")
+    m.send(DOWN, DOWN, DOWN, DOWN, ENTER, then="q: enough")
+    first = m.screen()
+    assert "cannot mount" in first and "walls --dry-run" not in first and PAUSE not in first
+    assert max(len(ln) for ln in first.splitlines() if "/" not in ln) <= 49             # folded; a path is left whole
+    m.send(b"q", then=PAUSE)                                                            # enough: the rest is not said
+    assert "walls --dry-run" not in m.screen() and "q: enough" not in m.screen()        # the line of keys is taken away
+    m.send(ENTER, then="> * Show what a box started here is allowed")
+    m.send(ENTER, then="q: enough")
+    m.send(ENTER, then=PAUSE)                                                           # Enter: the next part
+    assert "(the same, with the command of the box: walls" in m.screen() and "q: enough" not in m.screen()
+    m.send(ENTER, then="> * Show what a box started here is allowed")
+    m.send(b"q")
+    assert m.close(nudge=False) == 0 and m.restored()

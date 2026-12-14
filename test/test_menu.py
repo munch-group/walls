@@ -276,7 +276,7 @@ def test_slurm_on_and_a_limit(env: dict) -> None:
     out = menu(MAIN["slurm"], SLURM["max_time"], "1", "not a time", "0", "0", "0")  # checked before any question
     assert cfg()["slurm"]["max_time"] == "00:15:00" and "is not a time limit walls accepts" in out.output
     assert "weakens" not in out.output and "Type yes" not in out.output
-    out = menu(MAIN["slurm"], SLURM["partitions"], "1", "bad name!", "yes", "0", "0", "0")
+    out = menu(MAIN["slurm"], SLURM["partitions"], "1", "bad name!", "", "0", "0", "0")
     assert "not a valid partition name" in out.output and "Type yes" not in out.output
     # a setting without a rule says so, in a sentence that reads
     out = menu(MAIN["slurm"], SLURM["account"], "1", "abc", "yes", "0", "0", "0")
@@ -533,3 +533,34 @@ def test_text_is_folded_between_words_at_80_when_the_width_is_not_known(env: dic
     lines = hosts().output.splitlines()
     row = next(i for i, ln in enumerate(lines) if "[ ] conda" in ln)
     assert max(len(ln) for ln in lines) <= 49 and lines[row + 1].startswith(" " * 10) and "Anaconda" in lines[row + 1]
+
+
+def test_a_typed_value_that_is_refused_is_asked_for_again(env: dict, tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    write = number(menu(MAIN["folders"]).output, "Add a folder a box can write")
+    out = menu(MAIN["folders"], write, str(tmp_path / "nothing"), str(data), "yes", "0", "0")
+    assert out.output.count("(Enter: cancel)") == 2
+    assert "is not a folder that exists" in out.output and cfg()["mounts"]["rw"] == [str(data)]
+    # Enter alone ends the asking, and nothing is changed
+    out = menu(MAIN["folders"], write, str(tmp_path / "nothing"), "", "0", "0")
+    assert out.output.count("(Enter: cancel)") == 2 and cfg()["mounts"]["rw"] == [str(data)]
+    # a number of jobs, and a host
+    CliRunner().invoke(walls, ["config", "set", "slurm.enabled", "true"])
+    out = menu(MAIN["slurm"], SLURM["max_jobs"], "1", "many", "-3", "7", "yes", "0", "0", "0")
+    assert out.output.count("New value for slurm.max_jobs (Enter: cancel)") == 3 and cfg()["slurm"]["max_jobs"] == 7
+    CliRunner().invoke(walls, ["config", "set", "apptainer.network", "relay"])
+    add = number(hosts().output, "Add another host")
+    out = hosts(add, "not a host", "zenodo.org", "yes")
+    assert out.output.count("Host to allow for boxes started here") == 2 and "zenodo.org:443" in allow()
+
+
+def test_with_numbers_a_row_that_cannot_be_chosen_says_why(env: dict, tmp_path: Path) -> None:
+    shared = tmp_path / "for-all"
+    shared.mkdir()
+    CliRunner().invoke(walls, ["config", "set", "apptainer.network", "relay", "--global"])
+    CliRunner().invoke(walls, ["net", "allow", "zenodo.org", "--global", "--yes"])
+    CliRunner().invoke(walls, ["config", "add", "mounts.ro", str(shared), "--global"])
+    for out in (hosts().output, menu(MAIN["folders"], "0").output):
+        rows = [ln for ln in out.splitlines() if ln.startswith("      [") or ln.startswith("      (")]
+        assert rows and all("set for all folders" in ln or "built in" in ln for ln in rows), rows

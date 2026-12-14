@@ -1604,3 +1604,21 @@ a list had no network, a job from the box with the machine's network had
 it. `walls net list` showed each folder its own. Seen on the way, and as
 designed: the test's ledger counted the 14 live jobs of another ledger of
 the same user against the limit for all boxes together.
+
+`SLURM_ACCOUNT` in a box (2026-12-14). On a compute node, walls started the
+way the alias of the guide does (`SLURM_ACCOUNT=xy-drive srun ... walls`):
+the box read the variable, and had neither `SBATCH_ACCOUNT` nor the job id
+of the step. Not run: a job submitted from such a box (that the variable
+does not choose its account is a unit test only).
+
+The tests of the menu on a pseudo-terminal under load (2026-12-14): 16 runs
+of `test/test_menu_keys.py` at once on 16 cores, three rounds. Before, about
+one run in 16 failed, in two tests; both were the test helper (a spare `q`
+typed into the terminal the menu had given back, and a screen read a set
+time after `q`). After the change, 48 runs passed. The whole suite, six
+runs at once on Python 3.10: one run in six failed in
+`test_walls_as_parent_signals` (`test/test_slurm.py`), which sent its signal
+a set 0.4 s after the start, before walls had its handlers, and used a
+Python as the box, which ends with 1 when interrupted while starting. It
+now waits for the handlers and uses `sleep`: 48 runs of it at once passed,
+and eight runs of the whole suite at once (3.10 and 3.9) passed.

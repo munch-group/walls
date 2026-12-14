@@ -63,6 +63,10 @@ DEFAULTS: Config = {
         "env_pass": [
             "TERM", "COLORTERM", "LS_COLORS", "GREP_COLORS", "GCC_COLORS",
             "CLICOLOR", "CLICOLOR_FORCE", "NO_COLOR", "FORCE_COLOR",
+            # The account the owner's own Slurm commands use: a name, no login.
+            # It does not choose the account of a job from a box: the broker
+            # runs Slurm with an environment of its own and with slurm.account.
+            "SLURM_ACCOUNT",
         ],
     },
     "path": {

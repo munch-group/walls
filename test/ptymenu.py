@@ -130,8 +130,13 @@ class Menu:
         except (termios.error, OSError):
             return False
 
-    def close(self) -> Optional[int]:
-        """Leave the menu if it is still there; its exit status, or None when it had to be killed."""
+    def close(self, nudge: bool = True) -> Optional[int]:
+        """Leave the menu if it is still there; its exit status, or None when it had to be killed.
+
+        Without *nudge* no ``q`` is typed while waiting: for a menu that was
+        told to end already, where a ``q`` would be echoed by the terminal
+        it has given back and show as its last output.
+        """
         import signal
 
         for attempt in range(60):
@@ -140,8 +145,9 @@ class Menu:
             except ChildProcessError:
                 return None
             if pid:
+                self.read(0.3)        # what it wrote last may not have been read yet
                 return os.waitstatus_to_exitcode(status) if hasattr(os, "waitstatus_to_exitcode") else status >> 8
-            if attempt % 10 == 0:
+            if attempt % 10 == 0 and nudge:
                 try:
                     os.write(self.fd, b"q")
                 except OSError:

@@ -183,6 +183,20 @@ def test_sbatch_partition_and_account():
         S.plan_sbatch(S.parse_sbatch(["-p", "short", "--wrap", "x"]), None, S.Limits())
 
 
+def test_the_account_in_the_environment_of_a_box_does_not_choose_the_account_of_a_job(monkeypatch):
+    """SLURM_ACCOUNT is handed to a box (shell.env_pass): it is a name to read, nothing Slurm is run with."""
+    from walls import broker as B
+
+    monkeypatch.setenv("SLURM_ACCOUNT", "other")
+    monkeypatch.setenv("SBATCH_ACCOUNT", "other")
+    assert not any(name.endswith("_ACCOUNT") for name in B.clean_env())       # what real Slurm commands are run with
+    box = [("SLURM_ACCOUNT", "other"), ("SBATCH_ACCOUNT", "other"), ("KEEP", "1")]
+    assert S.job_environment(None, box) == [("KEEP", "1")]                    # and not carried into the job
+    plan = S.plan_sbatch(S.parse_sbatch(["--wrap", "x"]), None, S.Limits(account="proj"))
+    assert "--account=proj" in plan.options and not any("other" in o for o in plan.options)
+    assert not any("account" in o for o in S.plan_sbatch(S.parse_sbatch(["--wrap", "x"]), None, S.Limits()).options)
+
+
 @pytest.mark.parametrize("script", ["", "echo no shebang\n", "#!/bin/sh\r\necho x\r\n", "#!/bin/sh\n\0"])
 def test_sbatch_script_checks(script):
     with pytest.raises(S.PolicyError):
@@ -1119,15 +1133,30 @@ def test_walls_as_parent_returns_the_exit_code_and_cleans_up(broker):
 def test_walls_as_parent_signals(broker, signame, expected):
     """Every one of them reaches the box, which is in a session of its own."""
     import signal
-    import sys
     signum = getattr(signal, signame)
     before = signal.getsignal(signum)
-    timer = threading.Timer(0.4, lambda: os.kill(os.getpid(), signum))
-    timer.start()
+    given_up = threading.Event()
+
+    def send() -> None:
+        # Once walls has its own handler, not a set time after the start: on a
+        # busy machine the box is not started within that time, and a signal
+        # that comes before the handler is the caller's to deal with.
+        for _ in range(600):
+            if signal.getsignal(signum) is not before or given_up.is_set():
+                break
+            time.sleep(0.05)
+        time.sleep(0.2)
+        if not given_up.is_set():
+            os.kill(os.getpid(), signum)
+
+    sender = threading.Thread(target=send, daemon=True)
+    sender.start()
     try:
-        rc = broker.run_box([sys.executable, "-c", "import time; time.sleep(1.2)"])
+        # sleep, not a Python: one that is still starting when the signal comes ends with 1, not by the signal
+        rc = broker.run_box(["sleep", "15"])
     finally:
-        timer.cancel()
+        given_up.set()
+        sender.join(5)
     assert rc == expected
     assert signal.getsignal(signum) is before
 

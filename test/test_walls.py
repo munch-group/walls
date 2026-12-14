@@ -259,6 +259,15 @@ def test_env_pass_only_set_vars(env):
     assert not any(e.startswith(("SECRET", "LANG=")) for e in envs)
 
 
+def test_the_slurm_account_of_the_shell_is_handed_to_a_box_and_no_other_slurm_variable(env):
+    L = _build(_at_work(), env["proj"], env["home"],
+               environ={"HOME": str(env["home"]), "SLURM_ACCOUNT": "proj", "SBATCH_ACCOUNT": "other",
+                        "SLURM_JOB_ID": "7", "SLURM_CONF": "/etc/slurm/slurm.conf"})
+    envs = [L.argv[i + 1] for i, x in enumerate(L.argv) if x == "--env"]
+    assert "SLURM_ACCOUNT=proj" in envs
+    assert not any(e.startswith(("SBATCH_", "SLURM_JOB_ID", "SLURM_CONF")) for e in envs)
+
+
 @pytest.mark.parametrize("which", ["home", "root", "home_parent"])
 def test_refuses_dangerous_cwd(env, which):
     cwd = {"home": env["home"], "root": Path("/"), "home_parent": env["home"].parent}[which]

@@ -313,6 +313,37 @@ def _say(text: str = "", hang: Optional[int] = None) -> None:
             click.echo(part)
 
 
+def _paged(text: str) -> None:
+    """Say a long *text* a screen at a time: Enter shows the next part, q leaves the rest unsaid.
+
+    With numbers, and for a text that fits the screen, it is said at once.
+    """
+    width = _width()
+    lines = [part for line in text.split("\n")
+             for part in (_fold(line, width, len(line) - len(line.lstrip(" ")), whole_words=True)
+                          if len(line) > width else [line])]
+    room = max(shutil.get_terminal_size().lines - 2, 5)
+    if not _Mode.arrows or _Mode.keys is None or len(lines) <= room:
+        _say("\n".join(lines))
+        return
+    _own_screen(False)
+    _Mode.said = True
+    for at in range(0, len(lines), room):
+        click.echo("\n".join(lines[at:at + room]))
+        if at + room >= len(lines):
+            break
+        sys.stdout.write(_paint(f"Enter: more ({len(lines) - at - room} lines)   q: enough", dim=True))
+        sys.stdout.flush()
+        with _cbreak(_Mode.keys.fd):
+            key = ""
+            while key not in ("enter", "down", "leave", "left", "end"):
+                key = _Mode.keys.read()
+        sys.stdout.write("\r\x1b[J")
+        sys.stdout.flush()
+        if key != "enter" and key != "down":
+            break
+
+
 def _discard_typed_ahead() -> None:
     """Drop what was typed, or pasted, before a question that matters was shown."""
     if _Mode.keys is not None:
@@ -687,40 +718,48 @@ def _checked(key: str, value: Any) -> bool:
     return True
 
 
-def _set_to(key: str, typed: str) -> None:
-    """Set *key* to *typed*, a value as the command line takes it."""
+def _typed(prompt: str, take: Callable[[str], bool]) -> None:
+    """Ask for a typed value until *take* accepts one or Enter alone is given: a refused value is asked for again."""
+    while True:
+        typed = _ask(f"{prompt} (Enter: cancel)")
+        if not typed or take(typed):
+            return
+
+
+def _set_to(key: str, typed: str) -> bool:
+    """Set *key* to *typed*, a value as the command line takes it; False when it cannot be a value of it."""
     try:
         new = C.parse_value(key, [typed])
     except C.ConfigError as exc:
         _say("  " + _safe(exc))
-        return
-    if _checked(key, new):
-        change(key, lambda old: new, lambda new: ["config", "set", key, "--", typed])
+        return False
+    if not _checked(key, new):
+        return False
+    change(key, lambda old: new, lambda new: ["config", "set", key, "--", typed])
+    return True
 
 
 def _set(key: str) -> None:
-    typed = _ask(f"New value for {key} (Enter: cancel)")
-    if typed:
-        _set_to(key, typed)
+    _typed(f"New value for {key}", lambda typed: _set_to(key, typed))
 
 
-def _add_entry(key: str, typed: str) -> None:
-    """Add *typed* to the list *key*, after the checks of the command line."""
+def _add_entry(key: str, typed: str) -> bool:
+    """Add *typed* to the list *key*, after the checks of the command line; False when a check refuses it."""
     from . import cli
 
     if not _checked(key, [typed]):
-        return
+        return False
     said = ""
     if key in C.PATH_LIST_KEYS:
         path = C.os_path_value(typed)
         if not os.path.isdir(path):
             _say(f"  {_safe(path)} is not a folder that exists.")
-            return
+            return False
         try:
             cli._check_setting(key, [typed])
         except click.ClickException as exc:
             _say("  " + exc.format_message())
-            return
+            return False
         said = f"The folder: {_safe(path)}, {'to read and write' if key == 'mounts.rw' else 'to read only'}."
     if key == "shell.env_pass":
         said = ("Its value is handed to every box started here and to the jobs it submits; Claude can read it, "
@@ -732,13 +771,12 @@ def _add_entry(key: str, typed: str) -> None:
                lambda new: ["config", "set", key, "--", *new], said)
     else:
         change(key, lambda old: [*old, typed], lambda new: ["config", "add", key, "--", typed], said)
+    return True
 
 
 def _add(key: str, what: str) -> None:
     """Ask for one more entry of a list and add it."""
-    typed = _ask(f"{what} (Enter: cancel)")
-    if typed:
-        _add_entry(key, typed)
+    _typed(what, lambda typed: _add_entry(key, typed))
 
 
 def _remove_entry(key: str, value: str, gone: List[str]) -> None:
@@ -876,11 +914,12 @@ def _host(entry: str) -> str:
     return entry[:-4] if entry.endswith(":443") else entry
 
 
-def _allow(names: Sequence[str]) -> None:
+def _allow(names: Sequence[str]) -> bool:
     """Allow presets or hosts, then done by ``walls net allow``.
 
     With the arrow keys it is asked for on a screen of its own
     (`_allow_asked`); with numbers it is said in full and takes the word.
+    False when what was named is neither a preset nor a host walls takes.
     """
     from . import presets as PR
 
@@ -889,17 +928,17 @@ def _allow(names: Sequence[str]) -> None:
         wanted, hosts = PR.resolve(names)
     except PR.PresetError as exc:
         _say("  " + _safe(exc))
-        return
+        return False
     new = [e for name in wanted for e in PR.PRESETS[name].entries if e not in allow]
     new += [h for h in hosts if h not in allow and h not in new]
     if not new:
         _say("  On the list already.")
-        return
+        return True
     if _Mode.arrows:
         if _allow_asked(wanted, hosts, new, mode, allow):
             _say("  $ walls net allow " + " ".join(shlex.quote(n) for n in names))
             _allowed(names)
-        return
+        return True
     _say("  $ walls net allow " + " ".join(shlex.quote(n) for n in names))
     for name in wanted:
         _say(f"  {name}: {PR.PRESETS[name].danger}")
@@ -912,6 +951,7 @@ def _allow(names: Sequence[str]) -> None:
                       "A box has no network at all now") + ", so this has no effect yet.)")
     if confirmed(S.loosens("network.allow", allow, [*allow, *new])):
         _allowed(names)
+    return True
 
 
 def _allowed(names: Sequence[str]) -> None:
@@ -974,9 +1014,7 @@ def _allow_asked(wanted: Sequence[str], hosts: Sequence[str], new: Sequence[str]
 
 
 def _allow_host() -> None:
-    typed = _ask("Host to allow for boxes started here, such as example.org (Enter: cancel)")
-    if typed:
-        _allow([typed])
+    _typed("Host to allow for boxes started here, such as example.org", lambda typed: _allow([typed]))
 
 
 def _asked_for(allow: Sequence[str]) -> Tuple[List[str], List[str]]:
@@ -1171,12 +1209,9 @@ def allowed_now() -> None:
     out = captured(["--dry-run"])
     start = out.find("This is a walls box.")
     told = out[start if start >= 0 else 0:].split("# command:")[0].rstrip()
-    _say()
-    _say("What Claude is told in a box started here:" if start >= 0 else "")
-    _say()
-    _say(told if told else "  walls could not work out a box for this folder.")
-    _say()
-    _say("  (the same, with the command of the box: walls --dry-run)")
+    _paged("\n".join(["", "What Claude is told in a box started here:" if start >= 0 else "", "",
+                      told if told else "  walls could not work out a box for this folder.", "",
+                      "  (the same, with the command of the box: walls --dry-run)"]))
 
 
 def refused() -> None:

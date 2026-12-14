@@ -63,7 +63,7 @@ See the [CLI reference](cli.html) for all subcommands and options.
 alias claude='srun -t 7-00:00:00 --mem-per-cpu 8G -J claude-$(basename `pwd`)-$(date +"%F-%H:%M:%S") --pty walls -- claude'
 ```
 
-Replace `claude` with `pixi run claude` to run `claude` in a pixi environment defined in the folder. To run your walled `claude` under a particular Slurm account, run `SLURM_ACCOUNT=account-name claude`, or add `export SLURM_ACCOUNT=account-name` to your `~/.bashrc`.
+Replace `claude` with `pixi run claude` to run `claude` in a pixi environment defined in the folder. To run your walled `claude` under a particular Slurm account, run `SLURM_ACCOUNT=account-name claude`, or add `export SLURM_ACCOUNT=account-name` to your `~/.bashrc`. The box can read `SLURM_ACCOUNT`, so Claude can tell which account it runs under. Jobs that Claude submits from the box do not follow it: they use the account in the setting `slurm.account`.
 
 ### What Claude is told about the box
 
