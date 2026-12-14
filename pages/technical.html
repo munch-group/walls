@@ -344,7 +344,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>Apptainer runs with <code>--cleanenv</code>, and walls builds the environment it gives Apptainer from a short list instead of passing your shell’s. So:</p>
 <ul>
 <li><code>APPTAINER_BIND</code>, <code>APPTAINERENV_X</code> and the like, set in your shell, have no effect on a box. A box cannot get a mount or a variable through them, and neither can its job.</li>
-<li>Variables reach the box only by name, through <code>shell.env_pass</code>. A name or value that cannot be handed over safely is left out with a warning.</li>
+<li>Variables reach the box only by name, through <code>shell.env_pass</code>. A name or value that cannot be handed over safely is left out with a warning. The names walls hands over by default are those of the terminal and its colours, and <code>SLURM_ACCOUNT</code>. That one is a name to read and nothing more: Slurm commands of a box are run by walls outside the box, with an environment walls builds itself and the account in <code>slurm.account</code>, and no <code>SLURM_*</code> variable of a box is carried into a job.</li>
+<li>The limit on jobs at once for all boxes together (<code>slurm.user_max_jobs</code>) counts per user of the cluster: live jobs submitted through another settings folder (<code>WALLS_HOME</code>) count too. The count of submissions a day is kept in the settings folder and counts those made through it.</li>
 <li>The proxy variables are passed, because a box on a host behind a proxy needs them. A value that holds a login (<code>http://user:password@...</code>) is not passed: a box reads its environment.</li>
 </ul>
 </section>

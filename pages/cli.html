@@ -349,8 +349,8 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <pre class="console"><code>walls config [OPTIONS] COMMAND [ARGS]...</code></pre>
 <p>Show and change settings in ~/.walls/config.toml.</p>
 <pre class="text"><code>Network:
-  apptainer.network                   How much of the network a box has  (host or none or relay; global)
-  network.allow                       The hosts a box can reach  (global)
+  apptainer.network                   How much of the network a box has  (host or none or relay)
+  network.allow                       The hosts a box can reach
 Folders:
   mounts.ro                           More folders a box can read
   mounts.rw                           More folders a box can write
@@ -895,10 +895,14 @@ Checks of walls, and where it keeps its files:
 <h4 class="anchored" data-anchor-id="walls-net-allow"><code>walls net allow</code></h4>
 <pre class="console"><code>walls net allow [OPTIONS] NAME|HOST...</code></pre>
 <p>Let boxes reach a preset of hosts, or a host.</p>
-<p>NAME is a preset: 'walls net list --presets' shows them and what each opens. HOST is a host name, reached over https (port 443). The entries are added to network.allow for all folders; they count when apptainer.network is relay.</p>
+<p>NAME is a preset: 'walls net list --presets' shows them and what each opens. HOST is a host name, reached over https (port 443). The entries are added to network.allow for the boxes of the current folder, or with --global for the boxes of all folders; they count when apptainer.network is relay. A folder's hosts add to those for all folders. All boxes share one home folder, so this keeps order between your folders and is not a wall between their boxes.</p>
 <p>The relay cannot tell reading from writing: a box can send what it reads to any host on the list that takes it. walls asks before it adds a preset that says so, or a host it does not know.</p>
 <p>Takes <code>NAME|HOST...</code>.</p>
 <table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
 <thead>
 <tr class="header">
 <th>Option</th>
@@ -909,6 +913,14 @@ Checks of walls, and where it keeps its files:
 <tr class="odd">
 <td><code>-y, --yes</code></td>
 <td>Do not ask before allowing what data could be sent to.</td>
+</tr>
+<tr class="even">
+<td><code>--global</code></td>
+<td>Apply globally instead of to the current folder.</td>
+</tr>
+<tr class="odd">
+<td><code>--folder DIR</code></td>
+<td>Apply to the folder DIR instead of the current folder.</td>
 </tr>
 </tbody>
 </table>
@@ -969,8 +981,30 @@ Checks of walls, and where it keeps its files:
 <h4 class="anchored" data-anchor-id="walls-net-remove"><code>walls net remove</code></h4>
 <pre class="console"><code>walls net remove [OPTIONS] NAME|HOST...</code></pre>
 <p>Take a preset of hosts, or a host, off the list boxes reach.</p>
-<p>An entry that another preset on the list holds stays. A host can be given as it stands on the list (host:port).</p>
+<p>Off the list of the current folder, or with --global off the list for all folders. An entry that another preset on the list holds stays. A host can be given as it stands on the list (host:port).</p>
 <p>Takes <code>NAME|HOST...</code>.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Option</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>--global</code></td>
+<td>Apply globally instead of to the current folder.</td>
+</tr>
+<tr class="even">
+<td><code>--folder DIR</code></td>
+<td>Apply to the folder DIR instead of the current folder.</td>
+</tr>
+</tbody>
+</table>
 </section>
 </section>
 <section id="walls-permissions" class="level3">

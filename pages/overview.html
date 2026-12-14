@@ -281,7 +281,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h2 class="anchored" data-anchor-id="claude-code">Claude Code</h2>
 <p><code>walls</code> is made to run Claude Code safely. If you add the line below to your <code>~/.bashrc</code>, <code>claude</code> always runs inside <code>walls</code>:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="bu">alias</span> claude=<span class="st">'srun -t 7-00:00:00 --mem-per-cpu 8G -J claude-$(basename `pwd`)-$(date +"%F-%H:%M:%S") --pty walls -- claude'</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>Replace <code>claude</code> with <code>pixi run claude</code> to run <code>claude</code> in a pixi environment defined in the folder. To run your walled <code>claude</code> under a particular Slurm account, run <code>SLURM_ACCOUNT=account-name claude</code>, or add <code>export SLURM_ACCOUNT=account-name</code> to your <code>~/.bashrc</code>.</p>
+<p>Replace <code>claude</code> with <code>pixi run claude</code> to run <code>claude</code> in a pixi environment defined in the folder. To run your walled <code>claude</code> under a particular Slurm account, run <code>SLURM_ACCOUNT=account-name claude</code>, or add <code>export SLURM_ACCOUNT=account-name</code> to your <code>~/.bashrc</code>. The box can read <code>SLURM_ACCOUNT</code>, so Claude can tell which account it runs under. Jobs that Claude submits from the box do not follow it: they use the account in the setting <code>slurm.account</code>.</p>
 <section id="what-claude-is-told-about-the-box" class="level3">
 <h3 class="anchored" data-anchor-id="what-claude-is-told-about-the-box">What Claude is told about the box</h3>
 <p>Claude in a box knows that it is in one. walls puts a short file where Claude Code reads instructions for every session (<code>/etc/claude-code/CLAUDE.md</code> in the box). It says that this is a walls box and that <code>/walls/info/info.txt</code> holds what the box allows. That file is written at each start from the settings in force: which folders can be written, which hosts can be reached, whether Slurm commands work, why <code>git push</code> does not, and the command you would run on the host to allow more. So Claude can tell you “this needs the <code>github</code> preset: <code>walls net allow github</code>” instead of trying one thing after another.</p>
@@ -290,7 +290,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>A few things to know:</p>
 <ul>
 <li>Nothing is written to your project or your real home, and a Claude that you run outside a box is told nothing.</li>
-<li>The file tells Claude that lifting a limit is your decision, and that commands starting with <code>walls</code> are yours to run, outside the box. Read a command before you run it because Claude asked: <code>walls net allow HOST</code> opens a host to every box of every folder, and <code>walls net log</code> shows what a box really asked for.</li>
+<li>The file tells Claude that lifting a limit is your decision, and that commands starting with <code>walls</code> are yours to run, outside the box. Read a command before you run it because Claude asked: <code>walls net allow HOST</code> opens a host to every box started in the folder you run it in (with <code>--global</code>: every box of every folder), and <code>walls net log</code> shows what a box really asked for.</li>
 <li>The box of a Slurm job gets a text of its own.</li>
 <li>Every box has <code>WALLS_BOX=1</code> in its environment, for scripts and other agents.</li>
 <li>An image that brings its own <code>/etc/claude-code</code> has it covered. To leave it alone, or to tell Claude nothing: <code>walls config set claude.instructions false --global</code> (or <code>--folder DIR</code>). <code>/walls/info</code> is in the box either way.</li>
@@ -325,27 +325,28 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="the-permissions-menu" class="level2">
 <h2 class="anchored" data-anchor-id="the-permissions-menu">The permissions menu</h2>
-<p><code>walls permissions</code> shows the common settings as lists to move in, instead of commands to learn:</p>
+<p><code>walls permissions</code> shows what a box started in the current folder may do, as lists to move in: the network it reaches, the folders it reads and writes, the Slurm jobs it may submit and the variables of your shell it is handed. It holds the settings of permissions only; how a box looks, which image it runs and where walls keeps its files are set with <code>walls config</code> (<a href="settings.html">Settings</a>).</p>
 <pre><code>Permissions for box in myproject:
 
 &gt; Network      only the hosts on the list: claude, python, conda   →
   Folders      the folder a box is started in, and 0 more          →
   Slurm jobs   off                                                 →
-  All settings                                                     →
+  Variables    10 of your shell's variables are handed to a box    →
 
   * Show what a box started here is allowed
   * Show what was refused
 
-↑↓ move   Enter choose   → open   ← quit</code></pre>
-<p>The arrow keys move, Enter chooses, the right arrow opens what a row leads to and the left arrow goes back. The menu has the screen to itself: only the list you can act on is in sight. When you choose something that runs a command, the ordinary screen comes back with the command and what it printed, and Enter returns to the menu. After you quit, the terminal shows those commands and nothing of the menu. A row that holds a setting shows what holds now: <code>(x)</code> marks the one of several that counts, <code>[x]</code> what is switched on. Rows that do something else are a block of their own, each with a <code>*</code>. The network, for example, is one of three, and the third leads to its list:</p>
-<pre><code>Network of a box
-What a box reaches. It can also send data to every host it reaches.
+↑↓ move   Enter choose   → open   q quit</code></pre>
+<p>The arrow keys move, Enter chooses, the right arrow opens what a row leads to, the left arrow goes back and <code>q</code> quits (the left arrow does not quit). The last line of the screen says what the keys do on the row the cursor is on. The cursor stays on its row when a list changes. A row that is dim cannot be chosen: it is built in, or set for all folders. The menu has the screen to itself: only the list you can act on is in sight. When you choose something that runs a command, the ordinary screen comes back with the command and what it printed, and Enter returns to the menu. After you quit, the terminal shows those commands and nothing of the menu. A row that holds a setting shows what holds now: <code>(x)</code> marks the one of several that counts, <code>[x]</code> what is switched on. Rows that do something else are a block of their own, each with a <code>*</code>. The network, for example, is one of three, and the third leads to its list:</p>
+<pre><code>Network
+What a box reaches. It can also send data to every host it reaches. With only the hosts on
+the list, a job the box submits to Slurm has no network.
 
   ( ) Same network as this machine
   ( ) No network
 &gt; (x) Only the hosts on the list   (claude, python, conda)   → edit the list</code></pre>
 <pre><code>Hosts on the list
-A box reaches the hosts ticked here, and can also send data to them.
+A box started in this folder reaches the hosts ticked here, and can also send data to them.
 
 &gt; [x] claude  Claude Code itself
   [x] python  Python packages (PyPI)
@@ -356,14 +357,32 @@ A box reaches the hosts ticked here, and can also send data to them.
   * Add another host
   * Show the list in full (walls net list)</code></pre>
 <p>A preset is a group of hosts. When only some of them are allowed, the preset shows <code>[-]</code> and its hosts are listed under it, each with its own box, so you can see what the rest is before you allow it:</p>
-<pre><code>  [-] claude  Claude Code itself   2 of its 4 hosts are allowed; this row allows the rest
+<pre><code>  [-] claude  Claude Code itself   2 of its 4 hosts allowed; this row allows the rest
       [x] api.anthropic.com
       [x] claude.ai
       [ ] downloads.claude.ai   a box asked for it
       [ ] platform.claude.com</code></pre>
+<p>Before a host or a preset is allowed, the menu asks on a screen of its own. It says what allowing it risks, in a text of its own for each preset and a general one for a host walls does not know, and you choose between yes and no with the arrow keys. The cursor starts on No:</p>
+<pre><code>Allow zenodo.org?
+
+walls does not know zenodo.org. A box can send data to every host it reaches:
+once this one is allowed, anything Claude can read in a box could be sent
+there. If Claude asked for it, text it read (a web page, a README, a package)
+may have told it to. Allow it only if you know the site, its name is spelled
+right, and the work needs it.
+
+It counts for boxes started in this folder (/home/you/project), from their next start.
+
+==============================================================================
+  * Yes, I know zenodo.org and that having Claude connect to it is in my best
+    interest.
+&gt; * No, do not allow zenodo.org
+==============================================================================</code></pre>
 <p>A host that a box asked for and did not get is listed there without a tick, so you do not have to copy its name. Claude chose that name, and Claude can be misled by text it reads: tick it only when you know the site, it is spelled right and the work needs it.</p>
+<p>Where the menu asks you to type something (a folder, a host, a number) and walls does not take what you typed, it says why and asks again; Enter alone cancels. Text is folded to the width of your terminal (at most 100 characters), and a text longer than the screen is shown a screen at a time: Enter for the next part, <code>q</code> for enough.</p>
 <p>Where there is no terminal, and with <code>walls permissions --numbers</code>, the same rows are numbered and a number and Enter chooses. Use <code>--numbers</code> if the arrow keys do not work in your terminal.</p>
-<p>Run it in a terminal outside the box. Everything it changes is changed by a <code>walls</code> command, which it shows before it runs it, so you can type the same later or put it in a script. A change that weakens the wall (a host or a preset on the list, no limits on the network, a folder a box can read or write, Slurm jobs on, a higher limit) is shown in full first, with the command, what it names and whether it is for this folder or all folders, and is made only after you type the word <code>yes</code>; taking a tick away needs no word. The sections below say what each setting means; <a href="settings.html">Settings</a> lists them all.</p>
+<p>Run it in a terminal outside the box. Everything it changes is changed by a <code>walls</code> command, which it shows before it runs it, so you can type the same later or put it in a script. A change that weakens the wall (a host or a preset on the list, no limits on the network, a folder a box can read or write, Slurm jobs on, a higher limit) is asked for first on a screen of its own, which says what it gives a box and shows the command, and you choose yes or no with the arrow keys (the cursor starts on No); taking a tick away is not asked for.</p>
+<p>The menu changes the permissions of the folder you run it in, and of no other: every change is written for that folder. What is set for all folders (by <code>walls setup</code>, or with <code>--global</code>) and what is built in is shown dim, marked “set for all folders” or “built in”, and cannot be chosen; <code>walls config</code> and <code>walls net</code> with <code>--global</code> change it. Choosing what holds already does nothing. The first change you make in a folder also puts the folder on walls’ record of walled folders (<code>walls config walled</code>), as starting a box in it would; opening the menu and looking records nothing. In a folder walls starts no box in, such as your home folder, the menu says so and ends. The sections below say what each setting means; <a href="settings.html">Settings</a> lists them all.</p>
 </section>
 <section id="network" class="level2">
 <h2 class="anchored" data-anchor-id="network">Network</h2>
@@ -373,12 +392,12 @@ A box reaches the hosts ticked here, and can also send data to them.
   2. Also Python and conda packages (PyPI, conda-forge, bioconda). Still no web pages, no GitHub.</code></pre>
 <p>Enter takes 2. Setup then asks separately whether boxes may reach GitHub; Enter says no.</p>
 <p>Either way a box reaches only the hosts on a list. Hosts for common work come in presets, so you do not have to know their names:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb18"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net list                <span class="co"># what boxes reach now, by preset</span></span>
-<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net list <span class="at">--presets</span>      <span class="co"># every preset, its hosts and what it opens</span></span>
-<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net allow github        <span class="co"># add a preset ...</span></span>
-<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net allow example.org   <span class="co"># ... or one host (https)</span></span>
-<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net remove github</span>
-<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net log <span class="at">--summary</span>       <span class="co"># what boxes asked for and did not get</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb19"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net list                <span class="co"># what boxes reach now, by preset</span></span>
+<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net list <span class="at">--presets</span>      <span class="co"># every preset, its hosts and what it opens</span></span>
+<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net allow github        <span class="co"># add a preset ...</span></span>
+<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net allow example.org   <span class="co"># ... or one host (https)</span></span>
+<span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net remove github</span>
+<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net log <span class="at">--summary</span>       <span class="co"># what boxes asked for and did not get</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 50%">
@@ -414,15 +433,15 @@ A box reaches the hosts ticked here, and can also send data to them.
 <p>Three things to know before you allow something:</p>
 <ul>
 <li><strong>The list cannot tell reading from writing.</strong> A box can send what it reads to any host on the list that takes it. The package presets hold download hosts only. <code>github</code> is different, and <code>walls net allow github</code> asks first: anything Claude can read in a box could be uploaded to any GitHub account. To publish your own work you do not need it: <code>walls push</code> does that from outside the box.</li>
-<li><strong>The list is for all folders.</strong> A host you allow while working on one project is reachable from every box, also one in a folder with other data.</li>
+<li><strong>A folder has its own hosts, on top of those for all folders.</strong> <code>walls net allow</code> and <code>walls permissions</code> allow a host for boxes started in the current folder; <code>walls net allow --global</code> and <code>walls setup</code> for boxes of all folders. This keeps order between your projects; it is not a wall between their boxes. All boxes share one home folder, so a program in one box can leave something behind that runs in a box of another folder and uses the hosts allowed there.</li>
 <li><strong>A box chooses what it asks for.</strong> <code>walls net log --summary</code> says what walls knows about each refused host and names a command only for presets. Claude can be misled by text it reads (a web page, a README, a package). Before you allow a site it asks for, check that you know the site and why the work needs it: <code>walls net allow</code> asks first for a host that walls does not know.</li>
 </ul>
 <p>If walls was set up before version 0.4.7, nothing was changed: a box still has the whole network of its host, including every service that listens on the host’s <code>localhost</code>, and every start says so in one line. <code>walls setup</code> asks once, or say it outright:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb19"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> setup <span class="at">--network</span> packages    <span class="co"># own | packages | all</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>Underneath are two global settings, <code>apptainer.network</code> (<code>host</code>, <code>none</code> or <code>relay</code>) and the list <code>network.allow</code>:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb20"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set apptainer.network none <span class="at">--global</span>     <span class="co"># no network in any box</span></span>
-<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set apptainer.network relay <span class="at">--global</span>    <span class="co"># only the hosts on the list</span></span>
-<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config get network.allow</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb20"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> setup <span class="at">--network</span> packages    <span class="co"># own | packages | all</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Underneath are two settings, <code>apptainer.network</code> (<code>host</code>, <code>none</code> or <code>relay</code>) and the list <code>network.allow</code>. Both can be set for all folders (<code>--global</code>) and for one folder, whose own kind of network counts in place of the one for all folders and whose own hosts add to theirs:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb21"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set apptainer.network none <span class="at">--global</span>     <span class="co"># no network in any box</span></span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set apptainer.network relay <span class="at">--global</span>    <span class="co"># only the hosts on the list</span></span>
+<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config get network.allow</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>With <code>none</code>, a box and the jobs it submits have no network at all. The Slurm commands in a box keep working.</p>
 <p>With <code>relay</code>, a box has no network either, but can make connections to the entries of <code>network.allow</code>, each a host and a port. walls runs a relay on the host for this and points the box’s proxy variables at it, so programs that use an HTTP proxy, such as <code>curl</code>, <code>pip</code> and Claude Code, work without change. Everything else is refused: other hosts, other ports, plain http, and whatever does not use the proxy (<code>ssh</code>, <code>git@</code> remotes, ftp and rsync downloads). Data that comes by ftp or rsync is fetched on the host and mounted read-only (<code>walls --ro FOLDER</code>).</p>
 <p><code>walls net allow</code> takes host names on port 443 only. An IP address or another port goes on the list with <code>walls config add network.allow HOST:PORT --global</code>; an address is connected to as it stands, also one of the machine itself, so add one only when you know what listens there.</p>
@@ -438,9 +457,9 @@ A box reaches the hosts ticked here, and can also send data to them.
 <section id="slurm-access" class="level2">
 <h2 class="anchored" data-anchor-id="slurm-access">Slurm access</h2>
 <p>By default, a box cannot reach Slurm. With <code>--slurm</code>, walls gives it controlled access:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb21"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> <span class="at">--slurm</span> <span class="at">--</span> claude                    <span class="co"># this once</span></span>
-<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.enabled true        <span class="co"># always, for this folder</span></span>
-<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.account myproject   <span class="co"># the account jobs are charged to</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb22"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> <span class="at">--slurm</span> <span class="at">--</span> claude                    <span class="co"># this once</span></span>
+<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.enabled true        <span class="co"># always, for this folder</span></span>
+<span id="cb22-3"><a href="#cb22-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.account myproject   <span class="co"># the account jobs are charged to</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The box then has <code>sbatch</code>, <code>squeue</code>, <code>scancel</code>, <code>sacct</code>, <code>sinfo</code> and <code>scontrol show job</code>. They pass each request to walls outside the box, which checks it, refuses any option it does not know, and submits the job itself. A job runs in a box of its own on the compute node, with the same folders mounted as the box that submitted it, so it can write only where that box could. A job has no Slurm access of its own.</p>
 <p>The limits are deliberately small by default. Raise them per folder, on the host:</p>
 <table class="caption-top table">
@@ -499,8 +518,8 @@ A box reaches the hosts ticked here, and can also send data to them.
 </tr>
 </tbody>
 </table>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb22"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.max_time 04:00:00</span>
-<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.max_mem 16G</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb23"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.max_time 04:00:00</span>
+<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.max_mem 16G</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>A box keeps the limits it was started with: a changed setting applies to boxes started after the change.</p>
 <p><code>slurm.max_jobs</code> and <code>slurm.max_submissions_per_day</code> count what the boxes of one folder have submitted, so a folder with small limits is not held up by the jobs of another. Two settings cap all your folders together, and can only be set globally:</p>
 <table class="caption-top table">
@@ -679,13 +698,13 @@ day_ends=2026-12-11T00:00:00+00:00</code></pre>
 <section id="submitting-jobs-that-belong-together" class="level3">
 <h3 class="anchored" data-anchor-id="submitting-jobs-that-belong-together">Submitting jobs that belong together</h3>
 <p>Where several jobs must all be accepted or none, such as a baseline and a candidate, or a job and the one that depends on it, write one <code>sbatch</code> command line per line in a file and submit the file:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb24"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span> <span class="op">&gt;</span> gate.txt <span class="op">&lt;&lt;'END'</span></span>
-<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a><span class="st"># a baseline and a candidate, and a comparison when both are done</span></span>
-<span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --time=10 --mem=1G baseline.sh</span></span>
-<span id="cb24-4"><a href="#cb24-4" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --time=10 --mem=1G candidate.sh</span></span>
-<span id="cb24-5"><a href="#cb24-5" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --dependency=afterok:%1:%2 --wrap './compare.sh'</span></span>
-<span id="cb24-6"><a href="#cb24-6" aria-hidden="true" tabindex="-1"></a><span class="op">END</span></span>
-<span id="cb24-7"><a href="#cb24-7" aria-hidden="true" tabindex="-1"></a><span class="ex">sbatch</span> <span class="at">--parsable</span> <span class="at">--group</span> gate.txt</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb25"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span> <span class="op">&gt;</span> gate.txt <span class="op">&lt;&lt;'END'</span></span>
+<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a><span class="st"># a baseline and a candidate, and a comparison when both are done</span></span>
+<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --time=10 --mem=1G baseline.sh</span></span>
+<span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --time=10 --mem=1G candidate.sh</span></span>
+<span id="cb25-5"><a href="#cb25-5" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --dependency=afterok:%1:%2 --wrap './compare.sh'</span></span>
+<span id="cb25-6"><a href="#cb25-6" aria-hidden="true" tabindex="-1"></a><span class="op">END</span></span>
+<span id="cb25-7"><a href="#cb25-7" aria-hidden="true" tabindex="-1"></a><span class="ex">sbatch</span> <span class="at">--parsable</span> <span class="at">--group</span> gate.txt</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <pre><code>4071
 4072
 4073</code></pre>
