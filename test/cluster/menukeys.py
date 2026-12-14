@@ -9,6 +9,11 @@ at a time) that runs the menu of this source tree on a compute node, sends
 keys from here, and reads the screen and the settings file.  ``local``
 runs the same cases without srun.  No box is started and nothing is asked
 of the network.
+
+Beside the keys: a terminal that is not UTF-8 (``latin1``), the menu in a
+pane of ``tmux`` (a server of the test's own, ``tmux -L walls-test-PID``,
+with no configuration file read), and, with srun only, the job cancelled
+while a question is open (``cancel``; by its job id).
 """
 
 from __future__ import annotations
@@ -55,21 +60,21 @@ def reset() -> None:
     walls("net", "remove", "python", "conda", "github", "claude")
 
 
-def start() -> T.Menu:
+def start(environ: dict) -> T.Menu:
     here = os.getcwd()
     os.chdir(proj)
     try:
-        menu = T.Menu([*SRUN, *PY, "permissions"], env, start=600)
+        menu = T.Menu([*SRUN, *PY, "permissions"], environ, start=600)
     finally:
         os.chdir(here)
     menu.until("Show what was refused")
     return menu
 
 
-def case(name: str):
+def case(name: str, environ: dict = env):
     def wrap(fn):
         reset()
-        menu = start()
+        menu = start(environ)
         try:
             ok, said = fn(menu)
         except AssertionError as exc:
@@ -167,6 +172,111 @@ def _(menu):
     menu.send(b"\x03")
     return menu.out.rstrip().endswith(b"\x1b[?1049l"), "the ordinary screen is back"
 
+
+def latin1() -> str:
+    """A locale of this machine that is not UTF-8, or '' when it has none."""
+    names = subprocess.run(["locale", "-a"], capture_output=True, text=True, errors="replace").stdout.split()
+    for name in names:
+        if name.lower().replace("-", "").endswith(("iso88591", "iso885915")):
+            return name
+    return ""
+
+
+if latin1():
+    @case("latin1", dict(env, LANG=latin1(), LC_ALL=latin1(), PYTHONUTF8="0", PYTHONCOERCECLOCALE="0"))
+    def _(menu):
+        """A terminal that is not UTF-8: no character outside ASCII is written, and the keys do the same."""
+        ok, said = walk(menu, lambda keys: [menu.send(key) for key in keys])
+        plain = all(byte < 128 for byte in menu.out)
+        return ok and plain and b"-> edit the list" in menu.out, f"{said}, ASCII only: {plain}"
+else:
+    print("RESULT       latin1   not run: no locale that is not UTF-8 on this machine", flush=True)
+
+
+if not local:
+    @case("cancel")
+    def _(menu):
+        """The job is cancelled while a question is open: nothing is written, and the terminal is put back."""
+        menu.send(RIGHT, DOWN, DOWN, ENTER, then=PAUSE)
+        menu.send(ENTER, RIGHT, DOWN, ENTER, then="No, do not allow them")
+        jobs = subprocess.run(["squeue", "-h", "-u", os.environ["USER"], "-n", "walls-menukeys", "-o", "%i"],
+                              capture_output=True, text=True).stdout.split()
+        assert len(jobs) == 1, f"expected one test job, found {len(jobs)}"
+        subprocess.run(["scancel", jobs[0]], check=True)
+        for _ in range(600):                                  # until srun has ended
+            pid, _status = os.waitpid(menu.pid, os.WNOHANG)
+            if pid:
+                break
+            if not menu.read(0.1):
+                time.sleep(0.1)
+        listed, kind = value("network.allow"), value("apptainer.network")
+        ok = bool(pid) and "pypi" not in listed and kind == "relay"
+        return ok, f"srun ended: {bool(pid)}, python on the list: {'pypi' in listed}, settings read: network {kind}"
+
+
+def in_tmux() -> None:
+    """The walk in a pane of tmux: keys by ``send-keys``, the screen by ``capture-pane``."""
+    import shlex
+    import shutil
+
+    name = "tmux"
+    if not shutil.which("tmux"):
+        print(f"RESULT       {name:8} not run: no tmux on this machine", flush=True)
+        return
+    reset()
+    sock = f"walls-test-{os.getpid()}"
+
+    def tmux(*args: str) -> str:
+        return subprocess.run(["env", "-u", "TMUX", "tmux", "-L", sock, "-f", "/dev/null", *args], env=env, cwd=proj,
+                              capture_output=True, text=True).stdout
+
+    def screen() -> str:
+        return tmux("capture-pane", "-p", "-t", "m")
+
+    def until(text: str, wait: float = 600) -> str:
+        end = time.time() + wait
+        while time.time() < end:
+            if text in screen():
+                time.sleep(0.2)
+                return screen()
+            time.sleep(0.2)
+        raise AssertionError(f"{text!r} did not appear in the pane:\n{screen()[-1500:]}")
+
+    def keys(*names: str, then: str) -> str:
+        for key in names:
+            tmux("send-keys", "-t", "m", key)
+            time.sleep(0.1)
+        return until(then)
+
+    ok, said = False, ""
+    try:
+        tmux("new-session", "-d", "-s", "m", "-x", "100", "-y", "40", "bash", "--norc", "--noprofile")
+        line = " ".join(shlex.quote(part) for part in [*SRUN, *PY, "permissions"])
+        tmux("send-keys", "-t", "m", f"{line}; echo ended $?", "Enter")
+        first = until("Show what was refused")
+        alone = first.lstrip("\n").startswith("Permissions for box in proj:")
+        keys("Right", "Down", "Down", "Enter", then=PAUSE)
+        keys("Enter", "Right", "Down", "Enter", then="No, do not allow them")
+        time.sleep(0.7)      # keys in the first half second of the question are dropped
+        keys("Up", "Enter", then=PAUSE)
+        hosts = keys("Enter", then="> [x] python")
+        arrows = "\u2191\u2193 move" in hosts                           # the terminal in the pane is UTF-8
+        limited, listed = value("apptainer.network"), value("network.allow")
+        keys("Left", "Left", then="Show what was refused")
+        last = keys("q", then="ended 0")
+        kept = "$ walls net allow python" in last and "Hosts on the list" not in last
+        ok = limited == "relay" and "pypi.org:443" in listed and alone and kept and arrows
+        said = (f"network {limited}, python on the list: {'pypi.org:443' in listed}, menu alone on its screen: {alone}, "
+                f"commands in sight afterwards: {kept}")
+    except AssertionError as exc:
+        said = str(exc)[-600:]
+    finally:
+        tmux("kill-server")                                              # the test's own server, by its socket
+    results.append(ok)
+    print(f"RESULT {'local' if local else 'srun '} {name:8} {'holds' if ok else 'FAILS'}  {said}", flush=True)
+
+
+in_tmux()
 
 print("ALL HOLD" if results and all(results) else "SOMETHING FAILS", flush=True)
 sys.exit(0 if results and all(results) else 1)

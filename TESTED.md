@@ -1622,3 +1622,14 @@ a set 0.4 s after the start, before walls had its handlers, and used a
 Python as the box, which ends with 1 when interrupted while starting. It
 now waits for the handlers and uses `sleep`: 48 runs of it at once passed,
 and eight runs of the whole suite at once (3.10 and 3.9) passed.
+
+`walls permissions` in three more terminals (2026-12-14,
+`test/cluster/menukeys.py`, local and through `srun --pty`, 11 cases, all
+hold). With a locale that is not UTF-8 (`da_DK.iso885915`) the walk does the
+same and every byte written is ASCII (`->` for the arrow). In a pane of
+`tmux` (a server of the test's own, no configuration read; with srun inside
+the pane) the walk does the same, the menu has the pane to itself and the
+commands are in sight afterwards. With the job cancelled by `scancel` while
+the question about the hosts of python was open, srun ended, the terminal
+was put back, nothing was added to the list and the settings were read as
+before. No test job was left.
