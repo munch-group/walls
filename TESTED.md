@@ -5,7 +5,7 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
-## 2026-12-12: a box with the network relay (RELAY-PLAN.md, step 4)
+## 2026-12-12: a box with the network relay (step 4 of the relay's plan)
 
 `python test/cluster/relay.py DIR` on a compute node (which reaches the
 internet through the site's proxy only), with `WALLS_UNFINISHED_RELAY=1`,
@@ -1027,7 +1027,7 @@ be passed into boxes (plan C21).
 
 ### Slurm access: findings of the third review that are not fixed (2026-12-07)
 
-Details are in `SLURM-PLAN.md` section 8. The fixes made after that review
+Details were in section 8 of the Slurm plan (removed 2026-12-14, in the history). The fixes made after that review
 are covered by unit tests only, except the reordered start of a job's shell
 and the refusal of arguments with line breaks, which were also run for real.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A box with the network relay, for real (RELAY-PLAN.md, step 4).
+"""A box with the network relay, for real.
 
     srun -t 30 ... python test/cluster/relay.py DIR     # on a compute node
 

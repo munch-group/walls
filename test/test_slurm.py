@@ -1193,7 +1193,7 @@ def test_shim_base64_matches_python(tmp_path):
 
 
 # --------------------------------------------------------------------------
-# Limits a box can read (LIMITS-PLAN.md), phase 0: fixes it depends on
+# Limits a box can read, phase 0: fixes it depends on
 # --------------------------------------------------------------------------
 
 def _answer_sbatch(b, args, script=SCRIPT, cwd="/proj", env=(("A", "1"),)):

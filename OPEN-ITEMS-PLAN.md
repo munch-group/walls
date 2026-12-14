@@ -11,7 +11,7 @@ fix now (A), run for real (B), build (C).
 
 Rules for the work: one commit per step on `main`, never push. After each
 step the entry is removed from `OPEN-ITEMS.md`, or cut down to what is still
-open. `LIMITS-PLAN.md` section 7 stays closed. A C step that changes what
+open. Section 7 of the limits plan (`LIMITS-PLAN.md`, removed 2026-12-14, in the history) stays closed. A C step that changes what
 happens at a launch or in the broker adds a `test/cluster` script that shows
 it for real; the commit names it. "One commit per step" means one commit
 per part for the large steps: C1 (record and seeding; the `walls config`
@@ -558,7 +558,7 @@ The questions as they were asked:
   for git run on the host; with them all clauses of "what is left out",
   the one-line `scontrol` output, the `--wait` polling interval, and the
   front end without an equally safe box.
-- **E5.** Delete "Module name". Correct `SLURM-PLAN.md` section 8 (the lock
+- **E5.** Delete "Module name". Correct section 8 of the Slurm plan (`SLURM-PLAN.md`, removed 2026-12-14, in the history) (the lock
   has a timeout now).
 - **E6.** Delete "Placeholder author" (done on 2026-12-11). "Conda channel"
   is marked as yours (D13).
@@ -901,7 +901,7 @@ installs or replaces your installed walls.
   already `started` and the job could not be read: answered as a normal
   submission, with a warning on stderr that the limits could not be
   checked. Claim `started` and the job read and over a limit: cancelled,
-  `unknown` as today. The new rows go into the table of `LIMITS-PLAN.md`
+  `unknown` as today. The new rows go into the table of `LIMITS-PLAN.md` (removed 2026-12-14, in the history)
   3.2. Stated as not looked at by the read-back: partition, account, QOS,
   generic resources, and memory forms it cannot parse. Check: the stand-in
   runs of B1 again.
@@ -1019,7 +1019,55 @@ installs or replaces your installed walls.
   launch. Check: an image with glibc 2.34 on this host. Shared libraries:
   `walls doctor --libs` runs the loader's listing in a box, never on the
   host. Report only.
-- **C22. The network relay** *(plan written and reviewed 2026-12-11, `RELAY-PLAN.md`; put off by the owner on 2026-12-12, to be built later)* (D6c: a plan of its own, with review; nothing
+- **C22. The network relay** *(built, reviewed and run for real 2026-12-12; its plan, `RELAY-PLAN.md`, was removed on 2026-12-14 and is in the history. Kept from it, here: the owner's decisions of 2026-12-13 and what the relay does not protect against. Where the text of this step differs from the decisions, the decisions hold.)*
+
+  | | Decision |
+  |---|---|
+  | R1 | Build it |
+  | R2 | Plain http is refused |
+  | R3 | No wildcards |
+  | R4 | The list is empty until the owner fills it |
+  | R5 | No network in the box of a job that a relay box submits. The section "Jobs" above and step 3 are not built |
+  | R6 | Falls away with R5 |
+  | R7 | Through the site's proxy when one is set; no fallback to a direct connection |
+  | R8 | `relay` is refused in a box that shares the host's processes |
+
+  Changed while building: the folder mounted in the box has two parts, as
+  the Slurm broker's has: `/walls/net/run` with the socket and nothing else,
+  and `/walls/net/bin` with `walls-net`, both read-only. `walls-net` is a
+  perl program, since perl is what an image is known to have.
+
+  The plan made `apptainer.network` and `network.allow` settings for all folders only: all boxes shared one box home, so a looser rule for one folder was a looser rule for all. Changed 2026-12-14 by the owner's choice (0.4.11): both can be set for one folder, whose hosts add to those for all folders, so that `walls permissions` changes the current folder only. The help and the guide say that a folder's list keeps order between projects and is not a wall between their boxes.
+
+  What stays possible for a box (not protected):
+
+  - **Sending your files away.** The list stops a box from reaching your own
+    services and the site's machines. It does not stop it from sending away
+    what it can read. A box that may reach `api.anthropic.com` can send it
+    anything, under an account and key of someone else's too. A box that may
+    reach a storage or CDN name (the hosts an installer downloads from are
+    such names) can upload to anybody's bucket there. A box that may reach
+    `github.com:443` can read any public repository and, with a token it
+    found, write to one. The list says where to, not what and not to whom.
+  - **Machines of the site through the proxy.** See "Onward": on the proxy
+    path the relay does not see the address a name resolves to.
+  - **Hosts behind one name.** A name on the list is whatever its DNS says,
+    and a large service behind one name (a CDN, a cloud front end) is all
+    reachable under it, including other customers' sites on the same name
+    where the service routes by a header the box controls inside TLS.
+  - **The proxy's own view.** The site's proxy sees the names the relay asks
+    for, as it does today.
+  - **The Slurm broker.** It is a socket file like the relay's and is not
+    affected. A box with Slurm access and `relay` still submits jobs; their
+    boxes follow the same rule.
+  - **A box that shares the host's processes** (`--no-private-pid`) can
+    signal the relay as it can signal walls. Whether it can read the relay's
+    memory or environment (where a proxy login would be) was not tried for a
+    relay; B3 found environments of host processes unreadable from such a
+    box here, on this kernel and setting. Proposed (R8): `relay` is refused
+    with a shared process namespace, as Slurm access is.
+
+  The step as it was written before the plan: (D6c: a plan of its own, with review; nothing
   built before you have seen it). It must cover job boxes (no walls process
   is their parent); the socket in a per-box run folder on node-local
   storage; a target fixed by the host's configuration; hosts without a

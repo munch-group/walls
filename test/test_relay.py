@@ -1,4 +1,4 @@
-"""The network relay: apptainer.network = relay and network.allow (RELAY-PLAN.md)."""
+"""The network relay: apptainer.network = relay and network.allow."""
 
 from __future__ import annotations
 

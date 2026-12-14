@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What a box is told about itself, for real (INFO-PLAN.md).
+"""What a box is told about itself, for real.
 
     srun -t 30 ... python test/cluster/info.py DIR [CLAUDE_HOME [IMAGE]]    # on a compute node
 

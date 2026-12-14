@@ -18,7 +18,8 @@ box cannot change it:
 - A proxy login stays here and never reaches the box.
 
 What this does not do is stop a box from sending what it can read to a host
-on the list.  See ``RELAY-PLAN.md`` for the design and its limits.
+on the list.  ``OPEN-ITEMS-PLAN.md``, step C22, lists what else stays
+possible for a box and what the owner decided.
 """
 
 from __future__ import annotations
