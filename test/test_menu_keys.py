@@ -133,7 +133,7 @@ def test_moving_ticking_and_leaving(at) -> None:
     time.sleep(0.7)      # keys in the first half second of the question are dropped
     assert asked.startswith("Allow the hosts of 'python'?\n") and "$ walls" not in asked   # a screen of its own
     assert "Anyone can publish a package on PyPI." in asked and "It allows: files.pythonhosted.org, pypi.org" in asked
-    rule = "=" * 78
+    rule = "=" * 99                                                                    # as wide as the text
     framed = re.search(rf"\n\n{rule}\n(.*)\n{rule}\n", asked, re.S)                 # stands out; starts on No
     assert re.sub(r"\s+", " ", framed.group(1)) == (
         " * Yes, I know these 2 hosts and that having Claude connect to them is in my best interest. "
@@ -145,7 +145,7 @@ def test_moving_ticking_and_leaving(at) -> None:
     time.sleep(0.8)                                                                    # dropped, nothing allowed
     assert cfg()["network"]["allow"] == [] and "No, do not allow them" in m.screen()
     said = m.send(UP, ENTER, then=PAUSE)                                               # Yes, chosen in sight
-    assert "$ walls net allow python" in said and "added to network.allow for " in said
+    assert "$ walls net allow python" in said and "added to network.allow" in said
     assert "$ walls config set apptainer.network" in said                     # what was done stays in sight
     assert set(cfg()["network"]["allow"]) == {"pypi.org:443", "files.pythonhosted.org:443"}
     m.send(UP, DOWN, b"x")                                                             # only Enter goes on
@@ -282,3 +282,23 @@ def test_the_cursor_stays_on_its_row_and_what_holds_already_does_nothing(at) -> 
     m.send(LEFT, then="Show what was refused")
     last = m.send(b"q")
     assert m.close() == 0 and "$ walls config add shell.env_pass -- LANG" in last and PAUSE not in last
+
+
+def test_in_a_narrow_terminal_rows_and_text_are_folded_not_cut(at) -> None:
+    m = at(size=(40, 60))
+    m.until("Show what was refused")
+    m.send(RIGHT, then="Network\n")
+    m.send(DOWN, DOWN, RIGHT, then="Hosts on the list")
+    lines = m.screen().splitlines()
+    assert max(len(ln) for ln in lines) <= 59
+    row = next(i for i, ln in enumerate(lines) if "[ ] conda" in ln)
+    assert "Anaconda's own)" in lines[row] + lines[row + 1]                             # whole, on two lines
+    assert lines[row + 1].startswith(" " * 6) and not lines[row + 1].startswith("  [")  # under its own words
+    asked = m.send(DOWN, DOWN, ENTER, then="No, do not allow them").splitlines()
+    assert max(len(ln) for ln in asked) <= 59 and "=" * 59 in asked
+    yes = next(i for i, ln in enumerate(asked) if "* Yes, I know these 4 hosts" in ln)
+    assert asked[yes + 1].startswith("    ") and "interest." in asked[yes + 1] + asked[yes + 2]
+    time.sleep(0.7)
+    m.send(ENTER, then="> [ ] conda")
+    m.send(LEFT, LEFT, b"q")
+    assert m.close() == 0

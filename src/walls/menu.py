@@ -62,6 +62,10 @@ POPUP_WAIT = 0.5
 #: A variable with one of these in its name is said to look like a login before it is handed to a box.
 SECRET_WORDS = ("TOKEN", "KEY", "SECRET", "PASS", "CREDENTIAL", "AUTH", "COOKIE")
 
+#: The width text is folded to when the terminal's cannot be detected, and the most it is folded to.
+WRAP_DEFAULT = 80
+WRAP_MAX = 100
+
 #: Titles of screens of one setting that the first screen names otherwise.
 TITLES = {"shell.env_pass": "Variables"}
 
@@ -274,11 +278,39 @@ def _safe(text: object) -> str:
     return "".join(c if c.isprintable() else "?" for c in str(text))
 
 
-def _say(text: str = "") -> None:
-    """Say *text* on the ordinary screen, where it stays."""
+def _width() -> int:
+    """The width text is folded to: the terminal's, at most `WRAP_MAX`; `WRAP_DEFAULT` when it cannot be detected."""
+    columns = shutil.get_terminal_size((0, 0)).columns
+    return max(min(columns - 1, WRAP_MAX), 20) if columns > 0 else WRAP_DEFAULT
+
+
+def _fold(text: str, width: int, hang: int = 0, whole_words: bool = False) -> List[str]:
+    """*text* as lines of at most *width*, broken between words; lines that go on are set in by *hang*.
+
+    With *whole_words* a word longer than a line is left whole (a path or
+    a command to copy); without, it is broken, so that no line is longer
+    than the screen is wide.
+    """
+    return textwrap.wrap(text, max(width, 20), subsequent_indent=" " * hang, break_on_hyphens=False,
+                         break_long_words=not whole_words) or [""]
+
+
+def _say(text: str = "", hang: Optional[int] = None) -> None:
+    """Say *text* on the ordinary screen, where it stays, folded to the width of the terminal.
+
+    Lines that go on are set in like the line they belong to, or by *hang*.
+    A command (``$ walls ...``) is left as it is, to copy.
+    """
     _own_screen(False)
     _Mode.said = True
-    click.echo(text)
+    width = _width()
+    for line in text.split("\n"):
+        if len(line) <= width or line.lstrip().startswith("$ "):
+            click.echo(line)
+            continue
+        lead = len(line) - len(line.lstrip(" "))
+        for part in _fold(line, width, lead if hang is None else hang, whole_words=True):
+            click.echo(part)
 
 
 def _discard_typed_ahead() -> None:
@@ -332,8 +364,8 @@ def _paint(text: str, bold: bool = False, dim: bool = False) -> str:
     return f"\x1b[{'1' if bold else '2'}m{text}\x1b[0m"
 
 
-def _body(rows: Sequence[Row]) -> List[Tuple[str, Optional[int]]]:
-    """The rows as lines without their first column: ``(text, index of the row or None)``.
+def _body(rows: Sequence[Row]) -> List[Tuple[str, Optional[int], int]]:
+    """The rows as lines without their first column: ``(text, index of the row or None, where its words start)``.
 
     Rows that do something are set apart from rows that hold state by one
     empty line.
@@ -341,19 +373,23 @@ def _body(rows: Sequence[Row]) -> List[Tuple[str, Optional[int]]]:
     marked = any(r.mark for r in rows)
     arrow = "\u2192" if "utf" in (getattr(sys.stdout, "encoding", "") or "").lower() else "->"
     opens = [len(r.label) + (len(r.note) + 3 if r.note else 0) for r in rows if r.open and r.kind != "action"]
-    pad = min(max(opens, default=0), 60)
-    out: List[Tuple[str, Optional[int]]] = []
+    widest = max((len(r.open_label) for r in rows if r.open), default=0) + 12
+    pad = max(opens, default=0)
+    if pad + widest > _width():          # the arrows in one column only where every row has room for it
+        pad = 0
+    out: List[Tuple[str, Optional[int], int]] = []
     before: Optional[bool] = None
     for i, r in enumerate(rows):
         apart = r.kind == "action"
         if before is not None and apart != before:
-            out.append(("", None))
+            out.append(("", None, 0))
         before = apart
         line = "* " if apart else " " * r.indent + (r.mark or "   ") + " " if marked else ""
         said = _safe(r.label) + (f"   {_safe(r.note)}" if r.note else "")
         if r.open and _Mode.arrows:
-            said = f"{said:<{pad}}   {arrow}" + (f" {r.open_label}" if r.open_label else "")
-        out.append((line + said, i))
+            # kept with the last word when the row is folded: spaces that do not break, put right when drawn
+            said = f"{said:<{pad}}" + (f"   {arrow}" + (f" {r.open_label}" if r.open_label else "")).replace(" ", "\xa0")
+        out.append((line + said, i, len(line)))
     return out
 
 
@@ -373,25 +409,24 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
     assert _Mode.keys is not None
     keys = _Mode.keys
     size = shutil.get_terminal_size()
-    wide = max(size.columns - 1, 20)
+    wide = _width()
     utf = "utf" in (sys.stdout.encoding or "").lower()
     head = ["", _paint(title[:wide], bold=True)] if inline else [_paint(title[:wide], bold=True)]
     if popup is not None:
         head.append("")
     for paragraph in text:
-        head += [_paint(ln) for ln in textwrap.wrap(_safe(paragraph), min(wide, 78) if popup is not None else wide)
-                 or [""]]
+        head += [_paint(ln) for ln in _fold(_safe(paragraph), wide)]
     head.append("")
-    body = _body(rows)
+    body: List[Tuple[str, Optional[int]]] = []
     more: set = set()                    # lines of the body that go on from the line before
+    for said, i, hang in _body(rows):    # a long row goes on under its own words
+        for n, part in enumerate(_fold(said, wide - 2, hang) if i is not None else [said]):
+            if n:
+                more.add(len(body))
+            body.append((part.replace("\xa0", " "), i))
     if popup is not None:
-        rule, framed = "=" * min(wide, 78), []
-        for said, i in body:
-            for n, part in enumerate(textwrap.wrap(said, len(rule) - 2, subsequent_indent="  ") or [""]):
-                if n:
-                    more.add(len(framed) + 1)
-                framed.append((part, i))
-        body = [(rule, None), *framed, (rule, None)]
+        rule = "=" * wide
+        body, more = [(rule, None), *body, (rule, None)], {n + 1 for n in more}
     can = [i for i, r in enumerate(rows) if r.chosen_by]
     cur = popup if popup is not None else can[0] if can else -1
     if popup is None and title in _Mode.cursor:      # the row that was left, by what it says: rows come and go
@@ -433,7 +468,7 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
             else:
                 lines.append(_paint((("> " if i == cur and n not in more else "  ") + said)[:wide], bold=i == cur,
                                     dim=not rows[i].chosen_by))
-        lines += ["", *(_paint(ln, dim=True) for ln in textwrap.wrap(hint(), wide)[:2])]
+        lines += ["", *(_paint(ln, dim=True) for ln in _fold(hint(), wide)[:2])]
         sys.stdout.write(erase() + "\n".join(lines) + "\n")
         sys.stdout.flush()
         drawn = len(lines)
@@ -490,17 +525,17 @@ def _choose_numbers(title: str, text: Sequence[str], rows: Sequence[Row], back: 
         _say()
     numbered: List[Callable[[], Any]] = []
     marked = any(r.mark for r in rows)
-    for said, i in _body(rows):
+    for said, i, hang in _body(rows):
         if i is None:
             _say()
             continue
         row = rows[i]
-        said = said[2:] if row.kind == "action" else said
+        said, hang = (said[2:], 0) if row.kind == "action" else (said, hang)
         if not row.chosen_by:
-            _say(f"      {said}")
+            _say(f"      {said}", hang=6 + hang)
             continue
         numbered.append(row.chosen_by)
-        _say(f"  {len(numbered):>2}. {said}")
+        _say(f"  {len(numbered):>2}. {said}", hang=6 + hang)
         if row.act and row.open:
             numbered.append(row.open)
             words = (row.open_label or "open").capitalize()

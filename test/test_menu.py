@@ -28,6 +28,10 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     monkeypatch.setenv("WALLS_HOME", str(home / ".walls"))
     monkeypatch.delenv("WALLS_BOX", raising=False)
     monkeypatch.chdir(proj)
+    # what the screens say is tested unfolded (the paths of a test are long); the folding has tests of its own
+    from walls import menu as M
+    monkeypatch.setattr(M, "WRAP_MAX", 10000)
+    monkeypatch.setenv("COLUMNS", "10000")
     return {"home": home, "proj": proj}
 
 
@@ -502,3 +506,30 @@ def test_hosts_for_all_folders_are_shown_and_not_changed_in_the_menu(env: dict) 
     assert "$ walls net remove python" in out.output and allow() == before
 
 
+
+
+def test_text_is_folded_between_words_at_80_when_the_width_is_not_known(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    from walls import menu as M
+
+    monkeypatch.setattr(M, "WRAP_MAX", 100)
+    monkeypatch.delenv("COLUMNS")
+    assert M._width() == 80                                             # no terminal to ask
+    monkeypatch.setenv("COLUMNS", "60")
+    assert M._width() == 59
+    monkeypatch.setenv("COLUMNS", "300")
+    assert M._width() == 100                                            # not wider than reads well
+    monkeypatch.delenv("COLUMNS")
+    CliRunner().invoke(walls, ["config", "set", "apptainer.network", "relay", "--global"])
+    out = hosts(HOSTS["github"], "").output
+    lines = out.splitlines()
+    assert max(len(ln) for ln in lines if "$ walls" not in ln and str(env["proj"]) not in ln) <= 80
+    # a paragraph goes on at the margin of its first line, a row under its own words
+    at = next(i for i, ln in enumerate(lines) if ln.startswith("  github: GitHub takes uploads"))
+    assert lines[at + 1].startswith("  ") and not lines[at + 1].startswith("   ") and lines[at].endswith(("d", "e", "s", ",", "t"))
+    assert "".join(ln.strip() + " " for ln in lines[at:at + 6]).startswith("github: " + PR.PRESETS["github"].danger[:150])
+    row = next(i for i, ln in enumerate(lines) if "[ ] conda" in ln)
+    assert len(lines[row]) <= 80
+    monkeypatch.setenv("COLUMNS", "50")
+    lines = hosts().output.splitlines()
+    row = next(i for i, ln in enumerate(lines) if "[ ] conda" in ln)
+    assert max(len(ln) for ln in lines) <= 49 and lines[row + 1].startswith(" " * 10) and "Anaconda" in lines[row + 1]
