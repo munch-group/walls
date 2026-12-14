@@ -149,8 +149,8 @@ SETTINGS: Dict[str, Setting] = {
     "path.parents": Setting(
         "Whole folders around PATH folders",
         "A program in .../bin often needs the folder around it. That folder is made readable only when it is "
-        "one of these or lies in one: everything in it can be read in every box.",
-        "folders", _when_added("boxes can read everything in the new folders"), menu=False),
+        "one of these or lies in one: everything in it can be read in a box.",
+        "folders", _when_added("boxes can read everything in the new folders")),
     # --- slurm
     "slurm.enabled": Setting(
         "Slurm jobs from a box",
@@ -196,7 +196,7 @@ SETTINGS: Dict[str, Setting] = {
     "slurm.allow_shared_pid": Setting(
         "Slurm in a box that shares the machine's processes",
         "Such a box can signal the programs walls runs to keep the limits, so walls refuses it. true "
-        "allows it.", "advanced", _when_on("a box could get around the limits on jobs"), menu=False),
+        "allows it.", "advanced", _when_on("a box could get around the limits on jobs")),
     # --- shell
     "shell.import_aliases": Setting(
         "Your aliases in a box", "Brings the aliases of your shell into the box.", "shell",
@@ -253,8 +253,7 @@ SETTINGS: Dict[str, Setting] = {
         "Start a box that shares your session keyring",
         "walls refuses to start a box that it cannot give a keyring of its own. true starts it with "
         "yours, and a warning.",
-        "advanced", _when_on("a box could read keys in your session keyring, a Kerberos ticket for example"),
-        menu=False),
+        "advanced", _when_on("a box could read keys in your session keyring, a Kerberos ticket for example")),
     "push.allow_old_git": Setting(
         "walls push with an old git",
         "walls push refuses a git from before the security release of May 2024. true allows it, for a "

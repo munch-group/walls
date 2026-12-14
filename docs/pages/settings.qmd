@@ -20,7 +20,7 @@ Every setting of walls, generated from the table the program itself reads (`wall
 | `mounts.workdir` | `host` | Where the walled folder is in the box. host: at the same path as outside. Or a path, such as /work, to hide where the folder really is. Not in `walls permissions`. |
 | `path.mount_host_path` | `true` | Programs of this machine in a box. Makes the folders on your PATH readable in a box, so the programs you have outside work inside. |
 | `path.exclude` | `/bin, /sbin, /usr/*, /opt/apptainer*, /opt/singularity*` | PATH folders that are left out. Patterns of PATH folders that are not made readable in a box (the box has its own /bin and /usr). Not in `walls permissions`. |
-| `path.parents` | `~/.pixi` | Whole folders around PATH folders. A program in .../bin often needs the folder around it. That folder is made readable only when it is one of these or lies in one: everything in it can be read in every box. For all folders only. Not in `walls permissions`. |
+| `path.parents` | `~/.pixi` | Whole folders around PATH folders. A program in .../bin often needs the folder around it. That folder is made readable only when it is one of these or lies in one: everything in it can be read in a box. |
 
 ## Slurm jobs
 
@@ -63,14 +63,14 @@ Every setting of walls, generated from the table the program itself reads (`wall
 
 | Setting | Default | What it is |
 |---|---|---|
-| `slurm.allow_shared_pid` | `false` | Slurm in a box that shares the machine's processes. Such a box can signal the programs walls runs to keep the limits, so walls refuses it. true allows it. For all folders only. Not in `walls permissions`. |
+| `slurm.allow_shared_pid` | `false` | Slurm in a box that shares the machine's processes. Such a box can signal the programs walls runs to keep the limits, so walls refuses it. true allows it. |
 | `apptainer.private_pid` | `true` | A process list of its own for a box. Off: a box sees, and can signal, your processes on this machine. A limited network and Slurm need it on. Not in `walls permissions`. |
 | `apptainer.binary` | `auto` | The apptainer program. auto: found on PATH. Or its path. Not in `walls permissions`. |
 | `apptainer.extra_args` | `(none)` | More arguments for apptainer. Only arguments that cannot add a mount are taken. Not in `walls permissions`. |
 | `paths.home` | `~/.walls/home` | The home folder of boxes. What a box has as its home: shared by all boxes, and not your own home folder. For all folders only. Not in `walls permissions`. |
 | `paths.work` | `~/.walls/work` | The scratch folders of boxes. Where a box's /tmp is kept, per walled folder. For all folders only. Not in `walls permissions`. |
 | `paths.images` | `~/.walls/images` | Where images are kept. For all folders only. Not in `walls permissions`. |
-| `install.allow_writable` | `false` | Run walls from a folder a box can write. walls refuses to start a box when its own programs lie where a box can change them. true switches that off (for developing walls itself). For all folders only. Not in `walls permissions`. |
-| `launch.allow_shared_keyring` | `false` | Start a box that shares your session keyring. walls refuses to start a box that it cannot give a keyring of its own. true starts it with yours, and a warning. For all folders only. Not in `walls permissions`. |
+| `install.allow_writable` | `false` | Run walls from a folder a box can write. walls refuses to start a box when its own programs lie where a box can change them. true switches that off (for developing walls itself). Not in `walls permissions`. |
+| `launch.allow_shared_keyring` | `false` | Start a box that shares your session keyring. walls refuses to start a box that it cannot give a keyring of its own. true starts it with yours, and a warning. |
 | `push.allow_old_git` | `false` | walls push with an old git. walls push refuses a git from before the security release of May 2024. true allows it, for a system that patched its older git. For all folders only. Not in `walls permissions`. |
 

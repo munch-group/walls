@@ -217,7 +217,7 @@ def test_a_list_longer_than_the_terminal_is_shown_in_part(at) -> None:
     screen = "\n".join(m.screen().splitlines()[-14:])
     assert "    ..." in screen and "> [ ] Slurm jobs from a box" in screen and "Days a finished job" not in screen
     assert all(len(line) < 80 for line in m.screen().splitlines())                     # a long text is folded
-    m.send(UP, then=">     The account jobs are charged to: (empty)")
+    m.send(UP, then="> [ ] Slurm in a box that shares the machine's processes")
     screen = "\n".join(m.screen().splitlines()[-14:])
     assert "    ..." in screen and "Slurm jobs from a box" not in screen
     assert screen.count("Slurm jobs\n") == 1                                           # drawn over, not below
@@ -315,7 +315,7 @@ def test_in_a_narrow_terminal_rows_and_text_are_folded_not_cut(at) -> None:
 def test_a_text_longer_than_the_screen_is_shown_a_screen_at_a_time(at) -> None:
     m = at(size=(12, 50))                                                              # ten lines of text at a time
     m.until("q quit")
-    m.send(DOWN, DOWN, DOWN, DOWN, ENTER, then="q: enough")
+    m.send(DOWN, DOWN, DOWN, DOWN, DOWN, ENTER, then="q: enough")
     first = m.screen()
     assert "cannot mount" in first and "walls --dry-run" not in first and PAUSE not in first
     assert max(len(ln) for ln in first.splitlines() if "/" not in ln) <= 49             # folded; a path is left whole

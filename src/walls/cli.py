@@ -315,7 +315,7 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
         msg = str(exc)
         if msg == NO_PRIVATE_PID and broker is not None:
             msg += (" With Slurm access on, a box that shares the host's processes also needs "
-                    "'walls config set slurm.allow_shared_pid true --global', or start it with "
+                    "'walls config set slurm.allow_shared_pid true', or start it with "
                     "'walls --no-slurm'.")
         _fail(msg)
 
@@ -346,8 +346,9 @@ def _alone_note(alone: list) -> str:
     lines = ["walls: note: these folders on your PATH are in the box without the folder they lie in. "
              "A program there that needs files beside its bin folder will not work in the box:"]
     lines += [f"  {entry}" for entry, _parent in alone]
-    lines.append("To put a parent folder into every box, read-only and with all it holds: "
-                 "'walls config add path.parents FOLDER --global'. 'walls doctor' lists them again.")
+    lines.append("To put a parent folder into the boxes of this folder, read-only and with all it holds: "
+                 "'walls config add path.parents FOLDER' (with --global: of every folder). "
+                 "'walls doctor' lists them again.")
     return "\n".join(lines)
 
 
@@ -518,13 +519,12 @@ def _net_state(folder: object = _HERE) -> tuple:
     """
     from . import hostenv, selfcheck
 
-    why = selfcheck.install_problem(hostenv.checker(cwd=False), [],
-                                    allow=bool(_cfg()["install"]["allow_writable"]))
+    cfg = _cfg(os.getcwd() if folder is _HERE else folder)        # type: ignore[arg-type]
+    why = selfcheck.install_problem(hostenv.checker(cwd=False), [], allow=bool(cfg["install"]["allow_writable"]))
     if why:
         _fail(why)
     from . import presets as PR
 
-    cfg = _cfg(os.getcwd() if folder is _HERE else folder)        # type: ignore[arg-type]
     return cfg["apptainer"].get("network", "host"), PR.normal(cfg["network"]["allow"])
 
 
@@ -814,22 +814,14 @@ def _net_summary(entries: Sequence[dict]) -> List[str]:
 def permissions_command(numbers: bool) -> None:
     """Change what a box is permitted, in lists to move in and tick.
 
-    Network, folders, Slurm jobs and Claude Code, each as a short list
-    that shows what holds now: (x) for the one of several that counts,
-    [x] for what is on. The arrow keys move, Enter chooses, the right
-    arrow opens a list and the left arrow goes back. Every change is made
-    by the walls command that does it, which is shown, so it can be typed
-    again later. A change that weakens the wall takes the word 'yes'.
+    Network, folders, Slurm jobs, variables and the keyring, each as a
+    short list that shows what holds now: (x) for the one of several that
+    counts, [x] for what is on. The arrow keys move, Enter chooses, the
+    right arrow opens a list, the left arrow goes back and q quits. Every
+    change is for the current folder and is made by the walls command
+    that does it, which is shown, so it can be typed again later. A
+    change that weakens the wall is asked for first.
     """
-    from . import menu
-
-    menu.main(numbers=numbers)
-
-
-@walls.command("menu", hidden=True)
-@click.option("--numbers", is_flag=True)
-def menu_command(numbers: bool) -> None:
-    """The name 'walls permissions' had in 0.4.8."""
     from . import menu
 
     menu.main(numbers=numbers)

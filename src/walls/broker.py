@@ -572,7 +572,7 @@ SHARED_PID_REFUSAL = (
     "walls runs for it, such as the squeue that checks a job against the limits. Start the box "
     "where it gets a process namespace of its own (on a compute node: 'srun --pty walls'; with "
     "'--private-pid' if that was switched off), start it without Slurm access ('walls --no-slurm'), "
-    "or allow it: 'walls config set slurm.allow_shared_pid true --global'.")
+    "or allow it: 'walls config set slurm.allow_shared_pid true' (for boxes of this folder; with --global for all folders).")
 
 #: Where the probe reads the name of its process namespace.
 _READLINK = "/usr/bin/readlink"
@@ -3109,7 +3109,7 @@ def job_run(spec_dir: str) -> None:
         if spec.get("allow_shared_keyring") is not True:
             print("walls: could not give the job's box a session keyring of its own on this node, so the "
                   "job is not run: its box could read the keys of the job's session. To run such jobs "
-                  "anyway, set launch.allow_shared_keyring (global) before starting the box that submits.",
+                  "anyway, set launch.allow_shared_keyring before starting the box that submits.",
                   file=sys.stderr)
             sys.exit(1)
         print("walls: warning: could not give the job's box its own session keyring", file=sys.stderr)

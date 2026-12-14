@@ -440,7 +440,7 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
                         "share the keyring of your shell and could read the keys in it. "
                         + ("Boxes start anyway (launch.allow_shared_keyring is on)." if allowed else
                            "No box is started. To start boxes anyway: walls config set "
-                           "launch.allow_shared_keyring true --global")
+                           "launch.allow_shared_keyring true (for this folder; --global: for all)")
                         + " The checks that run a program of the image were left out."))
         for w in launch.warnings:
             # A folder of the host PATH that is left out is dealt with: a note.  Its programs are
@@ -473,8 +473,8 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
             for entry, parent in launch.path_alone:
                 out.append((None, f"host PATH: {entry} is in the box without the folder it lies in; programs "
                                   "there that need files beside bin will not work. To put the folder into "
-                                  f"every box, read-only with all it holds: walls config add path.parents "
-                                  f"{parent} --global"))
+                                  f"the boxes of this folder, read-only with all it holds: walls config add "
+                                  f"path.parents {parent} (--global: of every folder)"))
             out.append(_glibc_check(cfg, launch.image, launch.path_entries, probe=own))
         from . import broker  # imported here: only this check needs it
         out.append(broker.doctor_check(cfg, launch, app if own else None))

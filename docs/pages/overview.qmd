@@ -127,7 +127,7 @@ walls copies the branch into a clone of its own under `~/.walls/push`, which no 
 
 ## The permissions menu
 
-`walls permissions` shows what a box started in the current folder may do, as lists to move in: the network it reaches, the folders it reads and writes, the Slurm jobs it may submit and the variables of your shell it is handed. It holds the settings of permissions only; how a box looks, which image it runs and where walls keeps its files are set with `walls config` ([Settings](settings.html)).
+`walls permissions` shows what a box started in the current folder may do, as lists to move in: the network it reaches, the folders it reads and writes, the Slurm jobs it may submit, the variables of your shell it is handed and whether it may ever share your session keyring. It holds the settings of permissions only; how a box looks, which image it runs and where walls keeps its files are set with `walls config` ([Settings](settings.html)).
 
 ```
 Permissions for box in myproject:
@@ -136,6 +136,7 @@ Permissions for box in myproject:
   Folders      the folder a box is started in, and 0 more          →
   Slurm jobs   off                                                 →
   Variables    10 of your shell's variables are handed to a box    →
+  Keyring      a box never shares yours                            →
 
   * Show what a box started here is allowed
   * Show what was refused

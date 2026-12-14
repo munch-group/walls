@@ -22,8 +22,8 @@ standard library's, found before this code runs.  Start walls as ``walls``
 (an installed command), not as ``python -m walls`` in a folder a box has
 written to.
 
-The setting ``install.allow_writable`` (global) switches both off, for
-developing walls itself.
+The setting ``install.allow_writable`` switches both off, for developing
+walls itself: for all folders, or for the folder walls is started in.
 """
 
 from __future__ import annotations
@@ -44,15 +44,32 @@ ENFORCED = True
 
 HINT = ("Install walls outside the folders you wall (pixi global, conda, or pip install --user). "
         "To run it from here all the same, as when developing walls itself: "
-        "'walls config set install.allow_writable true --global'.")
+        "'walls config set install.allow_writable true'" + " (for boxes of this folder; with --global for all folders).")
 
 
 def _allowed() -> bool:
     """Whether ``install.allow_writable`` is true in the configuration.
 
     Read with the standard library alone (no TOML reader is imported this
-    early): the section ``[install]`` is searched for the key.
+    early): the section ``[install]`` is searched for the key, and the
+    section of the folder walls was started in (``[folders."DIR".install]``,
+    as walls writes it).
     """
+    import json
+
+    def of_start_dir(section: str) -> bool:
+        if START_DIR is None or not (section.startswith("folders.") and section.endswith(".install")):
+            return False
+        name = section[len("folders."):-len(".install")]
+        try:
+            if name[:1] == '"':
+                name = json.loads(name)           # a basic string of TOML reads as one of JSON here
+            elif name[:1] == "'":
+                name = name[1:-1]
+        except ValueError:
+            return False
+        return name == START_DIR
+
     home = os.environ.get("WALLS_HOME") or os.path.join(os.path.expanduser("~"), ".walls")
     try:
         with open(os.path.join(home, "config.toml"), encoding="utf-8") as fh:
@@ -64,7 +81,7 @@ def _allowed() -> bool:
         line = line.split("#", 1)[0].strip()
         if line.startswith("["):
             section = line.strip("[] \t")
-        elif section == "install" and re.fullmatch(r"allow_writable\s*=\s*true", line):
+        elif (section == "install" or of_start_dir(section)) and re.fullmatch(r"allow_writable\s*=\s*true", line):
             return True
     return False
 

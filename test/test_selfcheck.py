@@ -169,3 +169,36 @@ def test_importing_the_command_line_in_a_test_run_is_not_refused(env):
     r = subprocess.run([sys.executable, "-c", code], cwd=env["proj"], capture_output=True, text=True,
                        env={"HOME": str(env["home"]), "PATH": "/usr/bin:/bin", "PYTHONPATH": SRC})
     assert "imported" in r.stdout, r.stderr
+
+
+def test_the_setting_of_one_folder_counts_in_that_folder_only(env, monkeypatch):
+    """Read by hand at the start, as walls itself writes it; a box started elsewhere is refused as before."""
+    raw: dict = {}
+    C.set_value(raw, "install.allow_writable", True, folder=str(env["proj"]))
+    C.set_value(raw, "slurm.enabled", True, folder=str(env["other"]))
+    (env["home"] / ".walls").mkdir(exist_ok=True)
+    (env["home"] / ".walls" / "config.toml").write_text(C.dumps(raw))
+    monkeypatch.setattr(selfcheck, "START_DIR", os.path.realpath(env["proj"]))
+    assert selfcheck._allowed() is True
+    monkeypatch.setattr(selfcheck, "START_DIR", os.path.realpath(env["other"]))
+    assert selfcheck._allowed() is False
+    monkeypatch.setattr(selfcheck, "START_DIR", None)
+    assert selfcheck._allowed() is False
+    # the same from the command: python -m walls starts in that folder, and in no other
+    assert run_walls(env, ["--version"], env["proj"]).returncode == 0
+    assert run_walls(env, ["--version"], env["other"]).returncode == 2
+    # and what holds for the folder is what the check before a box is given
+    assert C.effective(raw, env["proj"])["install"]["allow_writable"] is True
+    assert C.effective(raw, env["other"])["install"]["allow_writable"] is False
+    assert C.effective(raw)["install"]["allow_writable"] is False
+
+
+def test_a_folder_name_with_odd_characters_is_read_back(env, monkeypatch):
+    odd = env["tmp"] / 'a "quoted" [name]'
+    odd.mkdir()
+    raw: dict = {}
+    C.set_value(raw, "install.allow_writable", True, folder=str(odd))
+    (env["home"] / ".walls").mkdir(exist_ok=True)
+    (env["home"] / ".walls" / "config.toml").write_text(C.dumps(raw))
+    monkeypatch.setattr(selfcheck, "START_DIR", os.path.realpath(odd))
+    assert selfcheck._allowed() is True

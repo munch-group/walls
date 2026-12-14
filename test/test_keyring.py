@@ -40,11 +40,16 @@ def allow() -> None:
     assert result.exit_code == 0, result.output
 
 
-def test_the_setting_is_global_only_and_off(env: dict) -> None:
+def test_the_setting_is_off_and_can_be_set_for_one_folder(env: dict) -> None:
     assert C.DEFAULTS["launch"]["allow_shared_keyring"] is False
-    assert "launch.allow_shared_keyring" in C.GLOBAL_ONLY_KEYS
+    assert "launch.allow_shared_keyring" not in C.GLOBAL_ONLY_KEYS
     result = CliRunner().invoke(walls, ["config", "set", "launch.allow_shared_keyring", "true"])
-    assert result.exit_code != 0 and "globally" in result.output
+    assert result.exit_code == 0, result.output
+    raw = C.load_raw()
+    assert C.effective(raw, Path.cwd())["launch"]["allow_shared_keyring"] is True      # this folder only
+    assert C.effective(raw)["launch"]["allow_shared_keyring"] is False
+    assert C.effective(raw, "/somewhere/else")["launch"]["allow_shared_keyring"] is False
+    CliRunner().invoke(walls, ["config", "unset", "launch.allow_shared_keyring"])
 
 
 def test_own_keyring_refuses_or_warns_once(env: dict, capsys: pytest.CaptureFixture) -> None:
@@ -102,7 +107,7 @@ def test_doctor_explains_and_runs_no_program_of_the_image(env: dict, monkeypatch
     monkeypatch.setattr(B, "image_has_perl", lambda *a, **k: probed.append("perl") or True)
     result = CliRunner().invoke(walls, ["doctor"])
     line = [l for l in result.output.splitlines() if "session keyring" in l]
-    assert line and line[0].startswith("  FAIL") and "launch.allow_shared_keyring true --global" in line[0]
+    assert line and line[0].startswith("  FAIL") and "launch.allow_shared_keyring true (for this folder" in line[0]
     assert "this folder can be walled" in result.output            # it went on
     assert all(p is None for p in probed)                            # no apptainer handed to a probe
     allow()

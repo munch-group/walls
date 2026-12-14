@@ -67,7 +67,7 @@ WRAP_DEFAULT = 80
 WRAP_MAX = 100
 
 #: Titles of screens of one setting that the first screen names otherwise.
-TITLES = {"shell.env_pass": "Variables"}
+TITLES = {"shell.env_pass": "Variables", "launch.allow_shared_keyring": "Keyring"}
 
 #: The note of a row that holds for all folders, which the menu does not change.
 ALL_FOLDERS = "set for all folders"
@@ -761,6 +761,13 @@ def _add_entry(key: str, typed: str) -> bool:
             _say("  " + exc.format_message())
             return False
         said = f"The folder: {_safe(path)}, {'to read and write' if key == 'mounts.rw' else 'to read only'}."
+    if key == "path.parents":
+        path = os.path.realpath(os.path.expanduser(typed))
+        if not os.path.isdir(path):
+            _say(f"  {_safe(path)} is not a folder that exists.")
+            return False
+        said = (f"The folder: {_safe(path)}. Everything in it can be read in a box started here, when a folder "
+                "on your PATH lies in it.")
     if key == "shell.env_pass":
         said = ("Its value is handed to every box started here and to the jobs it submits; Claude can read it, "
                 "and what Claude reads is sent to its service.")
@@ -1179,6 +1186,7 @@ def folders() -> None:
             text.append(ALL_FOLDERS_TEXT)
         return choose("Folders", text, [
             _line("path.mount_host_path"),
+            _line("path.parents"),
             *entries,
             action("Add a folder a box can read", lambda: _add("mounts.ro", "Folder a box can read, as a path")),
             action("Add a folder a box can write", lambda: _add("mounts.rw", "Folder a box can write, as a path")),
@@ -1199,7 +1207,7 @@ def slurm() -> None:
         text.append(f"The boxes of all your folders together: at most {caps['user_max_jobs'][0]} jobs at once and "
                     f"{caps['user_max_submissions_per_day'][0]} submissions a day. Unless those are set, they "
                     "follow the largest limit any folder has: a higher limit here raises them.")
-        return choose("Slurm jobs", text, [_line(key) for key in keys])
+        return choose("Slurm jobs", text, [_line(key) for key in [*keys, "slurm.allow_shared_pid"]])
 
     loop(screen)
 
@@ -1287,6 +1295,9 @@ def main(numbers: bool = False) -> None:
             nav("Variables    " + (f"{len(passed)} of your shell's variables are handed to a box" if passed
                                     else "none of your shell's variables is handed to a box"),
                 lambda: setting("shell.env_pass")),
+            nav("Keyring      " + ("a box may share the session keyring of your shell"
+                                    if cfg["launch"]["allow_shared_keyring"] else "a box never shares yours"),
+                lambda: setting("launch.allow_shared_keyring")),
             action("Show what a box started here is allowed", allowed_now),
             action("Show what was refused", refused),
         ], back="Quit")

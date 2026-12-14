@@ -924,7 +924,7 @@ KEYRING_REFUSAL = (
     "could not give the box a session keyring of its own (this machine or its kernel refuses the "
     "call). The box would share the session keyring of this shell and could read the keys in it, "
     "a Kerberos ticket kept there for example, so it is not started. To start boxes with the "
-    "shared keyring anyway: 'walls config set launch.allow_shared_keyring true --global'."
+    "shared keyring anyway: 'walls config set launch.allow_shared_keyring true' (for boxes of this folder; with --global for all folders)."
 )
 
 _keyring_done: Optional[bool] = None

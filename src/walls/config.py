@@ -133,8 +133,7 @@ PATH_LIST_KEYS = {"mounts.ro", "mounts.rw"}
 PATH_KEYS = {"paths.home", "paths.work", "paths.images"}
 #: Keys that may not be overridden per folder.
 GLOBAL_ONLY_KEYS = {"paths.home", "paths.work", "paths.images", "slurm.bin_dir", "slurm.keep_days",
-                    "install.allow_writable", "path.parents",
-                    "launch.allow_shared_keyring", "slurm.allow_shared_pid", "push.allow_old_git",
+                    "push.allow_old_git",
                     "slurm.user_max_jobs", "slurm.user_max_submissions_per_day"}
 #: Keys that hold a whole number or ``"auto"``, with the folder setting that
 #: ``auto`` is worked out from (see `user_caps`).

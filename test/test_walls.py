@@ -1180,7 +1180,7 @@ def test_names_a_box_chose_are_printed_without_control_characters(env, monkeypat
 
 def test_the_default_named_parent_is_the_pixi_folder(env):
     """`~/.pixi/bin` and an environment inside `~/.pixi` get their folder; `~/.cargo/bin` does not (plan C23)."""
-    assert C.DEFAULTS["path"]["parents"] == ["~/.pixi"] and "path.parents" in C.GLOBAL_ONLY_KEYS
+    assert C.DEFAULTS["path"]["parents"] == ["~/.pixi"] and "path.parents" not in C.GLOBAL_ONLY_KEYS
     home = env["home"]
     for sub in (".pixi/bin", ".pixi/envs/tool/bin", ".cargo/bin"):
         (home / sub).mkdir(parents=True)
@@ -1191,6 +1191,13 @@ def test_the_default_named_parent_is_the_pixi_folder(env):
     assert L.path_mounts == [str(home / ".pixi"), str(home / ".cargo/bin")]
     assert L.path_alone == [(str(home / ".cargo/bin"), str(home / ".cargo"))]
     assert not any(b.startswith(str(home / ".cargo") + ":") for b in _binds(L.argv))
+    # a folder of its own for one walled folder: there the whole of it, elsewhere as before
+    raw = {"mounts": {"workdir": "/work"},
+           "folders": {C.folder_key(env["proj"]): {"path": {"parents": [str(home / ".cargo")]}}}}
+    L = _build(C.effective(raw, env["proj"]), env["proj"], home, environ=environ)
+    assert L.path_mounts == [str(home / ".pixi"), str(home / ".cargo")] and L.path_alone == []
+    assert C.effective(raw, "/somewhere/else")["path"]["parents"] == ["~/.pixi"]
+    assert C.effective(raw)["path"]["parents"] == ["~/.pixi"]
 
 
 def test_the_note_on_path_folders_without_their_parent(env, monkeypatch):
@@ -1211,7 +1218,7 @@ def test_the_note_on_path_folders_without_their_parent(env, monkeypatch):
     L.path_alone.append(("/x/bin", "/x"))
     assert cli_module._first_time_told(L) is True
     out = CliRunner().invoke(walls, ["doctor"]).output
-    assert f"walls config add path.parents {tool.parent} --global" in out
+    assert f"walls config add path.parents {tool.parent} (--global" in out
 
 
 def test_a_proxy_login_reaches_a_box_by_no_way(env):

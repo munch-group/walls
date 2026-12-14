@@ -2,6 +2,12 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## 0.4.12 (not yet released)
+
+- **Four more settings can be set for one folder**, where before they could only be set for all folders: `path.parents` (whole folders around the folders on your PATH that a box can read; a folder's own add to those for all folders), `launch.allow_shared_keyring`, `slurm.allow_shared_pid` and `install.allow_writable`. The last three switch a refusal of walls off. Set for one folder, they no longer weaken the others: `walls config set launch.allow_shared_keyring true` in the folder, without `--global`. The messages that name these settings now give the command for the folder first.
+- `walls permissions` holds three of them: "Whole folders around PATH folders" on the Folders screen, "Slurm in a box that shares the machine's processes" on the Slurm screen, and a new row "Keyring" on the first screen. `install.allow_writable` is for developing walls itself and is not in the menu.
+- **`walls menu` is gone.** It was the name `walls permissions` had in 0.4.8 and still worked; use `walls permissions`.
+
 ## 0.4.11 (2026-12-14)
 
 - **`walls permissions` holds the settings of permissions only, and nothing in it is a command to type.** "All settings" is gone, and with it every row marked "(by command)". The menu has four screens: Network, Folders, Slurm jobs and, new, Variables (the variables of your shell that are handed to a box, `shell.env_pass`: a name that looks like a login or a token is said to). Folders also holds "Programs of this machine in a box" (`path.mount_host_path`) and says what a box reads with it. Slurm jobs says the limits for all folders together and that a higher limit of the folder raises them. Left out, and set with `walls config`: how a box looks (prompt, aliases), the image, where walls keeps its files, the limits for all folders together, and every setting that switches a check of walls off. The settings page marks them "Not in `walls permissions`".

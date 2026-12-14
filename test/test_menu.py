@@ -57,7 +57,7 @@ def chosen(out: str) -> list:
     return [ln for ln in out.splitlines() if re.match(r"\s+\d+\. ", ln)]
 
 
-MAIN = {"network": "1", "folders": "2", "slurm": "3", "variables": "4", "allowed": "5", "refused": "6"}
+MAIN = {"network": "1", "folders": "2", "slurm": "3", "variables": "4", "keyring": "5", "allowed": "6", "refused": "7"}
 NET = {"all": "1", "none": "2", "limit": "3", "list": "4"}
 HOSTS = {"claude": "1", "python": "2", "conda": "3", "github": "4"}
 SLURM = {"enabled": "1", "enabled_more": "2", "max_jobs": "3", "max_time": "5", "partitions": "9", "account": "10"}
@@ -84,7 +84,7 @@ def test_the_first_level_and_leaving_it(env: dict) -> None:
         assert word in out.output
     assert "same network as this machine" in out.output and "Slurm jobs   off" in out.output
     assert menu().exit_code == 0 and menu("").exit_code == 0            # no answers at all, and Enter alone
-    assert "A number from 0 to 6" in menu("99", "x", "0").output
+    assert "A number from 0 to 7" in menu("99", "x", "0").output
     assert "\x1b" not in out.output                                     # no colour and no cursor movement here
 
 
@@ -100,8 +100,10 @@ def test_rows_that_do_something_are_set_apart_and_say_what_they_do(env: dict) ->
             words = line.split(". ", 1)[1].strip()
             if words[:1] in "([" or words in ("Quit", "Back"):
                 continue                                                # a row of state, or the way out
-            if not answers and words.split()[0] in ("Network", "Folders", "Slurm", "Variables"):
+            if not answers and words.split()[0] in ("Network", "Folders", "Slurm", "Variables", "Keyring"):
                 continue                                                # the screens of the first level
+            if words.startswith(S.SETTINGS["path.parents"].label + ": "):
+                continue                                                # a setting with its value, which opens
             assert words.startswith(verbs), (answers, line)
             seen += 1
     assert seen >= 9
@@ -398,9 +400,9 @@ def test_the_menu_holds_the_settings_of_permissions_and_no_command_to_type(env: 
             assert s.label not in everything, key
     in_menu = [k for k, s in S.SETTINGS.items() if s.menu]
     assert in_menu == ["apptainer.network", "network.allow", "mounts.ro", "mounts.rw", "path.mount_host_path",
-                       "slurm.enabled", "slurm.max_jobs", "slurm.max_submissions_per_day", "slurm.max_time",
+                       "path.parents", "slurm.enabled", "slurm.max_jobs", "slurm.max_submissions_per_day", "slurm.max_time",
                        "slurm.max_cpus", "slurm.max_mem", "slurm.max_array", "slurm.partitions", "slurm.account",
-                       "shell.env_pass"]
+                       "slurm.allow_shared_pid", "shell.env_pass", "launch.allow_shared_keyring"]
     for key in in_menu:
         if S.SETTINGS[key].group == "slurm":
             assert S.SETTINGS[key].label in screens["slurm"], key
@@ -443,8 +445,7 @@ def test_the_other_screens_run_their_commands(env: dict) -> None:
     for cut in range(1, 9):                                               # the answers end anywhere: it ends
         assert menu(*["1", "4", HOSTS["python"], "yes", "0", "3", "1", "9", "x"][:cut]).exit_code == 0
     assert CliRunner().invoke(walls, ["permissions", "--numbers"], input="0\n").exit_code == 0
-    old = CliRunner().invoke(walls, ["menu"], input="0\n")                 # the name of 0.4.8 still works
-    assert old.exit_code == 0 and "Permissions for box in proj:" in old.output
+    assert CliRunner().invoke(walls, ["menu"], input="0\n").exit_code == 2  # the name of 0.4.8 is gone
     assert "permissions" in CliRunner().invoke(walls, ["--help"]).output
 
 
@@ -564,3 +565,30 @@ def test_with_numbers_a_row_that_cannot_be_chosen_says_why(env: dict, tmp_path: 
     for out in (hosts().output, menu(MAIN["folders"], "0").output):
         rows = [ln for ln in out.splitlines() if ln.startswith("      [") or ln.startswith("      (")]
         assert rows and all("set for all folders" in ln or "built in" in ln for ln in rows), rows
+
+
+def test_the_settings_that_became_a_folders_own_are_in_the_menu_except_the_one_for_developing_walls(
+        env: dict, tmp_path: Path) -> None:
+    assert not S.SETTINGS["install.allow_writable"].menu
+    first = menu().output
+    assert "Keyring      a box never shares yours" in first
+    everything = first + menu(MAIN["folders"], "0").output + menu(MAIN["slurm"], "0").output
+    assert S.SETTINGS["install.allow_writable"].label not in everything
+    # the keyring: asked first, for this folder only
+    out = menu(MAIN["keyring"], "1", "yes", "0", "0")
+    assert "$ walls config set launch.allow_shared_keyring -- true" in out.output and "Type yes" in out.output
+    assert cfg()["launch"]["allow_shared_keyring"] is True and cfg(None)["launch"]["allow_shared_keyring"] is False
+    assert "Keyring      a box may share the session keyring of your shell" in menu().output
+    # a whole folder around PATH folders: one that exists, for this folder only; the built-in one cannot be chosen
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    folders = menu(MAIN["folders"]).output
+    row = number(folders, S.SETTINGS["path.parents"].label)
+    inside = menu(MAIN["folders"], row).output
+    assert "      [x] ~/.pixi   built in" in inside
+    add = number(inside.split("Whole folders around PATH folders\n", 1)[1], "Add an entry")
+    out = menu(MAIN["folders"], row, add, str(tmp_path / "nothing"), str(tools), "yes", "0", "0", "0")
+    assert "is not a folder that exists" in out.output and f"$ walls config add path.parents -- {tools}" in out.output
+    assert cfg()["path"]["parents"] == ["~/.pixi", str(tools)] and cfg(None)["path"]["parents"] == ["~/.pixi"]
+    # Slurm in a box that shares the machine's processes: a row of the Slurm screen
+    assert S.SETTINGS["slurm.allow_shared_pid"].label in menu(MAIN["slurm"], "0").output

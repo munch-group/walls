@@ -130,7 +130,7 @@ from reading them. walls therefore replaces its own session keyring with a
 new, empty one before it starts a box. If the kernel refuses that call,
 walls starts no box. The same holds for `walls setup`,
 `walls claude install`, `walls image pull` and `build`, and for the box of
-a job. `launch.allow_shared_keyring` (global) allows a box with the shared
+a job. `launch.allow_shared_keyring` (for one folder or for all) allows a box with the shared
 keyring, with a warning.
 
 *Stays open:* a box can see that keys exist in your persistent keyring,

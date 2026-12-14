@@ -53,9 +53,9 @@ def test_what_weakens_the_wall() -> None:
     # a setting without a rule counts with every change
     assert S.SETTINGS["apptainer.binary"].loosens is None and L("apptainer.binary", "auto", "/x/apptainer")
     # what switches a check of walls off is not for the menu
-    for key in ("install.allow_writable", "launch.allow_shared_keyring", "slurm.allow_shared_pid",
+    for key in ("install.allow_writable",
                 "push.allow_old_git", "apptainer.extra_args", "apptainer.binary", "apptainer.private_pid",
-                "paths.home", "paths.work", "paths.images", "path.parents", "shell.prompt", "slurm.bin_dir",
+                "paths.home", "paths.work", "paths.images", "shell.prompt", "slurm.bin_dir",
                 "image.source"):
         assert not S.SETTINGS[key].menu, key
     assert S.SETTINGS["slurm.enabled"].menu and S.SETTINGS["network.allow"].menu and S.SETTINGS["shell.env_pass"].menu
