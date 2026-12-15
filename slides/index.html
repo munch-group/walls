@@ -102,7 +102,7 @@
     code span.vs { color: #20794d; } /* VerbatimString */
     code span.wa { color: #5e5e5e; font-style: italic; } /* Warning */
   </style>
-  <link rel="stylesheet" href="index_files/libs/revealjs/dist/theme/quarto-0badac005553bf10882a1329ce4ca25d.css">
+  <link rel="stylesheet" href="index_files/libs/revealjs/dist/theme/quarto-174af31e04dfdc6d65799f6bb3be7fbf.css">
   <link href="index_files/libs/revealjs/plugin/quarto-line-highlight/line-highlight.css" rel="stylesheet">
   <link href="index_files/libs/revealjs/plugin/reveal-menu/menu.css" rel="stylesheet">
   <link href="index_files/libs/revealjs/plugin/reveal-menu/quarto-menu.css" rel="stylesheet">
@@ -305,12 +305,13 @@ Kasper Munch
 </section>
 <section id="files" class="slide level2">
 <h2>Files</h2>
-<p>A rootless Apptainer container with nothing of the host mounted unless walls names it.</p>
+<p>Mounting folders in the Apptainer restricts file access.</p>
+<div class="large">
 <table class="caption-top">
 <thead>
 <tr class="header">
 <th>In the box</th>
-<th></th>
+<th>Default file permissions</th>
 </tr>
 </thead>
 <tbody>
@@ -336,6 +337,7 @@ Kasper Munch
 </tr>
 </tbody>
 </table>
+</div>
 <ul>
 <li>No <code>~/.ssh</code>, no other project folders, no other users’ files</li>
 <li>More folders only when you add them: <code>walls --ro DIR</code>, <code>walls --rw DIR</code></li>
@@ -474,6 +476,7 @@ Kasper Munch
 </section>
 <section id="demo" class="slide level2">
 <h2>Demo</h2>
+<div class="huge">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode numberSource bash number-lines code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="" aria-label="1"></a><span class="bu">cd</span> ~/demo-project</span>
 <span id="cb4-2"><a href="" aria-label="2"></a><span class="ex">srun</span> <span class="at">--pty</span> walls                    <span class="co"># a shell in a box</span></span>
 <span id="cb4-3"><a href="" aria-label="3"></a></span>
@@ -489,6 +492,7 @@ Kasper Munch
 <span id="cb4-13"><a href="" aria-label="13"></a></span>
 <span id="cb4-14"><a href="" aria-label="14"></a><span class="ex">claude</span>                              <span class="co"># alias: srun --pty walls -- claude</span></span>
 <span id="cb4-15"><a href="" aria-label="15"></a><span class="op">&gt;</span> What <span class="ex">are</span> you allowed to do here, and what would I run to let you reach GitHub<span class="pp">?</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
 <aside class="notes">
 <p>(3 min) Live terminal, in this order.</p>
 <ol type="1">
@@ -519,8 +523,10 @@ Kasper Munch
 <p>The alternative, a GitHub token in the box, lets it push anything to every repository you can write.</p>
 </div><div class="column" style="width:52%;">
 <p><strong>The cover</strong></p>
+<div class="huge">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode numberSource bash number-lines code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="" aria-label="1"></a><span class="ex">walls</span> push <span class="at">--setup</span> git@github.com:me/proj.git</span>
 <span id="cb5-2"><a href="" aria-label="2"></a><span class="ex">walls</span> push my-branch</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
 <ul>
 <li>copies the branch into a clone under <code>~/.walls</code>, which no box can write</li>
 <li>hooks and settings of the walled repository play no part</li>
@@ -553,9 +559,11 @@ Kasper Munch
 <li>A host on the list can be <strong>sent to</strong>, not only read from.</li>
 <li>Files a box wrote run with your full permissions once you run them on the host. Review first, or run them in a box.</li>
 </ul>
+<div class="huge">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode numberSource bash number-lines code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="" aria-label="1"></a><span class="ex">pip</span> install walls            <span class="co"># or conda / pixi, from the channel munch-group</span></span>
 <span id="cb6-2"><a href="" aria-label="2"></a><span class="ex">srun</span> <span class="at">--pty</span> walls setup       <span class="co"># once: asks how much network, pulls the image</span></span>
 <span id="cb6-3"><a href="" aria-label="3"></a><span class="ex">srun</span> <span class="at">--pty</span> walls <span class="at">--</span> claude   <span class="co"># in the folder you want to work in</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
 <p><a href="https://github.com/munch-group/walls" class="uri">https://github.com/munch-group/walls</a></p>
 <aside class="notes">
 <p>(30 s) Close with the limits, so nobody leaves thinking a box makes the agent harmless. It moves the damage an agent can do from “everything I can reach on the cluster” to “one folder, which is in git”.</p>
