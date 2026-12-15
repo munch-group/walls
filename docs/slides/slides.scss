@@ -132,13 +132,15 @@ $selection-bg: #26351c !default;
 // }
 
 
-.reveal ul { list-style: none; padding-left: 0; }
+// .reveal ul { list-style: none; padding-left: 0; }
 
-// .reveal ul, .reveal ul ul, .reveal ul ul ul { list-style: none; padding-left: 0; }
-// .reveal li { padding-left: 0; text-indent: -0; }
-// .reveal ul > li::before        { content: "▪ "; color: #c0392b; }
-// .reveal ul ul > li::before     { content: "▪ "; color: #888; }
-// .reveal ul ul ul > li::before  { content: "· "; color: #aaa; }
+.reveal ul, .reveal ul ul, .reveal ul ul ul { list-style: none; padding-left: 0; }
+// The bullet hangs in the item's left padding, so wrapped lines start
+// under the first line's text and not under the bullet.
+.reveal ul > li { position: relative; padding-left: 1em; text-indent: 0; }
+.reveal ul > li::before        { content: "▪"; color: #c0392b; position: absolute; left: 0; }
+.reveal ul ul > li::before     { content: "▪"; color: #888; }
+.reveal ul ul ul > li::before  { content: "·"; color: #aaa; }
 
 
 // alerts etc.

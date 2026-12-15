@@ -82,15 +82,19 @@ The last point matters in practice: walls puts a short instruction file where Cl
 
 ## Files
 
-A rootless Apptainer container with nothing of the host mounted unless walls names it.
+Mounting folders in the Apptainer restricts file access.
 
-| In the box | |
+::: {.large}
+
+| In the box | Default file permissions |
 |---|---|
 | The folder you started in | read and write, same path |
 | Folders on your `PATH` | read only |
 | Home | a home of the folder's own under `~/.walls`, not yours |
 | `/tmp` | private to the folder's boxes |
 | Everything else | not there |
+
+:::
 
 - No `~/.ssh`, no other project folders, no other users' files
 - More folders only when you add them: `walls --ro DIR`, `walls --rw DIR`
@@ -193,6 +197,8 @@ In daily use this is one alias: `claude` in my shell is `srun ... --pty walls --
 
 ## Demo
 
+::: {.huge}
+
 ```bash
 cd ~/demo-project
 srun --pty walls                    # a shell in a box
@@ -210,6 +216,8 @@ walls permissions                   # allow a host: the menu says what it risks
 claude                              # alias: srun --pty walls -- claude
 > What are you allowed to do here, and what would I run to let you reach GitHub?
 ```
+
+:::
 
 ::: {.notes}
 (3 min) Live terminal, in this order.
@@ -238,10 +246,13 @@ The alternative, a GitHub token in the box, lets it push anything to every repos
 ::: {.column width="52%"}
 **The cover**
 
+::: {.huge}
+
 ```bash
 walls push --setup git@github.com:me/proj.git
 walls push my-branch
 ```
+:::
 
 - copies the branch into a clone under `~/.walls`, which no box can write
 - hooks and settings of the walled repository play no part
@@ -269,11 +280,15 @@ The general rule behind it, which I say out loud: after a box has worked in a fo
 - A host on the list can be **sent to**, not only read from.
 - Files a box wrote run with your full permissions once you run them on the host. Review first, or run them in a box.
 
+::: {.huge}
+
 ```bash
 pip install walls            # or conda / pixi, from the channel munch-group
 srun --pty walls setup       # once: asks how much network, pulls the image
 srun --pty walls -- claude   # in the folder you want to work in
 ```
+
+:::
 
 <https://github.com/munch-group/walls>
 
