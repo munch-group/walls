@@ -4,6 +4,8 @@ project:
   # resources:
   #   - objects.txt
   #   - objects-test.txt
+  post-render:
+    - quarto render slides/
 
 execute:
   freeze: auto
