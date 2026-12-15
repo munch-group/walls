@@ -1,7 +1,10 @@
 
 format:
-  clean-revealjs:
+  revealjs:
     smaller: true
+    theme: [default, ../custom.scss, slides.scss]
+    mainfont: "Helvetica"
+    html-math-method: mathjax
 
 execute:
   freeze: auto
