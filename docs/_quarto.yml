@@ -4,6 +4,13 @@ project:
   # resources:
   #   - objects.txt
   #   - objects-test.txt
+  # The slides are a project of their own (slides/_quarto.yml, revealjs): they
+  # are left out here and rendered into _build/slides after the site is built.
+  render:
+    - "*.qmd"
+    - "*.md"
+    - "!slides/"
+    - "!README.md"
   post-render:
     - quarto render slides/
 
