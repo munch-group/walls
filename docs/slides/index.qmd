@@ -1,86 +1,265 @@
 ---
-title: "Walls"
-subtitle: "Working safely with Claude Code on GenomeDK"
+title: "Walls 0.4.13"
+subtitle: "A stab at working safely with Claude Code on GenomeDK"
 date: today
 author: "Kasper Munch"
 ---
 
-## Claude Code on the cluster is you
 
-Claude Code is an agent: it reads files, runs commands and edits code on its own, for hours.
+## Why run Claude Code on the cluster?
 
-Started in your shell on GenomeDK, it has every permission you have:
-
-- it **writes** wherever you can write
-- it **reads** whatever you can read
-- it uses your **ssh keys and tokens**
-- it reaches the **whole network** from inside the cluster
-- it **submits jobs** on your accounts
-
-::: {.notes}
-(1 min) Set the scene. Most of the room has tried Claude Code or a similar agent, on a laptop or on the cluster. The point of this slide: the agent is not a separate user. It is a process of yours. The operating system cannot tell a command Claude ran from one you typed.
-
-On a laptop that is your own risk. On a shared cluster it is not only yours, which is the next slide.
+::: {style="height: 1rem;"}
+:::
+::: {.large}
+- All the reasons you run in on your laptop.
+  - *"Find the bug that causes..., "*
+- To developing/testing libraries on linux:
+  - *"Run test suite across batch jobs"*
+- To produce code for data analysis:
+  - *"Build a gwf workflow for itrails"*
+- To give claude compute power:
+  - *"Are recurrent inversions at X chromosome A/B compartment borders enriched for positive positive selection?"*
 :::
 
-## Why that is not safe on a shared file system
+## Can Claude be trusted?
+
+::: {style="height: 1rem;"}
+:::
+::: {.large}
+- Claude has all your permissions
+- It may be exploited:
+  - It acts on text it reads: a README, a web page, a package
+  - Any text can hold instructions ("prompt injection")
+- It may "misunderstand" you:
+  - It may *think* it acts in you best interest...
+  - It takes initiatives you did not ask for
+- It makes mistakes:
+  - It makes mistakes, so accidents happen
+  - It can rewrite your git history to permanently delete valuable work
+:::
+
+## Scaling requires trust - and "auto" mode.
+
+::: {style="height: 1rem;"}
+:::
+::: {.large}
+- The best models work fast at a high level.
+- To make it scale you cannot
+  - approve each command
+  - track transcripts in real time
+  - review all file diffs
+- Claude's default mode is now "auto" (what it thinks you would agree too)
+:::
+
+## Bad on a laptop - much worse on the cluster
+
+::: {style="height: 1rem;"}
+:::
+::: {.large}
+- It can read data that must not leave the cluster
+- It can delete your own files
+- It can write/delete files in project folders that does not belong to you.
+- It can connect to servers and services on your behalf using SSH keys, GitHub tokens, and API keys
+- It can submit SLURM jobs
+
+**If trust is required, how can we put hard limits Claudes permissions?**
+:::
+
+<!-- 
+## Can Claude be trusted?
+
+:::: {.columns}
+::: {.column width="50%"}
+**Claude has all your permissions**
+
+
+- It reads whatever you can read
+- It uses your ssh keys and tokens
+- It reaches the whole network from inside the cluster
+- It submits jobs on your accounts
+:::
+
+::: {.column width="50%"}
+**In the hands of Claude**
+
+- It read data that must not leave the cluster
+- It can delete your own files
+- It can write/delete files in project folders that does not belong to you.
+- It can connect to servers and services on your behalf SSH keys, GitHub tokens, API keys
+- It can submit SLURM jobs
+
+:::
+::::
+ -->
+
+
+## "Walling off" Claude 
+
+::: {style="height: 1rem;"}
+:::
+::: {.large}
+
+The `walls` tool starts Claude Code (or any command) in a box where only the current folder can be written.
+
+::: {style="height: 2rem;"}
+:::
+
+- **Apptainer** constrains file access
+- **Network relay** constrains network access
+- **Runs only on compute nodes** to shield host processes
+
+::: {style="height: 2rem;"}
+:::
+
+```{.bash}
+alias claude="srun --pty walls -- claude"
+```
+:::
+
+## Design choices
+
+::: {style="height: 1rem;"}
+:::
+
+:::: {.columns}
+::: {.column width="50%"}
+**Minimally intrusive**
+
+- `PWD` is preserved - same folder at the same path.
+- Software on `PATH` is mounted read-only.
+- Aliases and shell prompt is copied to container.
+- Claude knows the imposed limitations.
+:::
+::: {.column width="50%"}
+**Conservative defaults**
+
+- It only runs if it can give you the documented protection.
+- The defaults are the safe: Write one folder, reach a short list of hosts and submit no slurm jobs.
+- You can add only the extra file/network/slurm permissions and secrets the project needs, one thing at a time
+
+:::
+::::
+
+
+## What walls does not do
+
+::: {style="height: 1rem;"}
+:::
+
+::: {.large}
+- It protects what is **outside** the folder, not the folder itself. So keep the work in git.
+- Files written a box wrote run with your full permissions once you run them on the host. Review first, or run them in a box.
+- A host on the list can be **sent to**, not only read from.
+:::
+
+## How to try it
+
+
+::: {.large}
+
+**Install and setup:**
+```bash
+pip install walls            # or conda / pixi
+srun --pty walls setup --yes # one-time setup
+```
+
+**Run it:**
+
+```bash
+srun --pty walls -- claude   # in your work folder
+```
+::: {style="height: 1rem;"}
+:::
+
+- Docs: <<https://munch-group.org/walls>
+- Github: <https://github.com/munch-group/walls>
+
+:::
+
+
+
+::: {.notes}
+(30 s) Close with the limits, so nobody leaves thinking a box makes the agent harmless. It moves the damage an agent can do from "everything I can reach on the cluster" to "one folder, which is in git".
+
+Then the three commands. Setup asks one question (how much of the network) and the answer on Enter is the safe one. Questions.
+:::
+
+## The git hole, and `walls push`
 
 :::: {.columns}
 
-::: {.column width="50%"}
-**Your permissions reach far**
+::: {.column width="48%"}
+**The hole**
 
-- Project folders are shared: members can write each other's files
-- One `rm -rf` on the wrong path removes a colleague's data
-- You can read data that must not leave the cluster
-- Your home holds `~/.ssh`, GitHub tokens, API keys
+The box can write `.git/config` and `.git/hooks` in its folder, and git runs what they name.
+
+A `git push`, or only a `git status`, typed there **on the host** runs what the box planted: outside the box, as you, with your ssh key.
+
+The alternative, a GitHub token in the box, lets it push anything to every repository you can write.
 :::
 
-::: {.column width="50%"}
-**The agent makes mistakes, and can be misled**
+::: {.column width="52%"}
+**The cover**
 
-- It acts on text it reads: a README, a web page, a package
-- That text can hold instructions ("prompt injection")
-- Asking before each command does not scale: you stop reading the questions, or switch them off
+```bash
+walls push --setup git@github.com:me/proj.git
+walls push my-branch
+```
+
+- copies the branch into a clone under `~/.walls`, which no box can write
+- hooks and settings of the walled repository play no part
+- lists the commits and points out files that run by themselves (`.github/workflows`, `.envrc`, `.vscode`)
+- asks, then pushes exactly the commit it showed
+
 :::
 
 ::::
 
-A question on the screen is not a wall. The wall has to be in the operating system.
-
 ::: {.notes}
-(1.5 min) Two halves. Left: what is within reach. On GenomeDK, membership of a project folder gives write access to the folder, so my agent can change or delete files that belong to everybody in the project, and there may be years of data there. It can also read everything I can read, including sensitive data, and it has the network to send it somewhere.
+(1.5 min) This is the route that surprises people, because it does not go through the container at all. The wall protects what is outside the folder, but the folder comes back to me: at some point I want to push what Claude wrote.
 
-Right: why this is not hypothetical. No malice is needed. An agent that cleans up "temporary files" with a wrong path is enough. And agents follow instructions in what they read: a README in a repository it clones, a web page it fetches, the description of a package it installs.
+git is configurable per repository, and that configuration lives in `.git`, inside the walled folder. A hook, or a setting such as `core.fsmonitor` or `core.sshCommand`, names a program that git runs. If I type `git status` in that folder on the front end, the program runs with my full permissions. Many shell prompts run git for you on every Enter.
 
-Claude Code has its own permission prompts. After the fiftieth question people stop reading or start it with the prompts switched off, because that is the only way to let it work for an hour. So the limit must not depend on Claude behaving or on me paying attention.
+`walls push` never runs git inside the walled repository's configuration. It fetches the branch into a bare clone outside, with the part of git that is made for serving a repository somebody else controls, uses the remote address I gave at setup, shows me the commits and flags changes to files that GitHub or an editor would act on by itself (a workflow file runs on GitHub with the repository's secrets). Then it asks and pushes that exact commit.
+
+The general rule behind it, which I say out loud: after a box has worked in a folder, treat the folder like code a stranger sent you. Review the diff before you run anything from it outside a box.
 :::
 
-## The approach
+## Demo
 
-`walls` starts Claude Code (or any command) in a box where only the current folder can be written.
+::: {.huge}
 
 ```bash
-cd /faststorage/project/myproject/analysis
-srun --pty walls -- claude
+cd ~/demo-project
+srun --pty walls                    # a shell in a box
+
+touch ../outside.txt                # Read-only file system
+ls ~/.ssh                           # not there: the home is the box's own
+curl -sI https://example.org        # 403: not on the list
+sbatch --wrap hostname              # no Slurm in a box unless you allow it
+walls-info                          # what this box allows, as Claude reads it
+exit
+
+walls net log --summary             # on the front end: example.org was refused
+walls permissions                   # allow a host: the menu says what it risks
+
+claude                              # alias: srun --pty walls -- claude
+> What are you allowed to do here, and what would I run to let you reach GitHub?
 ```
 
-- **Minimally intrusive.** Same folder at the same path, your programs on `PATH`, your aliases and prompt. No root, no daemon, nothing for the cluster's staff to install.
-- **The defaults are the safe ones.** A new setup can write one folder, reach a short list of hosts and submit no jobs. You open what the work needs, one thing at a time.
-- **It fails closed.** Where the host cannot give a protection, no box is started.
-- **Claude is told.** It knows it is in a box and which command of yours would lift a limit.
-
-::: {.notes}
-(1 min) walls is a Python command around Apptainer, which GenomeDK already has. It is installed with pip, conda or pixi in your own account.
-
-Design rule one: it must not get in the way, or people will not use it. The folder is at the same path, so absolute paths in scripts work. Programs you have installed (conda, pixi environments) work in the box because the folders on your PATH are mounted read-only.
-
-Design rule two: someone who knows nothing about containers and changes no setting gets the safe configuration. Every loosening is a decision the user takes, outside the box, and walls says what it gives away.
-
-The last point matters in practice: walls puts a short instruction file where Claude Code reads it, so Claude says "this needs GitHub; run `walls net allow github` on the front end" instead of trying ten ways round.
 :::
 
-## Files
+::: {.notes}
+(3 min) Live terminal, in this order.
+
+1. A shell in a box first, because it shows the wall without waiting for Claude. Four commands, four refusals: writing next to the folder, reading my ssh keys, an arbitrary web host, Slurm. Then `walls-info`, which prints the text Claude is given.
+2. Leave the box. `walls net log --summary` shows the host that was refused. Open `walls permissions`, go to Network, the list of hosts: `example.org` is there as a row to tick. Tick it to show the confirmation screen and answer No.
+3. Start Claude with the alias and ask the question on the slide. It answers from `/walls/info` and names the `walls` command for GitHub instead of trying.
+
+Before the talk: run `srun --pty walls setup` and log Claude in for the demo folder, so that no installation or login happens on stage. Have a recorded copy of the session in case the queue is slow.
+:::
+
+<!-- ## Files
 
 Mounting folders in the Apptainer restricts file access.
 
@@ -135,7 +314,7 @@ The box gets an empty network namespace. Programs that speak HTTPS through a pro
 Be honest about the limit: the list says where to, not what. A box that may reach a host can send anything it can read to that host. That is why the package presets hold download hosts only, why GitHub is not in the default, and why walls asks before it adds a host it does not know.
 
 The last line is the point people do not expect: on a shared node, "localhost" is shared too. A notebook server someone started without a password is reachable by every process on the node.
-:::
+::: 
 
 ## Slurm, tokens and the rest
 
@@ -193,107 +372,5 @@ And the Slurm job around the box bounds its time, memory and CPUs, on a node you
 A private process namespace needs a fresh `/proc`, which the front ends do not allow for a user namespace and the compute nodes do. Without it the box sees the host's process table. Command lines often carry paths, user names and sometimes passwords. And the box could send signals to any process of mine, including the ones walls runs outside the box to keep it in: if it can kill the network relay or the `squeue` that counts its jobs, the limits mean little. So walls measures, at every start, that the box really has its own process namespace before it gives a limited network or Slurm access.
 
 In daily use this is one alias: `claude` in my shell is `srun ... --pty walls -- claude`.
-:::
+::: -->
 
-## Demo
-
-::: {.huge}
-
-```bash
-cd ~/demo-project
-srun --pty walls                    # a shell in a box
-
-touch ../outside.txt                # Read-only file system
-ls ~/.ssh                           # not there: the home is the box's own
-curl -sI https://example.org        # 403: not on the list
-sbatch --wrap hostname              # no Slurm in a box unless you allow it
-walls-info                          # what this box allows, as Claude reads it
-exit
-
-walls net log --summary             # on the front end: example.org was refused
-walls permissions                   # allow a host: the menu says what it risks
-
-claude                              # alias: srun --pty walls -- claude
-> What are you allowed to do here, and what would I run to let you reach GitHub?
-```
-
-:::
-
-::: {.notes}
-(3 min) Live terminal, in this order.
-
-1. A shell in a box first, because it shows the wall without waiting for Claude. Four commands, four refusals: writing next to the folder, reading my ssh keys, an arbitrary web host, Slurm. Then `walls-info`, which prints the text Claude is given.
-2. Leave the box. `walls net log --summary` shows the host that was refused. Open `walls permissions`, go to Network, the list of hosts: `example.org` is there as a row to tick. Tick it to show the confirmation screen and answer No.
-3. Start Claude with the alias and ask the question on the slide. It answers from `/walls/info` and names the `walls` command for GitHub instead of trying.
-
-Before the talk: run `srun --pty walls setup` and log Claude in for the demo folder, so that no installation or login happens on stage. Have a recorded copy of the session in case the queue is slow.
-:::
-
-## The git hole, and `walls push`
-
-:::: {.columns}
-
-::: {.column width="48%"}
-**The hole**
-
-The box can write `.git/config` and `.git/hooks` in its folder, and git runs what they name.
-
-A `git push`, or only a `git status`, typed there **on the host** runs what the box planted: outside the box, as you, with your ssh key.
-
-The alternative, a GitHub token in the box, lets it push anything to every repository you can write.
-:::
-
-::: {.column width="52%"}
-**The cover**
-
-::: {.huge}
-
-```bash
-walls push --setup git@github.com:me/proj.git
-walls push my-branch
-```
-:::
-
-- copies the branch into a clone under `~/.walls`, which no box can write
-- hooks and settings of the walled repository play no part
-- lists the commits and points out files that run by themselves (`.github/workflows`, `.envrc`, `.vscode`)
-- asks, then pushes exactly the commit it showed
-
-The box never holds a credential.
-:::
-
-::::
-
-::: {.notes}
-(1.5 min) This is the route that surprises people, because it does not go through the container at all. The wall protects what is outside the folder, but the folder comes back to me: at some point I want to push what Claude wrote.
-
-git is configurable per repository, and that configuration lives in `.git`, inside the walled folder. A hook, or a setting such as `core.fsmonitor` or `core.sshCommand`, names a program that git runs. If I type `git status` in that folder on the front end, the program runs with my full permissions. Many shell prompts run git for you on every Enter.
-
-`walls push` never runs git inside the walled repository's configuration. It fetches the branch into a bare clone outside, with the part of git that is made for serving a repository somebody else controls, uses the remote address I gave at setup, shows me the commits and flags changes to files that GitHub or an editor would act on by itself (a workflow file runs on GitHub with the repository's secrets). Then it asks and pushes that exact commit.
-
-The general rule behind it, which I say out loud: after a box has worked in a folder, treat the folder like code a stranger sent you. Review the diff before you run anything from it outside a box.
-:::
-
-## What walls does not do, and how to try it
-
-- It protects what is **outside** the folder, not the folder from Claude. Keep the work in git.
-- A host on the list can be **sent to**, not only read from.
-- Files a box wrote run with your full permissions once you run them on the host. Review first, or run them in a box.
-
-::: {.huge}
-
-```bash
-pip install walls            # or conda / pixi, from the channel munch-group
-srun --pty walls setup       # once: asks how much network, pulls the image
-srun --pty walls -- claude   # in the folder you want to work in
-```
-
-:::
-
-<https://github.com/munch-group/walls>
-
-::: {.notes}
-(30 s) Close with the limits, so nobody leaves thinking a box makes the agent harmless. It moves the damage an agent can do from "everything I can reach on the cluster" to "one folder, which is in git".
-
-Then the three commands. Setup asks one question (how much of the network) and the answer on Enter is the safe one. Questions.
-:::
