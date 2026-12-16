@@ -10,8 +10,8 @@
   <meta name="generator" content="quarto-1.11.9">
 
   <meta name="author" content="Kasper Munch">
-  <meta name="dcterms.date" content="2026-12-15">
-  <title>Walls</title>
+  <meta name="dcterms.date" content="2026-12-16">
+  <title>Walls 0.4.13</title>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -102,7 +102,7 @@
     code span.vs { color: #20794d; } /* VerbatimString */
     code span.wa { color: #5e5e5e; font-style: italic; } /* Warning */
   </style>
-  <link rel="stylesheet" href="index_files/libs/revealjs/dist/theme/quarto-174af31e04dfdc6d65799f6bb3be7fbf.css">
+  <link rel="stylesheet" href="index_files/libs/revealjs/dist/theme/quarto-3e76b429161018664409ef295fe20cc2.css">
   <link href="index_files/libs/revealjs/plugin/quarto-line-highlight/line-highlight.css" rel="stylesheet">
   <link href="index_files/libs/revealjs/plugin/reveal-menu/menu.css" rel="stylesheet">
   <link href="index_files/libs/revealjs/plugin/reveal-menu/quarto-menu.css" rel="stylesheet">
@@ -200,8 +200,8 @@
     <div class="slides">
 
 <section id="title-slide" class="quarto-title-block center">
-  <h1 class="title">Walls</h1>
-  <p class="subtitle">Working safely with Claude Code on GenomeDK</p>
+  <h1 class="title">Walls 0.4.13</h1>
+  <p class="subtitle">A stab at working safely with Claude Code on GenomeDK</p>
 
 <div class="quarto-title-authors">
 <div class="quarto-title-author">
@@ -211,296 +211,196 @@ Kasper Munch
 </div>
 </div>
 
-  <p class="date">2026-12-15</p>
+  <p class="date">2026-12-16</p>
 </section>
-<section id="claude-code-on-the-cluster-is-you" class="slide level2">
-<h2>Claude Code on the cluster is you</h2>
-<p>Claude Code is an agent: it reads files, runs commands and edits code on its own, for hours.</p>
-<p>Started in your shell on GenomeDK, it has every permission you have:</p>
+<section id="why-run-claude-code-on-the-cluster" class="slide level2">
+<h2>Why run Claude Code on the cluster?</h2>
+<div style="height: 1rem;">
+
+</div>
+<div class="large">
 <ul>
-<li>it <strong>writes</strong> wherever you can write</li>
-<li>it <strong>reads</strong> whatever you can read</li>
-<li>it uses your <strong>ssh keys and tokens</strong></li>
-<li>it reaches the <strong>whole network</strong> from inside the cluster</li>
-<li>it <strong>submits jobs</strong> on your accounts</li>
+<li>All the reasons you run in on your laptop.
+<ul>
+<li><em>“Find the bug that causes…,”</em></li>
+</ul></li>
+<li>To developing/testing libraries on linux:
+<ul>
+<li><em>“Run test suite across batch jobs”</em></li>
+</ul></li>
+<li>To produce code for data analysis:
+<ul>
+<li><em>“Build a gwf workflow for itrails”</em></li>
+</ul></li>
+<li>To give claude compute power:
+<ul>
+<li><em>“Are recurrent inversions at X chromosome A/B compartment borders enriched for positive positive selection?”</em></li>
+</ul></li>
 </ul>
-<aside class="notes">
-<p>(1 min) Set the scene. Most of the room has tried Claude Code or a similar agent, on a laptop or on the cluster. The point of this slide: the agent is not a separate user. It is a process of yours. The operating system cannot tell a command Claude ran from one you typed.</p>
-<p>On a laptop that is your own risk. On a shared cluster it is not only yours, which is the next slide.</p>
-<style type="text/css">
-        span.MJX_Assistive_MathML {
-          position:absolute!important;
-          clip: rect(1px, 1px, 1px, 1px);
-          padding: 1px 0 0 0!important;
-          border: 0!important;
-          height: 1px!important;
-          width: 1px!important;
-          overflow: hidden!important;
-          display:block!important;
-      }</style></aside>
+</div>
 </section>
-<section id="why-that-is-not-safe-on-a-shared-file-system" class="slide level2">
-<h2>Why that is not safe on a shared file system</h2>
-<div class="columns">
-<div class="column" style="width:50%;">
-<p><strong>Your permissions reach far</strong></p>
+<section id="can-claude-be-trusted" class="slide level2">
+<h2>Can Claude be trusted?</h2>
+<div style="height: 1rem;">
+
+</div>
+<div class="large">
 <ul>
-<li>Project folders are shared: members can write each other’s files</li>
-<li>One <code>rm -rf</code> on the wrong path removes a colleague’s data</li>
-<li>You can read data that must not leave the cluster</li>
-<li>Your home holds <code>~/.ssh</code>, GitHub tokens, API keys</li>
-</ul>
-</div><div class="column" style="width:50%;">
-<p><strong>The agent makes mistakes, and can be misled</strong></p>
+<li>Claude has all your permissions</li>
+<li>It may be exploited:
 <ul>
 <li>It acts on text it reads: a README, a web page, a package</li>
-<li>That text can hold instructions (“prompt injection”)</li>
-<li>Asking before each command does not scale: you stop reading the questions, or switch them off</li>
-</ul>
-</div></div>
-<p>A question on the screen is not a wall. The wall has to be in the operating system.</p>
-<aside class="notes">
-<p>(1.5 min) Two halves. Left: what is within reach. On GenomeDK, membership of a project folder gives write access to the folder, so my agent can change or delete files that belong to everybody in the project, and there may be years of data there. It can also read everything I can read, including sensitive data, and it has the network to send it somewhere.</p>
-<p>Right: why this is not hypothetical. No malice is needed. An agent that cleans up “temporary files” with a wrong path is enough. And agents follow instructions in what they read: a README in a repository it clones, a web page it fetches, the description of a package it installs.</p>
-<p>Claude Code has its own permission prompts. After the fiftieth question people stop reading or start it with the prompts switched off, because that is the only way to let it work for an hour. So the limit must not depend on Claude behaving or on me paying attention.</p>
-<style type="text/css">
-        span.MJX_Assistive_MathML {
-          position:absolute!important;
-          clip: rect(1px, 1px, 1px, 1px);
-          padding: 1px 0 0 0!important;
-          border: 0!important;
-          height: 1px!important;
-          width: 1px!important;
-          overflow: hidden!important;
-          display:block!important;
-      }</style></aside>
-</section>
-<section id="the-approach" class="slide level2">
-<h2>The approach</h2>
-<p><code>walls</code> starts Claude Code (or any command) in a box where only the current folder can be written.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode numberSource bash number-lines code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="" aria-label="1"></a><span class="bu">cd</span> /faststorage/project/myproject/analysis</span>
-<span id="cb1-2"><a href="" aria-label="2"></a><span class="ex">srun</span> <span class="at">--pty</span> walls <span class="at">--</span> claude</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<li>Any text can hold instructions (“prompt injection”)</li>
+</ul></li>
+<li>It may “misunderstand” you:
 <ul>
-<li><strong>Minimally intrusive.</strong> Same folder at the same path, your programs on <code>PATH</code>, your aliases and prompt. No root, no daemon, nothing for the cluster’s staff to install.</li>
-<li><strong>The defaults are the safe ones.</strong> A new setup can write one folder, reach a short list of hosts and submit no jobs. You open what the work needs, one thing at a time.</li>
-<li><strong>It fails closed.</strong> Where the host cannot give a protection, no box is started.</li>
-<li><strong>Claude is told.</strong> It knows it is in a box and which command of yours would lift a limit.</li>
+<li>It may <em>think</em> it acts in you best interest…</li>
+<li>It takes initiatives you did not ask for</li>
+</ul></li>
+<li>It makes mistakes:
+<ul>
+<li>It makes mistakes, so accidents happen</li>
+<li>It can rewrite your git history to permanently delete valuable work</li>
+</ul></li>
 </ul>
-<aside class="notes">
-<p>(1 min) walls is a Python command around Apptainer, which GenomeDK already has. It is installed with pip, conda or pixi in your own account.</p>
-<p>Design rule one: it must not get in the way, or people will not use it. The folder is at the same path, so absolute paths in scripts work. Programs you have installed (conda, pixi environments) work in the box because the folders on your PATH are mounted read-only.</p>
-<p>Design rule two: someone who knows nothing about containers and changes no setting gets the safe configuration. Every loosening is a decision the user takes, outside the box, and walls says what it gives away.</p>
-<p>The last point matters in practice: walls puts a short instruction file where Claude Code reads it, so Claude says “this needs GitHub; run <code>walls net allow github</code> on the front end” instead of trying ten ways round.</p>
-<style type="text/css">
-        span.MJX_Assistive_MathML {
-          position:absolute!important;
-          clip: rect(1px, 1px, 1px, 1px);
-          padding: 1px 0 0 0!important;
-          border: 0!important;
-          height: 1px!important;
-          width: 1px!important;
-          overflow: hidden!important;
-          display:block!important;
-      }</style></aside>
+</div>
 </section>
-<section id="files" class="slide level2">
-<h2>Files</h2>
-<p>Mounting folders in the Apptainer restricts file access.</p>
+<section id="scaling-requires-trust---and-auto-mode." class="slide level2">
+<h2>Scaling requires trust - and “auto” mode.</h2>
+<div style="height: 1rem;">
+
+</div>
 <div class="large">
-<table class="caption-top">
-<thead>
-<tr class="header">
-<th>In the box</th>
-<th>Default file permissions</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>The folder you started in</td>
-<td>read and write, same path</td>
-</tr>
-<tr class="even">
-<td>Folders on your <code>PATH</code></td>
-<td>read only</td>
-</tr>
-<tr class="odd">
-<td>Home</td>
-<td>a home of the folder’s own under <code>~/.walls</code>, not yours</td>
-</tr>
-<tr class="even">
-<td><code>/tmp</code></td>
-<td>private to the folder’s boxes</td>
-</tr>
-<tr class="odd">
-<td>Everything else</td>
-<td>not there</td>
-</tr>
-</tbody>
-</table>
+<ul>
+<li>The best models work fast at a high level.</li>
+<li>To make it scale you cannot
+<ul>
+<li>approve each command</li>
+<li>track transcripts in real time</li>
+<li>review all file diffs</li>
+</ul></li>
+<li>Claude’s default mode is now “auto” (what it thinks you would agree too)</li>
+</ul>
+</div>
+</section>
+<section id="bad-on-a-laptop---much-worse-on-the-cluster" class="slide level2">
+<h2>Bad on a laptop - much worse on the cluster</h2>
+<div style="height: 1rem;">
+
+</div>
+<div class="large">
+<ul>
+<li>It can read data that must not leave the cluster</li>
+<li>It can delete your own files</li>
+<li>It can write/delete files in project folders that does not belong to you.</li>
+<li>It can connect to servers and services on your behalf using SSH keys, GitHub tokens, and API keys</li>
+<li>It can submit SLURM jobs</li>
+</ul>
+<p><strong>If trust is required, how can we put hard limits Claudes permissions?</strong></p>
+</div>
+<!-- 
+## Can Claude be trusted?
+
+:::: {.columns}
+::: {.column width="50%"}
+**Claude has all your permissions**
+
+
+- It reads whatever you can read
+- It uses your ssh keys and tokens
+- It reaches the whole network from inside the cluster
+- It submits jobs on your accounts
+:::
+
+::: {.column width="50%"}
+**In the hands of Claude**
+
+- It read data that must not leave the cluster
+- It can delete your own files
+- It can write/delete files in project folders that does not belong to you.
+- It can connect to servers and services on your behalf SSH keys, GitHub tokens, API keys
+- It can submit SLURM jobs
+
+:::
+::::
+ -->
+</section>
+<section id="walling-off-claude" class="slide level2">
+<h2>“Walling off” Claude</h2>
+<div style="height: 1rem;">
+
+</div>
+<div class="large">
+<p>The <code>walls</code> tool starts Claude Code (or any command) in a box where only the current folder can be written.</p>
+<div style="height: 2rem;">
+
 </div>
 <ul>
-<li>No <code>~/.ssh</code>, no other project folders, no other users’ files</li>
-<li>More folders only when you add them: <code>walls --ro DIR</code>, <code>walls --rw DIR</code></li>
-<li>Refuses to wall <code>/</code> or your home folder</li>
-<li>The settings live in <code>~/.walls</code>, which no box ever sees</li>
+<li><strong>Apptainer</strong> constrains file access</li>
+<li><strong>Network relay</strong> constrains network access</li>
+<li><strong>Runs only on compute nodes</strong> to shield host processes</li>
 </ul>
-<aside class="notes">
-<p>(1 min) This is the core. The container runs in a user namespace, without Apptainer’s setuid mode. Apptainer is told to mount nothing by itself; walls adds the walled folder read-write and the PATH folders read-only.</p>
-<p>Each walled folder has its own home directory for the box, with its own Claude Code installation, login and conversation history. So a box in one project cannot leave something behind (a changed <code>.bashrc</code>, a changed Claude configuration) that a box of another project picks up.</p>
-<p>A detail worth one sentence: all configuration is outside every box. Nothing Claude does in a box can change what the next box is allowed.</p>
-<style type="text/css">
-        span.MJX_Assistive_MathML {
-          position:absolute!important;
-          clip: rect(1px, 1px, 1px, 1px);
-          padding: 1px 0 0 0!important;
-          border: 0!important;
-          height: 1px!important;
-          width: 1px!important;
-          overflow: hidden!important;
-          display:block!important;
-      }</style></aside>
+<div style="height: 2rem;">
+
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode numberSource bash number-lines code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="" aria-label="1"></a><span class="bu">alias</span> claude=<span class="st">"srun --pty walls -- claude"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
 </section>
-<section id="network" class="slide level2">
-<h2>Network</h2>
-<p>A box has <strong>no network of its own</strong>. A small relay, run by walls outside the box, connects it to the hosts on a list and nothing else.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode numberSource bash number-lines code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="" aria-label="1"></a><span class="ex">walls</span> net list              <span class="co"># what boxes reach now</span></span>
-<span id="cb2-2"><a href="" aria-label="2"></a><span class="ex">walls</span> net allow github      <span class="co"># a preset of hosts, for boxes of this folder</span></span>
-<span id="cb2-3"><a href="" aria-label="3"></a><span class="ex">walls</span> net log <span class="at">--summary</span>     <span class="co"># what a box asked for and did not get</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<table class="caption-top">
-<colgroup>
-<col style="width: 50%">
-<col style="width: 50%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Preset</th>
-<th>For</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td><code>claude</code></td>
-<td>Anthropic’s service, which Claude Code needs</td>
-</tr>
-<tr class="even">
-<td><code>python</code>, <code>conda</code></td>
-<td>downloading packages (PyPI, conda-forge, bioconda)</td>
-</tr>
-<tr class="odd">
-<td><code>github</code></td>
-<td>fetching from GitHub, <strong>and sending to it</strong></td>
-</tr>
-</tbody>
-</table>
-<p>Without it, a box on the cluster reaches the internet, other machines of the site, and every service on the node’s <code>localhost</code>: other users’ Jupyter servers, databases, dashboards.</p>
-<aside class="notes">
-<p>(1 min) Files are half of it. Something that can read your data and reach the internet can send your data away.</p>
-<p>The box gets an empty network namespace. Programs that speak HTTPS through a proxy (curl, pip, conda, Claude Code itself) are pointed at a socket that walls serves from outside the box. walls answers only for host names on the list, on port 443. Everything else gets a 403 and a line in a log.</p>
-<p>Be honest about the limit: the list says where to, not what. A box that may reach a host can send anything it can read to that host. That is why the package presets hold download hosts only, why GitHub is not in the default, and why walls asks before it adds a host it does not know.</p>
-<p>The last line is the point people do not expect: on a shared node, “localhost” is shared too. A notebook server someone started without a password is reachable by every process on the node.</p>
-<style type="text/css">
-        span.MJX_Assistive_MathML {
-          position:absolute!important;
-          clip: rect(1px, 1px, 1px, 1px);
-          padding: 1px 0 0 0!important;
-          border: 0!important;
-          height: 1px!important;
-          width: 1px!important;
-          overflow: hidden!important;
-          display:block!important;
-      }</style></aside>
-</section>
-<section id="slurm-tokens-and-the-rest" class="slide level2">
-<h2>Slurm, tokens and the rest</h2>
+<section id="design-choices" class="slide level2">
+<h2>Design choices</h2>
+<div style="height: 1rem;">
+
+</div>
 <div class="columns">
 <div class="column" style="width:50%;">
-<p><strong>Slurm</strong></p>
+<p><strong>Minimally intrusive</strong></p>
 <ul>
-<li>Off by default: no <code>sbatch</code>, no munge socket</li>
-<li>With <code>walls --slurm</code>, a broker outside the box checks every request and submits it itself</li>
-<li>A job runs in a box of its own, with the same wall</li>
-<li>Limits per folder: 4 jobs, 15 minutes, 1 CPU, 1 GB, until you raise them</li>
+<li><code>PWD</code> is preserved - same folder at the same path.</li>
+<li>Software on <code>PATH</code> is mounted read-only.</li>
+<li>Aliases and shell prompt is copied to container.</li>
+<li>Claude knows the imposed limitations.</li>
 </ul>
 </div><div class="column" style="width:50%;">
-<p><strong>Secrets</strong></p>
+<p><strong>Conservative defaults</strong></p>
 <ul>
-<li>Your environment is not passed on: a short list of names only</li>
-<li>A new, empty kernel keyring (Kerberos tickets stay out)</li>
-<li>No ssh agent, no GitHub token, no <code>~/.netrc</code></li>
-<li>A terminal of its own: a box cannot type into your shell</li>
+<li>It only runs if it can give you the documented protection.</li>
+<li>The defaults are the safe: Write one folder, reach a short list of hosts and submit no slurm jobs.</li>
+<li>You can add only the extra file/network/slurm permissions and secrets the project needs, one thing at a time</li>
 </ul>
 </div></div>
-<p>Limits are changed with <code>walls permissions</code>, a menu that says what each change gives a box, or with <code>walls config</code>.</p>
-<aside class="notes">
-<p>(1 min) Slurm is the obvious way out of a container on a cluster: a job runs outside any box, as you, on any node. So by default a box has no Slurm at all. When the work needs it, walls gives the box its own <code>sbatch</code>, <code>squeue</code> and so on, which only pass the request to walls outside. walls refuses any option it does not know, builds the real command line itself, and the job it submits starts walls on the compute node, so the job is in a box too. Small default limits stop a loop that submits ten thousand jobs on the project’s account.</p>
-<p>Secrets: API keys usually sit in environment variables and dot files. Neither reaches the box. The kernel keyring is less known: it holds Kerberos tickets and is inherited by child processes, and a container does not hide it, so walls replaces it with an empty one.</p>
-<p>The terminal point: on many systems a program can push characters into its terminal’s input, so that your shell runs them after the program ends. The box gets its own pseudo-terminal.</p>
-<style type="text/css">
-        span.MJX_Assistive_MathML {
-          position:absolute!important;
-          clip: rect(1px, 1px, 1px, 1px);
-          padding: 1px 0 0 0!important;
-          border: 0!important;
-          height: 1px!important;
-          width: 1px!important;
-          overflow: hidden!important;
-          display:block!important;
-      }</style></aside>
 </section>
-<section id="why-the-box-runs-on-a-compute-node" class="slide level2">
-<h2>Why the box runs on a compute node</h2>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode numberSource bash number-lines code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="" aria-label="1"></a><span class="ex">srun</span> <span class="at">--pty</span> walls <span class="at">--</span> claude</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>On a front end, a container cannot get a process list of its own. A box there could:</p>
+<section id="what-walls-does-not-do" class="slide level2">
+<h2>What walls does not do</h2>
+<div style="height: 1rem;">
+
+</div>
+<div class="large">
 <ul>
-<li>list <strong>every process on the machine with its command line</strong>, other users’ too</li>
-<li><strong>signal your own processes</strong>: stop your <code>tmux</code>, your editor, walls itself</li>
-<li>kill the programs that enforce its limits (the relay, the Slurm broker, the guard that ends a box left behind)</li>
+<li>It protects what is <strong>outside</strong> the folder, not the folder itself. So keep the work in git.</li>
+<li>Files written a box wrote run with your full permissions once you run them on the host. Review first, or run them in a box.</li>
+<li>A host on the list can be <strong>sent to</strong>, not only read from.</li>
 </ul>
-<p>On a compute node the box has its own process and IPC namespaces, so walls <strong>refuses</strong> a limited network and Slurm access anywhere else.</p>
-<p>And the Slurm job around the box bounds its time, memory and CPUs, on a node you do not share with everyone’s login shells.</p>
-<aside class="notes">
-<p>(1 min) This slide answers “why the srun”. It is not only about being polite to the front end.</p>
-<p>A private process namespace needs a fresh <code>/proc</code>, which the front ends do not allow for a user namespace and the compute nodes do. Without it the box sees the host’s process table. Command lines often carry paths, user names and sometimes passwords. And the box could send signals to any process of mine, including the ones walls runs outside the box to keep it in: if it can kill the network relay or the <code>squeue</code> that counts its jobs, the limits mean little. So walls measures, at every start, that the box really has its own process namespace before it gives a limited network or Slurm access.</p>
-<p>In daily use this is one alias: <code>claude</code> in my shell is <code>srun ... --pty walls -- claude</code>.</p>
-<style type="text/css">
-        span.MJX_Assistive_MathML {
-          position:absolute!important;
-          clip: rect(1px, 1px, 1px, 1px);
-          padding: 1px 0 0 0!important;
-          border: 0!important;
-          height: 1px!important;
-          width: 1px!important;
-          overflow: hidden!important;
-          display:block!important;
-      }</style></aside>
+</div>
 </section>
-<section id="demo" class="slide level2">
-<h2>Demo</h2>
-<div class="huge">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode numberSource bash number-lines code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="" aria-label="1"></a><span class="bu">cd</span> ~/demo-project</span>
-<span id="cb4-2"><a href="" aria-label="2"></a><span class="ex">srun</span> <span class="at">--pty</span> walls                    <span class="co"># a shell in a box</span></span>
-<span id="cb4-3"><a href="" aria-label="3"></a></span>
-<span id="cb4-4"><a href="" aria-label="4"></a><span class="fu">touch</span> ../outside.txt                <span class="co"># Read-only file system</span></span>
-<span id="cb4-5"><a href="" aria-label="5"></a><span class="fu">ls</span> ~/.ssh                           <span class="co"># not there: the home is the box's own</span></span>
-<span id="cb4-6"><a href="" aria-label="6"></a><span class="ex">curl</span> <span class="at">-sI</span> https://example.org        <span class="co"># 403: not on the list</span></span>
-<span id="cb4-7"><a href="" aria-label="7"></a><span class="ex">sbatch</span> <span class="at">--wrap</span> hostname              <span class="co"># no Slurm in a box unless you allow it</span></span>
-<span id="cb4-8"><a href="" aria-label="8"></a><span class="ex">walls-info</span>                          <span class="co"># what this box allows, as Claude reads it</span></span>
-<span id="cb4-9"><a href="" aria-label="9"></a><span class="bu">exit</span></span>
-<span id="cb4-10"><a href="" aria-label="10"></a></span>
-<span id="cb4-11"><a href="" aria-label="11"></a><span class="ex">walls</span> net log <span class="at">--summary</span>             <span class="co"># on the front end: example.org was refused</span></span>
-<span id="cb4-12"><a href="" aria-label="12"></a><span class="ex">walls</span> permissions                   <span class="co"># allow a host: the menu says what it risks</span></span>
-<span id="cb4-13"><a href="" aria-label="13"></a></span>
-<span id="cb4-14"><a href="" aria-label="14"></a><span class="ex">claude</span>                              <span class="co"># alias: srun --pty walls -- claude</span></span>
-<span id="cb4-15"><a href="" aria-label="15"></a><span class="op">&gt;</span> What <span class="ex">are</span> you allowed to do here, and what would I run to let you reach GitHub<span class="pp">?</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<section id="how-to-try-it" class="slide level2">
+<h2>How to try it</h2>
+<div class="large">
+<p><strong>Install and setup:</strong></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode numberSource bash number-lines code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="" aria-label="1"></a><span class="ex">pip</span> install walls            <span class="co"># or conda / pixi</span></span>
+<span id="cb2-2"><a href="" aria-label="2"></a><span class="ex">srun</span> <span class="at">--pty</span> walls setup <span class="at">--yes</span> <span class="co"># one-time setup</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><strong>Run it:</strong></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode numberSource bash number-lines code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="" aria-label="1"></a><span class="ex">srun</span> <span class="at">--pty</span> walls <span class="at">--</span> claude   <span class="co"># in your work folder</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div style="height: 1rem;">
+
+</div>
+<ul>
+<li>Docs: &lt;<a href="https://munch-group.org/walls" class="uri">https://munch-group.org/walls</a></li>
+<li>Github: <a href="https://github.com/munch-group/walls" class="uri">https://github.com/munch-group/walls</a></li>
+</ul>
 </div>
 <aside class="notes">
-<p>(3 min) Live terminal, in this order.</p>
-<ol type="1">
-<li>A shell in a box first, because it shows the wall without waiting for Claude. Four commands, four refusals: writing next to the folder, reading my ssh keys, an arbitrary web host, Slurm. Then <code>walls-info</code>, which prints the text Claude is given.</li>
-<li>Leave the box. <code>walls net log --summary</code> shows the host that was refused. Open <code>walls permissions</code>, go to Network, the list of hosts: <code>example.org</code> is there as a row to tick. Tick it to show the confirmation screen and answer No.</li>
-<li>Start Claude with the alias and ask the question on the slide. It answers from <code>/walls/info</code> and names the <code>walls</code> command for GitHub instead of trying.</li>
-</ol>
-<p>Before the talk: run <code>srun --pty walls setup</code> and log Claude in for the demo folder, so that no installation or login happens on stage. Have a recorded copy of the session in case the queue is slow.</p>
+<p>(30 s) Close with the limits, so nobody leaves thinking a box makes the agent harmless. It moves the damage an agent can do from “everything I can reach on the cluster” to “one folder, which is in git”.</p>
+<p>Then the three commands. Setup asks one question (how much of the network) and the answer on Enter is the safe one. Questions.</p>
 <style type="text/css">
         span.MJX_Assistive_MathML {
           position:absolute!important;
@@ -523,17 +423,14 @@ Kasper Munch
 <p>The alternative, a GitHub token in the box, lets it push anything to every repository you can write.</p>
 </div><div class="column" style="width:52%;">
 <p><strong>The cover</strong></p>
-<div class="huge">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode numberSource bash number-lines code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="" aria-label="1"></a><span class="ex">walls</span> push <span class="at">--setup</span> git@github.com:me/proj.git</span>
-<span id="cb5-2"><a href="" aria-label="2"></a><span class="ex">walls</span> push my-branch</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode numberSource bash number-lines code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="" aria-label="1"></a><span class="ex">walls</span> push <span class="at">--setup</span> git@github.com:me/proj.git</span>
+<span id="cb4-2"><a href="" aria-label="2"></a><span class="ex">walls</span> push my-branch</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <ul>
 <li>copies the branch into a clone under <code>~/.walls</code>, which no box can write</li>
 <li>hooks and settings of the walled repository play no part</li>
 <li>lists the commits and points out files that run by themselves (<code>.github/workflows</code>, <code>.envrc</code>, <code>.vscode</code>)</li>
 <li>asks, then pushes exactly the commit it showed</li>
 </ul>
-<p>The box never holds a credential.</p>
 </div></div>
 <aside class="notes">
 <p>(1.5 min) This is the route that surprises people, because it does not go through the container at all. The wall protects what is outside the folder, but the folder comes back to me: at some point I want to push what Claude wrote.</p>
@@ -552,22 +449,33 @@ Kasper Munch
           display:block!important;
       }</style></aside>
 </section>
-<section id="what-walls-does-not-do-and-how-to-try-it" class="slide level2">
-<h2>What walls does not do, and how to try it</h2>
-<ul>
-<li>It protects what is <strong>outside</strong> the folder, not the folder from Claude. Keep the work in git.</li>
-<li>A host on the list can be <strong>sent to</strong>, not only read from.</li>
-<li>Files a box wrote run with your full permissions once you run them on the host. Review first, or run them in a box.</li>
-</ul>
+<section id="demo" class="slide level2">
+<h2>Demo</h2>
 <div class="huge">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode numberSource bash number-lines code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="" aria-label="1"></a><span class="ex">pip</span> install walls            <span class="co"># or conda / pixi, from the channel munch-group</span></span>
-<span id="cb6-2"><a href="" aria-label="2"></a><span class="ex">srun</span> <span class="at">--pty</span> walls setup       <span class="co"># once: asks how much network, pulls the image</span></span>
-<span id="cb6-3"><a href="" aria-label="3"></a><span class="ex">srun</span> <span class="at">--pty</span> walls <span class="at">--</span> claude   <span class="co"># in the folder you want to work in</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode numberSource bash number-lines code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="" aria-label="1"></a><span class="bu">cd</span> ~/demo-project</span>
+<span id="cb5-2"><a href="" aria-label="2"></a><span class="ex">srun</span> <span class="at">--pty</span> walls                    <span class="co"># a shell in a box</span></span>
+<span id="cb5-3"><a href="" aria-label="3"></a></span>
+<span id="cb5-4"><a href="" aria-label="4"></a><span class="fu">touch</span> ../outside.txt                <span class="co"># Read-only file system</span></span>
+<span id="cb5-5"><a href="" aria-label="5"></a><span class="fu">ls</span> ~/.ssh                           <span class="co"># not there: the home is the box's own</span></span>
+<span id="cb5-6"><a href="" aria-label="6"></a><span class="ex">curl</span> <span class="at">-sI</span> https://example.org        <span class="co"># 403: not on the list</span></span>
+<span id="cb5-7"><a href="" aria-label="7"></a><span class="ex">sbatch</span> <span class="at">--wrap</span> hostname              <span class="co"># no Slurm in a box unless you allow it</span></span>
+<span id="cb5-8"><a href="" aria-label="8"></a><span class="ex">walls-info</span>                          <span class="co"># what this box allows, as Claude reads it</span></span>
+<span id="cb5-9"><a href="" aria-label="9"></a><span class="bu">exit</span></span>
+<span id="cb5-10"><a href="" aria-label="10"></a></span>
+<span id="cb5-11"><a href="" aria-label="11"></a><span class="ex">walls</span> net log <span class="at">--summary</span>             <span class="co"># on the front end: example.org was refused</span></span>
+<span id="cb5-12"><a href="" aria-label="12"></a><span class="ex">walls</span> permissions                   <span class="co"># allow a host: the menu says what it risks</span></span>
+<span id="cb5-13"><a href="" aria-label="13"></a></span>
+<span id="cb5-14"><a href="" aria-label="14"></a><span class="ex">claude</span>                              <span class="co"># alias: srun --pty walls -- claude</span></span>
+<span id="cb5-15"><a href="" aria-label="15"></a><span class="op">&gt;</span> What <span class="ex">are</span> you allowed to do here, and what would I run to let you reach GitHub<span class="pp">?</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
-<p><a href="https://github.com/munch-group/walls" class="uri">https://github.com/munch-group/walls</a></p>
 <aside class="notes">
-<p>(30 s) Close with the limits, so nobody leaves thinking a box makes the agent harmless. It moves the damage an agent can do from “everything I can reach on the cluster” to “one folder, which is in git”.</p>
-<p>Then the three commands. Setup asks one question (how much of the network) and the answer on Enter is the safe one. Questions.</p>
+<p>(3 min) Live terminal, in this order.</p>
+<ol type="1">
+<li>A shell in a box first, because it shows the wall without waiting for Claude. Four commands, four refusals: writing next to the folder, reading my ssh keys, an arbitrary web host, Slurm. Then <code>walls-info</code>, which prints the text Claude is given.</li>
+<li>Leave the box. <code>walls net log --summary</code> shows the host that was refused. Open <code>walls permissions</code>, go to Network, the list of hosts: <code>example.org</code> is there as a row to tick. Tick it to show the confirmation screen and answer No.</li>
+<li>Start Claude with the alias and ask the question on the slide. It answers from <code>/walls/info</code> and names the <code>walls</code> command for GitHub instead of trying.</li>
+</ol>
+<p>Before the talk: run <code>srun --pty walls setup</code> and log Claude in for the demo folder, so that no installation or login happens on stage. Have a recorded copy of the session in case the queue is slow.</p>
 <style type="text/css">
         span.MJX_Assistive_MathML {
           position:absolute!important;
@@ -579,6 +487,120 @@ Kasper Munch
           overflow: hidden!important;
           display:block!important;
       }</style></aside>
+<!-- ## Files
+
+Mounting folders in the Apptainer restricts file access.
+
+::: {.large}
+
+| In the box | Default file permissions |
+|---|---|
+| The folder you started in | read and write, same path |
+| Folders on your `PATH` | read only |
+| Home | a home of the folder's own under `~/.walls`, not yours |
+| `/tmp` | private to the folder's boxes |
+| Everything else | not there |
+
+:::
+
+- No `~/.ssh`, no other project folders, no other users' files
+- More folders only when you add them: `walls --ro DIR`, `walls --rw DIR`
+- Refuses to wall `/` or your home folder
+- The settings live in `~/.walls`, which no box ever sees
+
+::: {.notes}
+(1 min) This is the core. The container runs in a user namespace, without Apptainer's setuid mode. Apptainer is told to mount nothing by itself; walls adds the walled folder read-write and the PATH folders read-only.
+
+Each walled folder has its own home directory for the box, with its own Claude Code installation, login and conversation history. So a box in one project cannot leave something behind (a changed `.bashrc`, a changed Claude configuration) that a box of another project picks up.
+
+A detail worth one sentence: all configuration is outside every box. Nothing Claude does in a box can change what the next box is allowed.
+:::
+
+## Network
+
+A box has **no network of its own**. A small relay, run by walls outside the box, connects it to the hosts on a list and nothing else.
+
+```bash
+walls net list              # what boxes reach now
+walls net allow github      # a preset of hosts, for boxes of this folder
+walls net log --summary     # what a box asked for and did not get
+```
+
+| Preset | For |
+|---|---|
+| `claude` | Anthropic's service, which Claude Code needs |
+| `python`, `conda` | downloading packages (PyPI, conda-forge, bioconda) |
+| `github` | fetching from GitHub, **and sending to it** |
+
+Without it, a box on the cluster reaches the internet, other machines of the site, and every service on the node's `localhost`: other users' Jupyter servers, databases, dashboards.
+
+::: {.notes}
+(1 min) Files are half of it. Something that can read your data and reach the internet can send your data away.
+
+The box gets an empty network namespace. Programs that speak HTTPS through a proxy (curl, pip, conda, Claude Code itself) are pointed at a socket that walls serves from outside the box. walls answers only for host names on the list, on port 443. Everything else gets a 403 and a line in a log.
+
+Be honest about the limit: the list says where to, not what. A box that may reach a host can send anything it can read to that host. That is why the package presets hold download hosts only, why GitHub is not in the default, and why walls asks before it adds a host it does not know.
+
+The last line is the point people do not expect: on a shared node, "localhost" is shared too. A notebook server someone started without a password is reachable by every process on the node.
+::: 
+
+## Slurm, tokens and the rest
+
+:::: {.columns}
+
+::: {.column width="50%"}
+**Slurm**
+
+- Off by default: no `sbatch`, no munge socket
+- With `walls --slurm`, a broker outside the box checks every request and submits it itself
+- A job runs in a box of its own, with the same wall
+- Limits per folder: 4 jobs, 15 minutes, 1 CPU, 1 GB, until you raise them
+:::
+
+::: {.column width="50%"}
+**Secrets**
+
+- Your environment is not passed on: a short list of names only
+- A new, empty kernel keyring (Kerberos tickets stay out)
+- No ssh agent, no GitHub token, no `~/.netrc`
+- A terminal of its own: a box cannot type into your shell
+:::
+
+::::
+
+Limits are changed with `walls permissions`, a menu that says what each change gives a box, or with `walls config`.
+
+::: {.notes}
+(1 min) Slurm is the obvious way out of a container on a cluster: a job runs outside any box, as you, on any node. So by default a box has no Slurm at all. When the work needs it, walls gives the box its own `sbatch`, `squeue` and so on, which only pass the request to walls outside. walls refuses any option it does not know, builds the real command line itself, and the job it submits starts walls on the compute node, so the job is in a box too. Small default limits stop a loop that submits ten thousand jobs on the project's account.
+
+Secrets: API keys usually sit in environment variables and dot files. Neither reaches the box. The kernel keyring is less known: it holds Kerberos tickets and is inherited by child processes, and a container does not hide it, so walls replaces it with an empty one.
+
+The terminal point: on many systems a program can push characters into its terminal's input, so that your shell runs them after the program ends. The box gets its own pseudo-terminal.
+:::
+
+## Why the box runs on a compute node
+
+```bash
+srun --pty walls -- claude
+```
+
+On a front end, a container cannot get a process list of its own. A box there could:
+
+- list **every process on the machine with its command line**, other users' too
+- **signal your own processes**: stop your `tmux`, your editor, walls itself
+- kill the programs that enforce its limits (the relay, the Slurm broker, the guard that ends a box left behind)
+
+On a compute node the box has its own process and IPC namespaces, so walls **refuses** a limited network and Slurm access anywhere else.
+
+And the Slurm job around the box bounds its time, memory and CPUs, on a node you do not share with everyone's login shells.
+
+::: {.notes}
+(1 min) This slide answers "why the srun". It is not only about being polite to the front end.
+
+A private process namespace needs a fresh `/proc`, which the front ends do not allow for a user namespace and the compute nodes do. Without it the box sees the host's process table. Command lines often carry paths, user names and sometimes passwords. And the box could send signals to any process of mine, including the ones walls runs outside the box to keep it in: if it can kill the network relay or the `squeue` that counts its jobs, the limits mean little. So walls measures, at every start, that the box really has its own process namespace before it gives a limited network or Slurm access.
+
+In daily use this is one alias: `claude` in my shell is `srun ... --pty walls -- claude`.
+::: -->
 
 </section>
     </div>
