@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""The presets ``literature`` and ``sequences`` from a box under the relay (walls.presets).
+"""The presets ``literature``, ``sequences`` and ``pathways`` from a box under the relay (walls.presets).
 
     srun -t 30 ... python test/cluster/sciencehosts.py DIR      # on a compute node
 
-DIR is a fresh folder made by ``setup.sh``.  The script allows the two
+DIR is a fresh folder made by ``setup.sh``.  The script allows the three
 presets with ``walls net allow``, then fetches one public address from
 every host of them with ``curl`` in a box under the relay, and one from
 hosts that are in no preset, which must be refused.  Each address is a
@@ -28,6 +28,8 @@ proj = os.path.join(directory, "proj")
 w = os.path.join(directory, "w")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src"))
 from walls import presets as PR  # noqa: E402
+
+SCIENCE = ("literature", "sequences", "pathways")
 
 #: host -> a public address on it (the front page where none is named)
 PAGES = {
@@ -58,9 +60,11 @@ PAGES = {
     "files.rcsb.org": "/download/4HHB.cif",
     "alphafold.ebi.ac.uk": "/api/prediction/P69905",
     "rest.genenames.org": "/info",
+    "string-db.org": "/api/json/version",
+    "db.indra.bio": "/statements/from_agents?subject=MAP2K1&object=MAPK1&format=json&limit=1",
 }
 #: in no preset: storage anyone can rent a part of, and hosts that take uploads from anyone
-REFUSED = ("1000genomes.s3.amazonaws.com", "storage.googleapis.com", "zenodo.org", "figshare.com")
+REFUSED = ("1000genomes.s3.amazonaws.com", "storage.googleapis.com", "zenodo.org", "figshare.com", "api.indra.bio")
 
 
 def walls(*args, cwd=proj, timeout=1500):
@@ -72,11 +76,11 @@ def walls(*args, cwd=proj, timeout=1500):
 with open(os.path.join(home, "config.toml"), "a") as fh:
     fh.write('\n[apptainer]\nnetwork = "relay"\n')
 results = []
-for name in ("literature", "sequences"):
+for name in SCIENCE:
     code, out = walls("net", "allow", name)
     print(f"{'ok  ' if code == 0 else 'FAIL'} walls net allow {name}", flush=True)
     results.append(code == 0)
-hosts = sorted({e.rpartition(":")[0] for name in ("literature", "sequences") for e in PR.PRESETS[name].entries})
+hosts = sorted({e.rpartition(":")[0] for name in SCIENCE for e in PR.PRESETS[name].entries})
 lines = [f"https://{h}{PAGES.get(h, '/')}" for h in hosts] + [f"https://{h}/" for h in REFUSED]
 # http_connect: what the relay answered to the request for the connection (200: passed, 403: refused)
 script = ("while read -r u; do c=$(curl -s -o /dev/null -m 60 -w '%{http_connect} %{http_code}' \"$u\"); "
@@ -90,7 +94,7 @@ for line in out.splitlines():
 for host in hosts:
     passed, status = seen.get(host, (None, None))
     ok = passed == 200 and bool(status)
-    presets = ", ".join(n for n in ("literature", "sequences") if f"{host}:443" in PR.PRESETS[n].entries)
+    presets = ", ".join(n for n in SCIENCE if f"{host}:443" in PR.PRESETS[n].entries)
     print(f"{'ok  ' if ok else 'FAIL'} {host:32} relay {passed}, server {status}   ({presets})", flush=True)
     results.append(bool(ok))
 code2, log = walls("net", "log", "--summary")

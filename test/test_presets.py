@@ -35,7 +35,7 @@ def allowed() -> list:
 
 
 def test_the_presets_are_entries_of_the_list_and_hold_no_upload_host() -> None:
-    assert list(PR.PRESETS) == ["claude", "python", "conda", "github", "literature", "sequences"]
+    assert list(PR.PRESETS) == ["claude", "python", "conda", "github", "literature", "sequences", "pathways"]
     every = [e for p in PR.PRESETS.values() for e in p.entries]
     for name, preset in PR.PRESETS.items():
         assert preset.label and preset.opens.endswith(".") and preset.entries
@@ -47,7 +47,7 @@ def test_the_presets_are_entries_of_the_list_and_hold_no_upload_host() -> None:
     for host in ("upload.pypi.org", "api.anaconda.org", "anaconda.org", "prefix.dev", "gist.github.com",
                  "uploads.github.com", "storage.googleapis.com", "objects.githubusercontent.com",
                  "zenodo.org", "figshare.com", "osf.io", "datadryad.org", "s3.amazonaws.com",
-                 "1000genomes.s3.amazonaws.com", "submit.ncbi.nlm.nih.gov", "rest.kegg.jp"):
+                 "1000genomes.s3.amazonaws.com", "submit.ncbi.nlm.nih.gov", "rest.kegg.jp", "api.indra.bio"):
         assert f"{host}:443" not in every, host
     # storage where anyone can rent a part: the host name of a connection reaches every bucket
     assert not [e for e in every if "amazonaws.com" in e or "googleapis.com" in e or "cloudfront.net" in e]

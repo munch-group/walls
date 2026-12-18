@@ -2,6 +2,10 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## 0.4.15 (not released)
+
+- **A third preset for science: `pathways`.** `walls net allow pathways` lets Claude query STRING (protein interactions, enrichment, downloads) and INDRA (statements about mechanisms, its knowledge graph and its path search). Left out on purpose: STRING's hosts for one release, which change with every release (`string-db.org` serves the current one), and INDRA's reading service, which is made to take text sent to it. Every host was fetched from a box under the relay on the cluster.
+
 ## 0.4.14 (2026-12-18)
 
 - **`walls push` carries the commits of submodules.** Say once where a submodule of yours is pushed, in the top folder of the main repository: `walls push --setup URL --submodule PATH`. From then on `walls push BRANCH` also pushes the commit that BRANCH records for that submodule, before BRANCH itself, and shows its commits and files with the rest before it asks. The address is the one you gave, never the one in `.gitmodules`, which a box can write. The commit goes to the default branch of the submodule's repository, or to the one named with `--submodule-branch`, and only forwards. A submodule you did not set up is left as before; walls now names it when a push moves it. A submodule inside a submodule is not carried. Before, a pushed branch could point at submodule commits that existed only in the walled folder.

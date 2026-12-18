@@ -15,13 +15,16 @@ makes.  The text of each preset says so where it matters (GitHub).
 Every entry of the tool presets was asked for by the tool it is for in a
 real run under the relay (``test/cluster/presets.py``, recorded in
 ``TESTED.md``), or is listed as required by the tool's own documentation;
-none is a guess.  The entries of ``literature`` and ``sequences`` are the
+none is a guess.  The entries of ``literature``, ``sequences`` and ``pathways`` are the
 hosts the services name for their search interfaces and downloads; each
 was fetched from a box under the relay (``test/cluster/sciencehosts.py``,
 ``TESTED.md``).
 
-What ``literature`` and ``sequences`` leave out on purpose: storage that
-anyone can rent a part of.  Some of these data sets are also served from
+What these three leave out on purpose: storage that anyone can rent a
+part of, and services made to take what is sent to them (``api.indra.bio``
+reads text handed to it).  STRING's hosts for one release
+(``version-12-0.string-db.org``) change with every release and are left
+to the list of whoever needs one.  Some of these data sets are also served from
 ``*.s3.amazonaws.com`` or ``storage.googleapis.com``; the relay goes by the
 host name of the connection, and such a name reaches every bucket of that
 store, a stranger's included.
@@ -141,6 +144,19 @@ PRESETS: Dict[str, Preset] = {
                "read in a box: do not allow this where the sequences or variants in the folder are confidential. "
                "NCBI and EMBL-EBI also take data submissions on these hosts, from an account; a box has no "
                "login unless you give it one. Downloads count against your disk quota.",
+    ),
+    "pathways": Preset(
+        "Pathways and interactions: STRING, INDRA",
+        "Claude can query STRING for protein interactions and enrichment and download its files, and query "
+        "INDRA for mechanisms assembled from the literature and from pathway databases: its statements, its "
+        "knowledge graph and its path search.",
+        ("db.indra.bio:443", "discovery.indra.bio:443", "network.indra.bio:443", "string-db.org:443",
+         "stringdb-downloads.org:443"),
+        danger="These hosts belong to STRING (the STRING consortium) and to INDRA (an academic research "
+               "group, not an institute with a data service of its own). Neither hands out what a stranger "
+               "sent it, but every query is sent to them: the genes and proteins Claude asks about, and a query "
+               "can carry anything Claude has read in a box. Do not allow this where the gene list of the work "
+               "is itself confidential.",
     ),
 }
 

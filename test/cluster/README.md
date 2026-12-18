@@ -34,7 +34,7 @@ written. They run walls from this checkout's `src` with `python -P`.
     python test/cluster/sharedpid.py DIR frontend|node   # no Slurm access in a box that shares the host's processes (fresh DIR)
     python test/cluster/info.py DIR [CLAUDE_HOME [IMAGE]]   # what a box is told about itself: /walls/info and the instructions file (fresh DIR)
     python test/cluster/presets.py DIR [NAME ...]   # which hosts pip, pixi, conda, git and the Claude installer ask for under the relay (fresh DIR)
-    python test/cluster/sciencehosts.py DIR   # the presets literature and sequences: every host of them fetched from a box under the relay, storage and upload hosts refused (compute node, one test job, fresh DIR)
+    python test/cluster/sciencehosts.py DIR   # the presets literature, sequences and pathways: every host of them fetched from a box under the relay, storage and upload hosts refused (compute node, one test job, fresh DIR)
     python test/cluster/setupnet.py DIR       # setup with a limited network, Claude Code installed under the relay, the presets (fresh DIR)
     python test/cluster/foldernet.py DIR      # the network of one folder: its own hosts and kind of network, in boxes and their jobs (compute node, two test jobs, fresh DIR)
     python test/cluster/ownhome.py DIR [install]   # a box home for each folder: what a box leaves in its home is not there for another folder; a job has its box's home; with install, Claude Code into one folder's home under the relay (compute node, one test job, fresh DIR)

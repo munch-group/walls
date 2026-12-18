@@ -1694,3 +1694,18 @@ Not run: a real tool against these services (Entrez Direct, Biopython,
 the Ensembl VEP, an SRA download), which may ask for further hosts or
 follow a redirect to one; a large download to its end; a search by Claude
 itself.
+
+## 2026-12-18: the preset `pathways` from a box under the relay
+
+The same script and kind of run as above (`test/cluster/sciencehosts.py`,
+one test job), now with the three presets. 57 checks, all held: the 43
+hosts as before, and for `pathways`
+
+- `string-db.org` (its version query), `stringdb-downloads.org`,
+  `db.indra.bio` (a statement query, answered without a key),
+  `discovery.indra.bio` and `network.indra.bio` each replied 200 through
+  the relay;
+- `api.indra.bio`, which is in no preset, was refused by the relay.
+
+Not run: a STRING enrichment or network query, an INDRA path search, and
+whether INDRA gives evidence sentences without a key.
