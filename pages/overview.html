@@ -82,7 +82,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-cb61c712ca1a7fe70a83faed8e4da2d7.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-eda6d349c1577040fd99b649042f7ccb.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -207,7 +207,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   </ul></li>
   <li><a href="#settings" id="toc-settings" class="nav-link" data-scroll-target="#settings">Settings</a></li>
   <li><a href="#shell-in-a-box" id="toc-shell-in-a-box" class="nav-link" data-scroll-target="#shell-in-a-box">Shell in a box</a></li>
-  <li><a href="#walled-git-repos" id="toc-walled-git-repos" class="nav-link" data-scroll-target="#walled-git-repos">Walled git repos</a></li>
+  <li><a href="#walled-git-repos" id="toc-walled-git-repos" class="nav-link" data-scroll-target="#walled-git-repos">Walled git repos</a>
+  <ul class="collapse">
+  <li><a href="#submodules" id="toc-submodules" class="nav-link" data-scroll-target="#submodules">Submodules</a></li>
+  </ul></li>
   <li><a href="#the-permissions-menu" id="toc-the-permissions-menu" class="nav-link" data-scroll-target="#the-permissions-menu">The permissions menu</a></li>
   <li><a href="#network" id="toc-network" class="nav-link" data-scroll-target="#network">Network</a></li>
   <li><a href="#slurm-access" id="toc-slurm-access" class="nav-link" data-scroll-target="#slurm-access">Slurm access</a>
@@ -323,6 +326,21 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> push my-branch                                <span class="co"># shows what would be pushed, then asks</span></span>
 <span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> push my-branch 00570163                       <span class="co"># only if the branch is at that commit</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>walls copies the branch into a clone of its own under <code>~/.walls/push</code>, which no box can write, and pushes from there. It lists the commits, and names changed files that GitHub, an editor or a tool acts on by itself, such as <code>.github/workflows</code>. The box needs no credentials.</p>
+<p>A repository that Claude started in the box with <code>git init</code> has no address yet. Make an empty repository on GitHub, then run <code>walls push --setup</code> with its address and push the branch; it arrives as a new branch.</p>
+<p>To push somewhere else from then on, run <code>walls push --setup NEW-URL</code> again. walls names the address the folder pushes to now and asks before it changes it. The next push is compared with the new repository alone. The same goes for a submodule (<code>--setup NEW-URL --submodule PATH</code>).</p>
+<section id="submodules" class="level3">
+<h3 class="anchored" data-anchor-id="submodules">Submodules</h3>
+<p>A branch records one commit for each submodule. When that commit was made in the box, it has to reach the submodule’s own repository too, or nobody else can check the branch out. Tell walls once where each submodule of yours is pushed, in the top folder of the main repository:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> push <span class="at">--setup</span> git@github.com:you/lib.git <span class="at">--submodule</span> lib</span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> push my-branch          <span class="co"># pushes lib's commit first, then my-branch</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>walls shows the commits and files of the submodule next to those of the branch and asks once for all of it. The address is the one you gave. The one in <code>.gitmodules</code> is not used, since a box can write that file and could name another repository of yours.</p>
+<ul>
+<li><strong>Which branch.</strong> The submodule’s commit is put on the default branch of its repository. <code>--submodule-branch NAME</code> at setup names another. walls only moves that branch forward: if it has commits the submodule’s commit does not build on, the push is refused and nothing is pushed, the main branch included. Merge that branch in the submodule, in the box, and try again.</li>
+<li><strong>A commit the submodule’s repository already has</strong> is left alone, whatever branch it is on.</li>
+<li><strong>Submodules you did not set up</strong>, such as somebody else’s library pinned at a release, are not pushed. When a push moves one of them, walls names it and the command that would set it up.</li>
+<li><strong>Not carried:</strong> a submodule inside a submodule, and Git LFS files.</li>
+</ul>
+</section>
 </section>
 <section id="the-permissions-menu" class="level2">
 <h2 class="anchored" data-anchor-id="the-permissions-menu">The permissions menu</h2>
@@ -395,12 +413,12 @@ It counts for boxes started in this folder (/home/you/project), from their next 
   2. Also Python and conda packages (PyPI, conda-forge, bioconda). Still no web pages, no GitHub.</code></pre>
 <p>Enter takes 2. Setup then asks separately whether boxes may reach GitHub; Enter says no.</p>
 <p>Either way a box reaches only the hosts on a list. Hosts for common work come in presets, so you do not have to know their names:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb19"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net list                <span class="co"># what boxes reach now, by preset</span></span>
-<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net list <span class="at">--presets</span>      <span class="co"># every preset, its hosts and what it opens</span></span>
-<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net allow github        <span class="co"># add a preset ...</span></span>
-<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net allow example.org   <span class="co"># ... or one host (https)</span></span>
-<span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net remove github</span>
-<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net log <span class="at">--summary</span>       <span class="co"># what boxes asked for and did not get</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb20"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net list                <span class="co"># what boxes reach now, by preset</span></span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net list <span class="at">--presets</span>      <span class="co"># every preset, its hosts and what it opens</span></span>
+<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net allow github        <span class="co"># add a preset ...</span></span>
+<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net allow example.org   <span class="co"># ... or one host (https)</span></span>
+<span id="cb20-5"><a href="#cb20-5" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net remove github</span>
+<span id="cb20-6"><a href="#cb20-6" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net log <span class="at">--summary</span>       <span class="co"># what boxes asked for and did not get</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 50%">
@@ -429,8 +447,23 @@ It counts for boxes started in this folder (/home/you/project), from their next 
 <td><code>github</code></td>
 <td>fetching from GitHub, <strong>and sending to it</strong></td>
 </tr>
+<tr class="odd">
+<td><code>literature</code></td>
+<td>searching and reading papers: PubMed and PubMed Central, Europe PMC, bioRxiv, medRxiv, arXiv, and the citation services Crossref, DOI, OpenAlex, Semantic Scholar and Unpaywall</td>
+</tr>
+<tr class="even">
+<td><code>sequences</code></td>
+<td>sequence, structure and variant databases: NCBI, Ensembl and UCSC (web, REST interfaces and downloads), EMBL-EBI (ENA, InterPro), UniProt, the Protein Data Bank, AlphaFold, gnomAD, HGNC, and the data of the 1000 Genomes Project and the Simons Genome Diversity Project</td>
+</tr>
 </tbody>
 </table>
+<p>The two science presets hold hosts of public services that do not hand out what a stranger sent them. They still receive every query, and a query can carry anything Claude has read in a box, so leave <code>sequences</code> off where the data in the folder is confidential. What they do not cover:</p>
+<ul>
+<li><strong>Publishers’ sites.</strong> <code>doi.org</code> only says where a paper is; the journal’s own site is another host, often behind a paywall. PubMed Central, Europe PMC and Unpaywall lead to the open copies.</li>
+<li><strong>Cloud copies of data sets.</strong> 1000 Genomes and gnomAD files are also served from Amazon and Google storage. Those host names reach every bucket of the store, a stranger’s included, so they are in no preset. The same files come from the listed download hosts (<code>ftp.1000genomes.ebi.ac.uk</code>, <code>ftp-trace.ncbi.nlm.nih.gov</code>); gnomAD’s files are fetched outside the box and mounted with <code>walls --ro</code>.</li>
+<li><strong>Zenodo, figshare, OSF and Dryad</strong>, where anyone can open an account and receive uploads.</li>
+<li><strong>ftp, rsync and Aspera.</strong> Only https goes through; the <code>ftp.</code> hosts in the preset serve the same files over https.</li>
+</ul>
 <p>Run these commands in a terminal outside the box (on a cluster: the front end). A change applies to boxes started after it. If Claude is running: quit it (<code>/exit</code>), close its box, and start it the way you did before with <code>--continue</code> added (<code>claude --continue</code>), which picks up the conversation in a new box.</p>
 <p>When something Claude tried was refused, <code>walls net log --summary</code> lists what it asked for. For a site that is in no preset, <code>walls net allow HOST</code> adds it; a site often uses several hosts, so expect to allow, restart and look two or three times. R packages need no new host: they install with conda (<code>r-NAME</code> from conda-forge, <code>bioconductor-NAME</code> from bioconda).</p>
 <p>Three things to know before you allow something:</p>
@@ -440,11 +473,11 @@ It counts for boxes started in this folder (/home/you/project), from their next 
 <li><strong>A box chooses what it asks for.</strong> <code>walls net log --summary</code> says what walls knows about each refused host and names a command only for presets. Claude can be misled by text it reads (a web page, a README, a package). Before you allow a site it asks for, check that you know the site and why the work needs it: <code>walls net allow</code> asks first for a host that walls does not know.</li>
 </ul>
 <p>If walls was set up before version 0.4.7, nothing was changed: a box still has the whole network of its host, including every service that listens on the host’s <code>localhost</code>, and every start says so in one line. <code>walls setup</code> asks once, or say it outright:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb20"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> setup <span class="at">--network</span> packages    <span class="co"># own | packages | all</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb21"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> setup <span class="at">--network</span> packages    <span class="co"># own | packages | all</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Underneath are two settings, <code>apptainer.network</code> (<code>host</code>, <code>none</code> or <code>relay</code>) and the list <code>network.allow</code>. Both can be set for all folders (<code>--global</code>) and for one folder, whose own kind of network counts in place of the one for all folders and whose own hosts add to theirs:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb21"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set apptainer.network none <span class="at">--global</span>     <span class="co"># no network in any box</span></span>
-<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set apptainer.network relay <span class="at">--global</span>    <span class="co"># only the hosts on the list</span></span>
-<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config get network.allow</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb22"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set apptainer.network none <span class="at">--global</span>     <span class="co"># no network in any box</span></span>
+<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set apptainer.network relay <span class="at">--global</span>    <span class="co"># only the hosts on the list</span></span>
+<span id="cb22-3"><a href="#cb22-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config get network.allow</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>With <code>none</code>, a box and the jobs it submits have no network at all. The Slurm commands in a box keep working.</p>
 <p>With <code>relay</code>, a box has no network either, but can make connections to the entries of <code>network.allow</code>, each a host and a port. walls runs a relay on the host for this and points the box’s proxy variables at it, so programs that use an HTTP proxy, such as <code>curl</code>, <code>pip</code> and Claude Code, work without change. Everything else is refused: other hosts, other ports, plain http, and whatever does not use the proxy (<code>ssh</code>, <code>git@</code> remotes, ftp and rsync downloads). Data that comes by ftp or rsync is fetched on the host and mounted read-only (<code>walls --ro FOLDER</code>).</p>
 <p><code>walls net allow</code> takes host names on port 443 only. An IP address or another port goes on the list with <code>walls config add network.allow HOST:PORT --global</code>; an address is connected to as it stands, also one of the machine itself, so add one only when you know what listens there.</p>
@@ -460,9 +493,9 @@ It counts for boxes started in this folder (/home/you/project), from their next 
 <section id="slurm-access" class="level2">
 <h2 class="anchored" data-anchor-id="slurm-access">Slurm access</h2>
 <p>By default, a box cannot reach Slurm. With <code>--slurm</code>, walls gives it controlled access:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb22"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> <span class="at">--slurm</span> <span class="at">--</span> claude                    <span class="co"># this once</span></span>
-<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.enabled true        <span class="co"># always, for this folder</span></span>
-<span id="cb22-3"><a href="#cb22-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.account myproject   <span class="co"># the account jobs are charged to</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb23"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> <span class="at">--slurm</span> <span class="at">--</span> claude                    <span class="co"># this once</span></span>
+<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.enabled true        <span class="co"># always, for this folder</span></span>
+<span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.account myproject   <span class="co"># the account jobs are charged to</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The box then has <code>sbatch</code>, <code>squeue</code>, <code>scancel</code>, <code>sacct</code>, <code>sinfo</code> and <code>scontrol show job</code>. They pass each request to walls outside the box, which checks it, refuses any option it does not know, and submits the job itself. A job runs in a box of its own on the compute node, with the same folders mounted as the box that submitted it, so it can write only where that box could. A job has no Slurm access of its own.</p>
 <p>The limits are deliberately small by default. Raise them per folder, on the host:</p>
 <table class="caption-top table">
@@ -521,8 +554,8 @@ It counts for boxes started in this folder (/home/you/project), from their next 
 </tr>
 </tbody>
 </table>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb23"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.max_time 04:00:00</span>
-<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.max_mem 16G</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb24"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.max_time 04:00:00</span>
+<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.max_mem 16G</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>A box keeps the limits it was started with: a changed setting applies to boxes started after the change.</p>
 <p><code>slurm.max_jobs</code> and <code>slurm.max_submissions_per_day</code> count what the boxes of one folder have submitted, so a folder with small limits is not held up by the jobs of another. Two settings cap all your folders together, and can only be set globally:</p>
 <table class="caption-top table">
@@ -701,13 +734,13 @@ day_ends=2026-12-11T00:00:00+00:00</code></pre>
 <section id="submitting-jobs-that-belong-together" class="level3">
 <h3 class="anchored" data-anchor-id="submitting-jobs-that-belong-together">Submitting jobs that belong together</h3>
 <p>Where several jobs must all be accepted or none, such as a baseline and a candidate, or a job and the one that depends on it, write one <code>sbatch</code> command line per line in a file and submit the file:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb25"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span> <span class="op">&gt;</span> gate.txt <span class="op">&lt;&lt;'END'</span></span>
-<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a><span class="st"># a baseline and a candidate, and a comparison when both are done</span></span>
-<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --time=10 --mem=1G baseline.sh</span></span>
-<span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --time=10 --mem=1G candidate.sh</span></span>
-<span id="cb25-5"><a href="#cb25-5" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --dependency=afterok:%1:%2 --wrap './compare.sh'</span></span>
-<span id="cb25-6"><a href="#cb25-6" aria-hidden="true" tabindex="-1"></a><span class="op">END</span></span>
-<span id="cb25-7"><a href="#cb25-7" aria-hidden="true" tabindex="-1"></a><span class="ex">sbatch</span> <span class="at">--parsable</span> <span class="at">--group</span> gate.txt</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb26"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span> <span class="op">&gt;</span> gate.txt <span class="op">&lt;&lt;'END'</span></span>
+<span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a><span class="st"># a baseline and a candidate, and a comparison when both are done</span></span>
+<span id="cb26-3"><a href="#cb26-3" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --time=10 --mem=1G baseline.sh</span></span>
+<span id="cb26-4"><a href="#cb26-4" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --time=10 --mem=1G candidate.sh</span></span>
+<span id="cb26-5"><a href="#cb26-5" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --dependency=afterok:%1:%2 --wrap './compare.sh'</span></span>
+<span id="cb26-6"><a href="#cb26-6" aria-hidden="true" tabindex="-1"></a><span class="op">END</span></span>
+<span id="cb26-7"><a href="#cb26-7" aria-hidden="true" tabindex="-1"></a><span class="ex">sbatch</span> <span class="at">--parsable</span> <span class="at">--group</span> gate.txt</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <pre><code>4071
 4072
 4073</code></pre>

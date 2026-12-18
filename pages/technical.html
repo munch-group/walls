@@ -83,7 +83,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-cb61c712ca1a7fe70a83faed8e4da2d7.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-eda6d349c1577040fd99b649042f7ccb.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -394,8 +394,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>A box can write <code>.git/config</code> and <code>.git/hooks</code> of the repository in its folder, and git runs the commands they name. A <code>git push</code>, or even a <code>git status</code>, typed there on the host can run what a box planted, with your credentials.</p>
 <p><code>walls push</code> is the cover. It keeps a bare clone under <code>~/.walls/push</code>, where no box can write, with the remote address you gave and never the one in the walled repository. It copies the branch with a <code>file://</code> fetch, which is served by <code>git upload-pack</code>, the part of git made to run on a repository somebody else controls. Hooks and settings of the walled repository play no part. It then lists the commits, points out changes to files that a tool acts on by itself (<code>.github</code>, <code>.claude</code>, <code>.vscode</code>, <code>.envrc</code>, <code>.gitmodules</code>), asks, and pushes exactly the commit it showed.</p>
 <p>walls asks for a git with the security fixes of May 2024, and for a <code>.git</code> that is a folder with all its parts inside the walled folder. A linked worktree, a <code>.git</code> that is a link, a <code>commondir</code> file and an alternates list that points outside are refused.</p>
+<p>A submodule is pushed the same way, from a push clone of its own with an address you gave (<code>walls push --setup URL --submodule PATH</code>). <code>.gitmodules</code> and the submodule’s settings are not read: the commit to push is the one the fetched branch records, and where the submodule keeps its commits is read from its <code>.git</code> file, which must name a folder inside the walled folder that passes the same checks as the repository’s own <code>.git</code>. The commit is fetched by its id, checked, shown, and pushed before the branch. If the submodule’s remote has the commit already, nothing is read from the walled folder for it.</p>
 <p>The box never pushes, so it needs no credentials of yours.</p>
-<p><em>Stays open:</em> walls does not warn when you run git on the host in a walled repository, since walls is not running then. The git version check is a floor: git’s release notes for those fixes speak of clones, not of the fetch walls does.</p>
+<p><em>Stays open:</em> a submodule inside a submodule and Git LFS files are not carried. walls does not warn when you run git on the host in a walled repository, since walls is not running then. The git version check is a floor: git’s release notes for those fixes speak of clones, not of the fetch walls does.</p>
 </section>
 <section id="building-images" class="level3">
 <h3 class="anchored" data-anchor-id="building-images">Building images</h3>

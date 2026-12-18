@@ -46,7 +46,7 @@ ul.task-list li input[type="checkbox"] {
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-cb61c712ca1a7fe70a83faed8e4da2d7.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-eda6d349c1577040fd99b649042f7ccb.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -1069,7 +1069,8 @@ Checks of walls, and where it keeps its files:
 <p>Push BRANCH of a walled repository without running git in it.</p>
 <p>A box can write .git/config and .git/hooks of the repository in the walled folder, and git on the host would run what they name. This command never runs git there. It copies BRANCH into a separate clone that no box can write (under ~/.walls/push), shows the commits and files that would be pushed, asks, and pushes from that clone.</p>
 <p>With COMMIT, a hash or its first characters as the session in the box reported it, nothing is pushed unless BRANCH is at that commit.</p>
-<p>Run 'walls push --setup URL' once per folder; URL is the repository to push to, for example git@github.com:you/project.git. Without BRANCH the command shows where this folder pushes to.</p>
+<p>Run 'walls push --setup URL' once per folder; URL is the repository to push to, for example git@github.com:you/project.git. Without BRANCH the command shows where this folder pushes to. To push somewhere else from then on, run 'walls push --setup NEW-URL': it names the old address and asks before it changes it.</p>
+<p>Submodules: the commit BRANCH records for a submodule is pushed along, before BRANCH, once you have said where to: 'walls push --setup URL --submodule PATH', in the top folder of the repository. The address in .gitmodules is not used, since a box can write that file. A submodule without such a setup is left as it is and named when BRANCH moves it.</p>
 <p>Takes <code>[BRANCH]</code> and <code>[COMMIT]</code>.</p>
 <table class="caption-top table">
 <colgroup>
@@ -1085,7 +1086,15 @@ Checks of walls, and where it keeps its files:
 <tbody>
 <tr class="odd">
 <td><code>--setup URL</code></td>
-<td>Make the push clone for this folder, pushing to the repository at URL. Needed once.</td>
+<td>Make the push clone for this folder, pushing to the repository at URL. Needed once. Given again with another URL, it changes where the folder pushes to, after a question.</td>
+</tr>
+<tr class="even">
+<td><code>--submodule PATH</code></td>
+<td>With --setup: URL is where the commits of the submodule at PATH are pushed. Needed once for each submodule whose commits are yours to push.</td>
+</tr>
+<tr class="odd">
+<td><code>--submodule-branch NAME</code></td>
+<td>With --setup and --submodule: the branch of the submodule's repository that is moved to its commit (default: the default branch of that repository).</td>
 </tr>
 <tr class="even">
 <td><code>--folder DIR</code></td>
