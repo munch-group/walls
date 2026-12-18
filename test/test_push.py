@@ -64,8 +64,56 @@ def test_setup_makes_a_bare_clone_outside_the_folder(env: dict) -> None:
     assert U.status(env["walled"]) == {"clone": str(clone), "url": str(env["remote"])}
     # again with the same remote is fine, with another it is refused
     assert U.setup(env["walled"], str(env["remote"])) == clone
-    with pytest.raises(U.PushError, match="exists already"):
+    with pytest.raises(U.OtherRemote, match="nothing changed") as refused:
         U.setup(env["walled"], "git@example.org:other/repo.git")
+    assert refused.value.current == str(env["remote"]) and U.remote_url(clone) == str(env["remote"])
+
+
+def test_the_address_can_be_changed(env: dict) -> None:
+    clone = U.setup(env["walled"], str(env["remote"]))
+    tip = commit(env["walled"], "a.txt")
+    other = env["tmp"] / "other.git"
+    git(env["tmp"], "init", "--quiet", "--bare", str(other))
+    assert U.setup(env["walled"], str(other), change=True) == clone
+    assert U.remote_url(clone) == str(other)
+    # nothing of the old remote is taken for the new one's: the whole branch is new there
+    what = U.review(env["walled"], "main")
+    assert what.remote_tip is None and len(what.commits) == 2 and what.files == ["README", "a.txt"]
+    U.push(env["walled"], what)
+    assert git(other, "rev-parse", "refs/heads/main") == tip and remote_tip(env, "main") == env["first"]
+    assert U.review(env["walled"], "main").up_to_date
+    # and back: the old remote is behind again
+    U.setup(env["walled"], str(env["remote"]), change=True)
+    back = U.review(env["walled"], "main")
+    assert back.remote_tip == env["first"] and [c.subject for c in back.commits] == ["add a.txt"]
+
+
+def test_a_repository_made_in_the_box_gets_its_address_later(env: dict) -> None:
+    fresh = env["tmp"] / "fresh"
+    git(env["tmp"], "init", "--quiet", str(fresh))
+    tip = commit(fresh, "start.py")
+    empty = env["tmp"] / "empty.git"
+    git(env["tmp"], "init", "--quiet", "--bare", str(empty))
+    U.setup(fresh, str(empty))
+    what = U.review(fresh, "main")
+    assert what.remote_tip is None and what.files == ["start.py"]
+    U.push(fresh, what)
+    assert git(empty, "rev-parse", "refs/heads/main") == tip
+
+
+def test_command_line_asks_before_changing_the_address(env: dict) -> None:
+    runner = CliRunner()
+    here = ["--folder", str(env["walled"])]
+    clone = U.setup(env["walled"], str(env["remote"]))
+    other = env["tmp"] / "other.git"
+    git(env["tmp"], "init", "--quiet", "--bare", str(other))
+    no = runner.invoke(walls, ["push", "--setup", str(other), *here], input="n\n")
+    assert no.exit_code != 0 and f"This pushes to {env['remote']} now" in no.output and "Not changed." in no.output
+    assert U.remote_url(clone) == str(env["remote"])
+    yes = runner.invoke(walls, ["push", "--setup", str(other), *here], input="y\n")
+    assert yes.exit_code == 0 and f"pushes to: {other}" in yes.output and U.remote_url(clone) == str(other)
+    assert runner.invoke(walls, ["push", "--setup", str(env["remote"]), "--yes", *here]).exit_code == 0
+    assert U.remote_url(clone) == str(env["remote"])
 
 
 def test_review_and_push_a_new_commit(env: dict) -> None:
@@ -658,8 +706,17 @@ def test_setting_up_a_submodule_asks_for_what_is_there(sub: dict, env: dict) -> 
         U.setup_submodule(sub["walled"], "lib", str(sub["walled"] / ".git" / "modules" / "lib"))
     U.setup_submodule(sub["walled"], "lib", str(sub["lib_remote"]))
     assert U.setup_submodule(sub["walled"], "lib/", str(sub["lib_remote"])) == U.submodule_clone_path(sub["walled"], "lib")
-    with pytest.raises(U.PushError, match="exists already"):
+    with pytest.raises(U.OtherRemote):
         U.setup_submodule(sub["walled"], "lib", "git@example.org:other/lib.git")
+    moved = sub["tmp"] / "moved.git"
+    git(sub["tmp"], "init", "--quiet", "--bare", str(moved))
+    clone = U.setup_submodule(sub["walled"], "lib", str(moved), "main", change=True)
+    assert U.remote_url(clone) == str(moved)
+    inner, _ = work_in_submodule(sub)
+    what = U.review(sub["walled"], "main")
+    assert what.submodules[0].url == str(moved) and what.submodules[0].remote_tip is None
+    U.push(sub["walled"], what)
+    assert git(moved, "rev-parse", "refs/heads/main") == inner and lib_tip(sub) == sub["lib_first"]
     assert len(U.submodules(sub["walled"])) == 1
 
 

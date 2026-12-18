@@ -127,6 +127,10 @@ walls push my-branch 00570163                       # only if the branch is at t
 
 walls copies the branch into a clone of its own under `~/.walls/push`, which no box can write, and pushes from there. It lists the commits, and names changed files that GitHub, an editor or a tool acts on by itself, such as `.github/workflows`. The box needs no credentials.
 
+A repository that Claude started in the box with `git init` has no address yet. Make an empty repository on GitHub, then run `walls push --setup` with its address and push the branch; it arrives as a new branch.
+
+To push somewhere else from then on, run `walls push --setup NEW-URL` again. walls names the address the folder pushes to now and asks before it changes it. The next push is compared with the new repository alone. The same goes for a submodule (`--setup NEW-URL --submodule PATH`).
+
 ### Submodules
 
 A branch records one commit for each submodule. When that commit was made in the box, it has to reach the submodule's own repository too, or nobody else can check the branch out. Tell walls once where each submodule of yours is pushed, in the top folder of the main repository:

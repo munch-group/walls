@@ -870,7 +870,8 @@ def slurm_prune(days: Optional[int]) -> None:
 @click.argument("branch", required=False)
 @click.argument("commit", required=False)
 @click.option("--setup", "setup_url", metavar="URL",
-              help="Make the push clone for this folder, pushing to the repository at URL. Needed once.")
+              help="Make the push clone for this folder, pushing to the repository at URL. Needed once. "
+                   "Given again with another URL, it changes where the folder pushes to, after a question.")
 @click.option("--submodule", "submodule", metavar="PATH",
               help="With --setup: URL is where the commits of the submodule at PATH are pushed. "
                    "Needed once for each submodule whose commits are yours to push.")
@@ -894,7 +895,9 @@ def push_command(branch: Optional[str], commit: Optional[str], setup_url: Option
 
     Run 'walls push --setup URL' once per folder; URL is the repository to
     push to, for example git@github.com:you/project.git. Without BRANCH the
-    command shows where this folder pushes to.
+    command shows where this folder pushes to. To push somewhere else from
+    then on, run 'walls push --setup NEW-URL': it names the old address and
+    asks before it changes it.
 
     Submodules: the commit BRANCH records for a submodule is pushed along,
     before BRANCH, once you have said where to:
@@ -912,11 +915,12 @@ def push_command(branch: Optional[str], commit: Optional[str], setup_url: Option
         if submodule_branch and not submodule:
             _fail("--submodule-branch goes with --submodule PATH")
         if setup_url and submodule:
-            clone = U.setup_submodule(folder, submodule, setup_url, submodule_branch)
+            clone = _push_setup(lambda change: U.setup_submodule(folder, submodule, setup_url, submodule_branch,
+                                                                 change), yes)
             click.echo(f"Push clone of submodule {U.printable(submodule)}: {clone}\n"
                        f"  pushes to: {U.printable(setup_url)}, branch {U.submodule_branch(clone)}")
         elif setup_url:
-            clone = U.setup(folder, setup_url)
+            clone = _push_setup(lambda change: U.setup(folder, setup_url, change), yes)
             click.echo(f"Push clone: {clone}\n  pushes to: {U.printable(setup_url)}")
         if not branch:
             if not setup_url:
@@ -954,6 +958,22 @@ def push_command(branch: Optional[str], commit: Optional[str], setup_url: Option
         U.push(folder, what)
     except U.PushError as exc:
         _fail(str(exc))
+
+
+def _push_setup(make: Callable[[bool], Path], yes: bool) -> Path:
+    """Set up a push clone with *make*; if it pushes elsewhere already, ask and change it.
+
+    *make* takes whether to change the address of a push clone that is there.
+    """
+    from . import push as U
+
+    try:
+        return make(False)
+    except U.OtherRemote as exc:
+        click.echo(f"This pushes to {U.printable(exc.current)} now ({exc.clone}).")
+        if not yes and not click.confirm(f"Push to {U.printable(exc.wanted)} instead from now on?", default=False):
+            _fail("Not changed.")
+        return make(True)
 
 
 def _push_show(what: "Any", indent: str = "") -> None:

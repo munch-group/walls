@@ -59,6 +59,18 @@ class PushError(Exception):
     """Something that stops a push, with a message for the user."""
 
 
+class OtherRemote(PushError):
+    """A push clone is there already and pushes to another address than the one asked for."""
+
+    def __init__(self, clone: Path, current: str, wanted: str) -> None:
+        super().__init__(f"{clone} pushes to {printable(current)}, not to {printable(wanted)}; "
+                         "nothing changed")
+        self.clone = clone
+        #: The address the push clone has now.
+        self.current = current
+        self.wanted = wanted
+
+
 @dataclass
 class Commit:
     """One commit to be pushed, as text that is safe to print."""
@@ -437,27 +449,53 @@ def remote_url(clone: Path) -> str:
     return proc.stdout.strip()
 
 
-def setup(folder: os.PathLike | str, url: str) -> Path:
+def setup(folder: os.PathLike | str, url: str, change: bool = False) -> Path:
     """Make the push clone for the repository in *folder*, pushing to *url*.
 
     The remote comes from the user and is kept in the push clone. It is never
     read from the walled repository, where a box could have changed it to
     another repository the user may write to.
 
+    Args:
+        folder: The walled folder, the top of its repository.
+        url: The repository to push to.
+        change: If the folder has a push clone for another address, point it
+            at *url* instead of refusing.
+
     Returns:
         The path of the push clone.
+
+    Raises:
+        OtherRemote: If the push clone pushes elsewhere and *change* is not set.
     """
     key = check_folder(folder)
     check_url(url, key)
     clone = clone_path(key)
     if clone.exists():
-        if is_set_up(key) and remote_url(clone) == url:
-            fetch_remote(clone)
-            return clone
-        raise PushError(f"{clone} exists already and pushes to {printable(remote_url(clone))}; "
-                        "remove that folder to set up again")
-    _make_clone(clone, url, key)
+        _use_clone(clone, url, change)
+    else:
+        _make_clone(clone, url, key)
     return clone
+
+
+def _use_clone(clone: Path, url: str, change: bool) -> None:
+    """Bring the push clone *clone*, which is there already, up to date for the address *url*.
+
+    With another address than it has: refused (`OtherRemote`) unless
+    *change*.  A changed clone forgets what it knew of the old remote, so
+    that the next push is compared with the new one alone.
+    """
+    if not (clone / "HEAD").exists():
+        raise PushError(f"{clone} exists and is not a push clone; remove that folder to set up again")
+    current = remote_url(clone)
+    if current != url:
+        if not change:
+            raise OtherRemote(clone, current, url)
+        _git(clone, "remote", "remove", "origin")
+        _git(clone, "remote", "add", "origin", url)
+    fetch_remote(clone)
+    if current != url:
+        _git(clone, "remote", "set-head", "origin", "--auto", check=False, quiet=True)
 
 
 def _make_clone(clone: Path, url: str, key: str) -> None:
@@ -486,7 +524,8 @@ def submodule_is_set_up(folder: os.PathLike | str, path: str) -> bool:
     return (submodule_clone_path(folder, path) / "HEAD").exists()
 
 
-def setup_submodule(folder: os.PathLike | str, path: str, url: str, branch: Optional[str] = None) -> Path:
+def setup_submodule(folder: os.PathLike | str, path: str, url: str, branch: Optional[str] = None,
+                    change: bool = False) -> Path:
     """Make the push clone for the submodule at *path* of the repository in *folder*.
 
     The address comes from the user, as for the repository itself.  The one
@@ -499,6 +538,8 @@ def setup_submodule(folder: os.PathLike | str, path: str, url: str, branch: Opti
         url: The repository the submodule's commits are pushed to.
         branch: The branch there that is moved to the submodule's commit;
             None for the default branch of that repository.
+        change: If the submodule has a push clone for another address, point
+            it at *url* instead of refusing (`OtherRemote`).
 
     Returns:
         The path of the push clone.
@@ -514,10 +555,7 @@ def setup_submodule(folder: os.PathLike | str, path: str, url: str, branch: Opti
     if branch is not None:
         check_branch(clone_path(key), branch)
     if clone.exists():
-        if not (submodule_is_set_up(key, path) and remote_url(clone) == url):
-            raise PushError(f"{clone} exists already and pushes to {printable(remote_url(clone))}; "
-                            "remove that folder to set up again")
-        fetch_remote(clone)
+        _use_clone(clone, url, change)
     else:
         _make_clone(clone, url, key)
         _git(clone, "config", "walls.submodule", path)
