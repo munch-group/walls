@@ -455,13 +455,19 @@ It counts for boxes started in this folder (/home/you/project), from their next 
 <td><code>sequences</code></td>
 <td>sequence, structure and variant databases: NCBI, Ensembl and UCSC (web, REST interfaces and downloads), EMBL-EBI (ENA, InterPro), UniProt, the Protein Data Bank, AlphaFold, gnomAD, HGNC, and the data of the 1000 Genomes Project and the Simons Genome Diversity Project</td>
 </tr>
+<tr class="odd">
+<td><code>pathways</code></td>
+<td>protein interactions and mechanisms: STRING (queries, enrichment, downloads) and INDRA (its statements, knowledge graph and path search)</td>
+</tr>
 </tbody>
 </table>
-<p>The two science presets hold hosts of public services that do not hand out what a stranger sent them. They still receive every query, and a query can carry anything Claude has read in a box, so leave <code>sequences</code> off where the data in the folder is confidential. What they do not cover:</p>
+<p>The three science presets hold hosts of public services that do not hand out what a stranger sent them. They still receive every query, and a query can carry anything Claude has read in a box, so leave <code>sequences</code> and <code>pathways</code> off where the data in the folder, or the list of genes the work is about, is confidential. What they do not cover:</p>
 <ul>
 <li><strong>Publishers’ sites.</strong> <code>doi.org</code> only says where a paper is; the journal’s own site is another host, often behind a paywall. PubMed Central, Europe PMC and Unpaywall lead to the open copies.</li>
 <li><strong>Cloud copies of data sets.</strong> 1000 Genomes and gnomAD files are also served from Amazon and Google storage. Those host names reach every bucket of the store, a stranger’s included, so they are in no preset. The same files come from the listed download hosts (<code>ftp.1000genomes.ebi.ac.uk</code>, <code>ftp-trace.ncbi.nlm.nih.gov</code>); gnomAD’s files are fetched outside the box and mounted with <code>walls --ro</code>.</li>
 <li><strong>Zenodo, figshare, OSF and Dryad</strong>, where anyone can open an account and receive uploads.</li>
+<li><strong>STRING’s hosts for one release</strong>, such as <code>version-12-0.string-db.org</code>. They change with every release; <code>string-db.org</code> serves the current one. For results that must stay with one release, allow its host by hand: <code>walls net allow version-12-0.string-db.org</code>.</li>
+<li><strong>INDRA’s reading service</strong> (<code>api.indra.bio</code>), which is made to take text that is sent to it.</li>
 <li><strong>ftp, rsync and Aspera.</strong> Only https goes through; the <code>ftp.</code> hosts in the preset serve the same files over https.</li>
 </ul>
 <p>Run these commands in a terminal outside the box (on a cluster: the front end). A change applies to boxes started after it. If Claude is running: quit it (<code>/exit</code>), close its box, and start it the way you did before with <code>--continue</code> added (<code>claude --continue</code>), which picks up the conversation in a new box.</p>
