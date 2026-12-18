@@ -305,6 +305,8 @@ def render(facts: Facts) -> str:
     add("logins are not in the box, so do not push from here: tell the user the")
     add("branch and the commit, and the user pushes on the host with")
     add("'walls push BRANCH' (after 'walls push --setup URL' once).")
+    add("Commits made in a submodule go along with the branch that records them,")
+    add("after the user has run 'walls push --setup URL --submodule PATH' once.")
 
     add("")
     add("PROCESSES")

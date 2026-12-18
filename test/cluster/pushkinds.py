@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""walls push with Git LFS, a submodule, a linked worktree and a .git that is not a folder (plan step B8).
+"""walls push with Git LFS, submodules, a linked worktree and a .git that is not a folder (plan step B8).
 
     python test/cluster/pushkinds.py DIR          # on any host; no box, no job
 
@@ -95,21 +95,58 @@ report("Git LFS: the branch is pushed with the pointer file; the large file itse
        out + f"\nremote holds LFS objects: {'yes' if stored else 'no'}")
 
 remote, work = new_pair("sub")
-_, lib = new_pair("lib")
-git(work, "submodule", "--quiet", "add", lib, "lib")
+lib_remote, lib_seed = new_pair("lib")
+git(lib_seed, "push", "--quiet", lib_remote, "main")
+git(lib_remote, "symbolic-ref", "HEAD", "refs/heads/main")
+lib = os.path.join(work, "lib")
+git(work, "submodule", "--quiet", "add", lib_remote, "lib")
 git(work, "commit", "--quiet", "-m", "a submodule")
-with open(os.path.join(work, "lib", "more"), "w") as fh:
-    fh.write("x\n")
-git(os.path.join(work, "lib"), "add", "more")
-git(os.path.join(work, "lib"), "commit", "--quiet", "-m", "in the submodule, not pushed anywhere")
-git(work, "add", "lib")
-git(work, "commit", "--quiet", "-m", "move the submodule on")
+
+
+def move_submodule(name):
+    """Commit a file in the submodule and record its new commit in the repository."""
+    with open(os.path.join(lib, name), "w") as fh:
+        fh.write("x\n")
+    git(lib, "add", name)
+    git(lib, "commit", "--quiet", "-m", f"in the submodule: {name}")
+    git(work, "add", "lib")
+    git(work, "commit", "--quiet", "-m", f"move the submodule on: {name}")
+    return git(lib, "rev-parse", "HEAD")
+
+
+first = git(lib_remote, "rev-parse", "main")
+move_submodule("more")
 code, out = walls(work, "push", "--setup", remote, "main", "--yes")
 entry = git(remote, "ls-tree", "main", "lib", ok=False)
-report("a submodule: the branch is pushed with the submodule's commit id; the submodule's own commits are not",
-       code == 0 and entry.startswith("160000 commit"), out)
+report("a submodule without a push clone: the branch is pushed, the submodule is named and its commits are left",
+       code == 0 and entry.startswith("160000 commit") and "walls has no push clone for it" in out
+       and git(lib_remote, "rev-parse", "main") == first, out)
 code, out = walls(os.path.join(work, "lib"), "push", "--setup", remote, "main", "--yes")
-report("inside the submodule (.git is a file): refused, saying why", code != 0 and "is a file" in out, out)
+report("inside the submodule (.git is a file): refused, naming --submodule",
+       code != 0 and "is a file" in out and "--submodule PATH" in out, out)
+# a box points what it can write at another repository; the address walls uses is the one given to it
+decoy = os.path.join(directory, "decoy.git")
+git(directory, "init", "--quiet", "--bare", decoy)
+git(work, "config", "submodule.lib.url", decoy)
+git(lib, "config", "remote.origin.url", decoy)
+planted = os.path.join(directory, "hook-ran")
+hooks = os.path.join(git(lib, "rev-parse", "--absolute-git-dir"), "hooks")
+code, out = walls(work, "push", "--setup", lib_remote, "--submodule", "lib")
+report("the submodule gets a push clone of its own, to the address given", code == 0 and "branch main" in out, out)
+tip = move_submodule("again")
+os.makedirs(hooks, exist_ok=True)
+for name in ("pre-push", "reference-transaction", "post-upload-pack"):
+    with open(os.path.join(hooks, name), "w") as fh:
+        fh.write(f"#!/bin/sh\ntouch {planted}\n")
+    os.chmod(os.path.join(hooks, name), 0o755)
+code, out = walls(work, "push", "main", "--yes")
+report("a submodule with a push clone: its commits are pushed, then the branch; no hook of it runs, "
+       "nothing reaches the address a box wrote",
+       code == 0 and git(lib_remote, "rev-parse", "main") == tip
+       and git(remote, "rev-parse", "main") == git(work, "rev-parse", "main")
+       and git(decoy, "for-each-ref") == "" and not os.path.exists(planted), out)
+code, out = walls(work, "push", "main", "--yes")
+report("again: nothing to push", code == 0 and "nothing to push" in out, out)
 
 remote, work = new_pair("wt")
 tree = os.path.join(directory, "wt-linked")

@@ -309,9 +309,20 @@ that is a folder with all its parts inside the walled folder. A linked
 worktree, a `.git` that is a link, a `commondir` file and an alternates
 list that points outside are refused.
 
+A submodule is pushed the same way, from a push clone of its own with an
+address you gave (`walls push --setup URL --submodule PATH`). `.gitmodules`
+and the submodule's settings are not read: the commit to push is the one
+the fetched branch records, and where the submodule keeps its commits is
+read from its `.git` file, which must name a folder inside the walled
+folder that passes the same checks as the repository's own `.git`. The
+commit is fetched by its id, checked, shown, and pushed before the branch.
+If the submodule's remote has the commit already, nothing is read from the
+walled folder for it.
+
 The box never pushes, so it needs no credentials of yours.
 
-*Stays open:* walls does not warn when you run git on the host in a walled
+*Stays open:* a submodule inside a submodule and Git LFS files are not
+carried. walls does not warn when you run git on the host in a walled
 repository, since walls is not running then. The git version check is a
 floor: git's release notes for those fixes speak of clones, not of the
 fetch walls does.

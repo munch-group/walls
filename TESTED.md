@@ -355,6 +355,27 @@ walls had the same checksum before and after. 8 checks, all held:
 
 Not run: an old git (unit test with a stand-in), and a real remote.
 
+## 2026-12-18: `walls push` carries the commits of a submodule
+
+`python test/cluster/pushkinds.py DIR` on the front end, git 2.52.0, with
+the same own `HOME` and local bare repositories as above; the installed
+walls had the same checksum before and after. 11 checks, all held. The
+submodule checks replace the one of 2026-12-11:
+
+- Without a push clone for the submodule, the branch was pushed, the
+  submodule was named with the command that sets it up, and its remote
+  stayed where it was.
+- From inside the submodule's folder the push was refused, naming
+  `--submodule`.
+- After `walls push --setup URL --submodule lib`, a push sent the
+  submodule's new commit to its remote and then the branch. The
+  submodule's settings had been pointed at another repository and hooks
+  planted in its git folder: that repository stayed empty and no hook ran.
+- A second push found nothing to push.
+
+Not run: a real remote, a submodule inside a submodule, a submodule on
+a branch other than the default (unit test only).
+
 ## 2026-12-11: the user's own listeners (plan B6)
 
 `python test/cluster/listeners.py DIR` on the front end and, through `srun`,

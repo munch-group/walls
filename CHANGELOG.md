@@ -2,6 +2,10 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## 0.4.14 (not released)
+
+- **`walls push` carries the commits of submodules.** Say once where a submodule of yours is pushed, in the top folder of the main repository: `walls push --setup URL --submodule PATH`. From then on `walls push BRANCH` also pushes the commit that BRANCH records for that submodule, before BRANCH itself, and shows its commits and files with the rest before it asks. The address is the one you gave, never the one in `.gitmodules`, which a box can write. The commit goes to the default branch of the submodule's repository, or to the one named with `--submodule-branch`, and only forwards. A submodule you did not set up is left as before; walls now names it when a push moves it. A submodule inside a submodule is not carried. Before, a pushed branch could point at submodule commits that existed only in the walled folder.
+
 ## 0.4.13 (2026-12-14)
 
 - **`walls home list`** shows the box homes of your folders (0.4.12 gave each folder one of its own) with the folder each belongs to and its size; **`walls home remove [DIR|NAME]`** deletes one after a question (the home of the current folder by default). It refuses while a box with that home runs on the same machine; it cannot see boxes on other machines or waiting jobs.

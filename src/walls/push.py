@@ -43,6 +43,12 @@ REASON_SHOWN = 300
 #: Where a fetched branch is kept in the push clone.
 FETCHED = "refs/walled/"
 
+#: Where the commit of a submodule is kept in the submodule's push clone.
+FETCHED_SUBMODULE = "refs/walled-submodule/at"
+
+#: How much of a submodule's ``.git`` file is read.
+GITFILE_READ = 4096
+
 _GIT_ENV_DROPPED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
                     "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_COMMON_DIR",
                     "GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_COUNT",
@@ -76,11 +82,24 @@ class Review:
     files: List[str] = field(default_factory=list)
     sensitive: List[str] = field(default_factory=list)
     stat: str = ""
+    #: For a submodule: its path in the walled repository.  Empty for the repository itself.
+    path: str = ""
+    #: The push clone this is pushed from.
+    clone: Optional[Path] = None
+    #: Submodules whose commit the remote of each lacks, to be pushed before the branch.
+    submodules: List["Review"] = field(default_factory=list)
+    #: Submodules the new commits move, as (path, commit), that have no push clone.
+    left_out: List[Tuple[str, str]] = field(default_factory=list)
 
     @property
     def up_to_date(self) -> bool:
         """True if the remote branch is already at this commit."""
         return self.remote_tip == self.tip
+
+    @property
+    def nothing_to_push(self) -> bool:
+        """True if neither the branch nor a submodule has a commit the remotes lack."""
+        return self.up_to_date and not self.submodules
 
 
 def printable(text: str) -> str:
@@ -102,6 +121,14 @@ def clone_path(folder: os.PathLike | str) -> Path:
     digest = hashlib.sha1(key.encode()).hexdigest()[:8]
     name = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(key)) or "repo"
     return push_root() / f"{name}-{digest}.git"
+
+
+def submodule_clone_path(folder: os.PathLike | str, path: str) -> Path:
+    """Return where the push clone of the submodule at *path* of the repository in *folder* is kept."""
+    key = C.folder_key(folder)
+    digest = hashlib.sha1(f"{key}\0{path}".encode("utf-8", "surrogateescape")).hexdigest()[:8]
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", f"{os.path.basename(key)}-{path}") or "repo"
+    return push_root() / f"{name[:80]}-{digest}.git"
 
 
 def _within(path: str, parent: str) -> bool:
@@ -229,8 +256,19 @@ def check_repository(key: str) -> None:
     if os.path.islink(git_dir) or not os.path.isdir(git_dir):
         kind = "a link" if os.path.islink(git_dir) else "a file (a linked worktree or a submodule)"
         raise PushError(f"{git_dir} is {kind}, not a folder. walls push works on a repository whose .git is "
-                        "a folder of its own; push from the repository this one belongs to.")
+                        "a folder of its own; push from the repository this one belongs to. For a submodule, "
+                        "run in the top folder of that repository: walls push --setup URL --submodule PATH")
 
+    _check_git_dir(git_dir, key)
+
+
+def _check_git_dir(git_dir: str, key: str) -> None:
+    """Refuse a git folder with a part that leads out of the walled folder *key*.
+
+    Raises
+    ------
+    PushError
+    """
     def inside(path: str) -> bool:
         return _within(os.path.realpath(path), key)
 
@@ -255,6 +293,68 @@ def check_repository(key: str) -> None:
                 raise PushError(f"{alternates} names objects outside the walled folder "
                                 f"({printable(line[:200])}); walls push does not use them. Run 'git repack -a -d' "
                                 "in the repository and remove the file.")
+
+
+def check_submodule_path(path: str) -> str:
+    """Return *path*, the place of a submodule in the walled repository, as git writes it.
+
+    Raises
+    ------
+    PushError
+        For a path that is empty, absolute, leads upwards, names a ``.git`` or
+        holds characters that cannot be printed.
+    """
+    norm = os.path.normpath(path.strip()) if path.strip() else ""
+    parts = norm.split("/") if norm else []
+    if (not parts or os.path.isabs(norm) or any(p in ("", ".", "..") or p.lower() == ".git" for p in parts)
+            or any(not c.isprintable() for c in norm)):
+        raise PushError(f"not the path of a submodule in the walled repository: {printable(path)!r}")
+    return norm
+
+
+def submodule_git_dir(key: str, path: str) -> str:
+    """Return the git folder of the submodule at *path* of the walled repository *key*.
+
+    Read from the file system, without git and without ``.gitmodules``: a
+    box writes all of it.  The submodule's ``.git`` is a folder, or a file
+    that names one (git keeps it under ``.git/modules`` of the repository);
+    either way it must lie inside the walled folder with all its parts, as
+    the repository's own ``.git`` must (`check_repository`).
+
+    Raises
+    ------
+    PushError
+    """
+    shown = printable(path)
+    work = os.path.join(key, path)
+    if not _within(os.path.realpath(work), key):
+        raise PushError(f"submodule {shown} leads out of the walled folder; walls push does not follow it")
+    dot = os.path.join(work, ".git")
+    if os.path.islink(dot):
+        raise PushError(f"{printable(dot)} is a link; walls push does not follow it")
+    if os.path.isdir(dot):
+        git_dir = dot
+    elif os.path.isfile(dot):
+        try:
+            with open(dot, encoding="utf-8", errors="surrogateescape") as fh:
+                text = fh.read(GITFILE_READ)
+        except OSError as exc:
+            raise PushError(f"{printable(dot)} cannot be read ({exc.strerror})") from exc
+        named = re.fullmatch(r"gitdir: ([^\n]+)\n?", text)
+        if not named:
+            raise PushError(f"{printable(dot)} does not name a git folder")
+        target = named.group(1)
+        git_dir = os.path.realpath(target if os.path.isabs(target) else os.path.join(work, target))
+        if not _within(git_dir, key):
+            raise PushError(f"submodule {shown} keeps its commits outside the walled folder "
+                            f"(in {printable(git_dir)}); walls push does not follow it")
+        if not os.path.isdir(git_dir):
+            raise PushError(f"submodule {shown} names a git folder that is not there ({printable(git_dir)})")
+    else:
+        raise PushError(f"submodule {shown} is not checked out in {key} (it has no .git); "
+                        "its commits cannot be read")
+    _check_git_dir(git_dir, key)
+    return git_dir
 
 
 def runs_commands(key: str) -> List[str]:
@@ -356,6 +456,12 @@ def setup(folder: os.PathLike | str, url: str) -> Path:
             return clone
         raise PushError(f"{clone} exists already and pushes to {printable(remote_url(clone))}; "
                         "remove that folder to set up again")
+    _make_clone(clone, url, key)
+    return clone
+
+
+def _make_clone(clone: Path, url: str, key: str) -> None:
+    """Make the bare push clone *clone* for the walled folder *key*, pushing to *url*."""
     root = push_root()
     root.mkdir(parents=True, exist_ok=True)
     os.chmod(root, 0o700)
@@ -367,7 +473,97 @@ def setup(folder: os.PathLike | str, url: str) -> Path:
     _git(clone, "config", "walls.source", key)
     fetch_remote(clone)
     _git(clone, "remote", "set-head", "origin", "--auto", check=False, quiet=True)
+
+
+def _setting(clone: Path, name: str, every: bool = False) -> List[str]:
+    """The values of the setting *name* in the push clone (the first only, unless *every*)."""
+    proc = _git(clone, "config", "--get-all" if every else "--get", name, check=False, quiet=True)
+    return [line for line in proc.stdout.splitlines() if line] if proc.returncode == 0 else []
+
+
+def submodule_is_set_up(folder: os.PathLike | str, path: str) -> bool:
+    """True if the submodule at *path* of the repository in *folder* has a push clone."""
+    return (submodule_clone_path(folder, path) / "HEAD").exists()
+
+
+def setup_submodule(folder: os.PathLike | str, path: str, url: str, branch: Optional[str] = None) -> Path:
+    """Make the push clone for the submodule at *path* of the repository in *folder*.
+
+    The address comes from the user, as for the repository itself.  The one
+    in ``.gitmodules`` is never read: a box writes that file, and could name
+    another repository the user may write to.
+
+    Args:
+        folder: The walled folder, the top of the repository that has the submodule.
+        path: Where the submodule is, from the top of that repository.
+        url: The repository the submodule's commits are pushed to.
+        branch: The branch there that is moved to the submodule's commit;
+            None for the default branch of that repository.
+
+    Returns:
+        The path of the push clone.
+    """
+    key = check_folder(folder)
+    path = check_submodule_path(path)
+    if not is_set_up(key):
+        raise PushError("no push clone for this folder yet; run 'walls push --setup URL' for the repository "
+                        "itself first, then for its submodule")
+    submodule_git_dir(key, path)
+    check_url(url, key)
+    clone = submodule_clone_path(key, path)
+    if branch is not None:
+        check_branch(clone_path(key), branch)
+    if clone.exists():
+        if not (submodule_is_set_up(key, path) and remote_url(clone) == url):
+            raise PushError(f"{clone} exists already and pushes to {printable(remote_url(clone))}; "
+                            "remove that folder to set up again")
+        fetch_remote(clone)
+    else:
+        _make_clone(clone, url, key)
+        _git(clone, "config", "walls.submodule", path)
+    if branch is not None:
+        _git(clone, "config", "walls.branch", branch)
+    main = clone_path(key)
+    if path not in _setting(main, "walls.submodule", every=True):
+        _git(main, "config", "--add", "walls.submodule", path)
     return clone
+
+
+def submodule_branch(clone: Path) -> str:
+    """The branch a submodule's commit is pushed to: the one chosen at setup, else the remote's default.
+
+    Raises
+    ------
+    PushError
+        If none was chosen and the remote has no default branch (it is empty).
+    """
+    chosen = _setting(clone, "walls.branch")
+    if chosen:
+        return chosen[0]
+    for attempt in (0, 1):
+        proc = _git(clone, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD", check=False, quiet=True)
+        name = proc.stdout.strip()
+        if proc.returncode == 0 and name.startswith("origin/"):
+            return name[len("origin/"):]
+        if attempt == 0:
+            _git(clone, "remote", "set-head", "origin", "--auto", check=False, quiet=True)
+    raise PushError(f"{printable(remote_url(clone))} has no default branch to push the submodule's commits to; "
+                    "name one: walls push --setup URL --submodule PATH --submodule-branch BRANCH")
+
+
+def submodules(folder: os.PathLike | str) -> List[Dict[str, str]]:
+    """The submodules of the repository in *folder* that have a push clone: path, clone, url, branch."""
+    key = check_folder(folder)
+    if not is_set_up(key):
+        return []
+    found = []
+    for path in dict.fromkeys(_setting(clone_path(key), "walls.submodule", every=True)):
+        if not submodule_is_set_up(key, path):
+            continue
+        clone = submodule_clone_path(key, path)
+        found.append({"path": path, "clone": str(clone), "url": remote_url(clone),
+                      "branch": (_setting(clone, "walls.branch") or [""])[0]})
+    return found
 
 
 def fetch_remote(clone: Path) -> None:
@@ -402,6 +598,42 @@ def fetch_branch(clone: Path, folder: str, branch: str) -> str:
     if tip is None:
         raise PushError(f"branch {branch} did not arrive from {folder}")
     return tip
+
+
+def fetch_submodule(clone: Path, git_dir: str, commit: str) -> None:
+    """Copy *commit* from a submodule's git folder in the walled folder into its push clone.
+
+    The commit is asked for by its id, which comes from the repository's own
+    branch as walls fetched it, not from anything in the submodule.  Should
+    the submodule's git folder not hand out a commit by id, its branches are
+    fetched instead.  Every object is checked, as for a branch (`fetch_branch`).
+
+    Raises
+    ------
+    PushError
+        If the commit did not arrive.
+    """
+    fetch = ("-c", "protocol.file.allow=always", "-c", "fetch.fsckObjects=true", "fetch", "--quiet", "--no-tags",
+             "--no-recurse-submodules", "--no-write-fetch-head", "file://" + git_dir)
+    proc = _git(clone, *fetch, f"+{commit}:{FETCHED_SUBMODULE}", check=False, quiet=True)
+    if proc.returncode != 0:
+        again = _git(clone, *fetch, "+refs/heads/*:refs/walled-submodule/heads/*", check=False, quiet=True)
+        proc = again if again.returncode != 0 else proc
+    if _resolve(clone, commit) is None:
+        said = printable(" ".join((proc.stderr or "").split()))[:REASON_SHOWN]
+        raise PushError(f"the commit {commit[:12]} did not arrive from {printable(git_dir)}"
+                        + (f"; git said: {said}" if said else ""))
+
+
+def gitlinks(clone: Path, tip: str) -> Dict[str, str]:
+    """The submodules that the commit *tip* records: path to the commit each is at."""
+    found: Dict[str, str] = {}
+    for entry in _git(clone, "ls-tree", "-r", "-z", tip, quiet=True).stdout.split("\0"):
+        meta, tab, path = entry.partition("\t")
+        fields = meta.split()
+        if tab and len(fields) == 3 and fields[0] == "160000" and re.fullmatch(r"[0-9a-f]{40,64}", fields[2]):
+            found[path] = fields[2]
+    return found
 
 
 def sensitive(paths: Sequence[str]) -> List[str]:
@@ -482,14 +714,45 @@ def review(folder: os.PathLike | str, branch: str, expect: Optional[str] = None)
     tip = fetch_branch(clone, key, branch)
     if expect is not None and not tip.startswith(expect.lower()):
         raise PushError(f"{branch} is at {tip[:12]}, not at {expect} as expected; nothing pushed")
+    result = _describe(clone, branch, tip, url)
+    moved = set(result.files)
+    for path, commit in sorted(gitlinks(clone, tip).items()):
+        try:
+            known = check_submodule_path(path) == path and submodule_is_set_up(key, path)
+        except PushError:
+            known = False
+        if known:
+            sub = review_submodule(key, path, commit)
+            if sub is not None:
+                result.submodules.append(sub)
+        elif path in moved:
+            result.left_out.append((path, commit))
+    return result
+
+
+def _describe(clone: Path, branch: str, tip: str, url: str, path: str = "") -> Review:
+    """Describe what pushing the commit *tip* to *branch* of the push clone's remote would send.
+
+    *path* names the submodule, when the push clone is one of a submodule.
+
+    Raises
+    ------
+    PushError
+        If the remote branch has commits that *tip* does not build on.
+    """
     remote_tip = _resolve(clone, f"refs/remotes/origin/{branch}")
     if remote_tip and remote_tip != tip:
         ancestor = _git(clone, "merge-base", "--is-ancestor", remote_tip, tip, check=False, quiet=True)
+        if ancestor.returncode != 0 and path:
+            raise PushError(f"submodule {printable(path)}: {branch} on its remote ({remote_tip[:12]}) has commits "
+                            f"that the submodule's commit ({tip[:12]}) does not build on. In the box, merge that "
+                            "branch in the submodule and commit the submodule's new commit in the repository; "
+                            "nothing pushed")
         if ancestor.returncode != 0:
             raise PushError(f"{branch} on the remote ({remote_tip[:12]}) has commits that the walled "
                             "branch does not build on: its history was rewritten, or somebody else "
                             "pushed. Merge the remote branch in the box first; nothing pushed")
-    result = Review(branch=branch, tip=tip, url=url, remote_tip=remote_tip)
+    result = Review(branch=branch, tip=tip, url=url, remote_tip=remote_tip, path=path, clone=clone)
     if result.up_to_date:
         return result
     log = _git(clone, "log", "-z", "--format=%h%x1f%s%x1f%an%x1f%ad", "--date=short", tip,
@@ -509,12 +772,47 @@ def review(folder: os.PathLike | str, branch: str, expect: Optional[str] = None)
     return result
 
 
+def review_submodule(key: str, path: str, commit: str) -> Optional[Review]:
+    """Describe what it takes to bring the remote of the submodule at *path* to hold *commit*.
+
+    *commit* is what the fetched branch of the repository records for the
+    submodule.  If some branch of the submodule's remote has it already,
+    nothing is read from the walled folder and None is returned.  Otherwise
+    the commit is copied from the submodule's git folder there, and the push
+    moves one branch of the remote forward to it (`submodule_branch`).
+
+    Raises
+    ------
+    PushError
+        If the commit cannot be had, or that branch has commits it does not build on.
+    """
+    clone = submodule_clone_path(key, path)
+    fetch_remote(clone)
+    if _resolve(clone, commit) and not _git(clone, "rev-list", "-n", "1", commit, "--not", "--remotes=origin",
+                                            quiet=True).stdout.strip():
+        return None
+    fetch_submodule(clone, submodule_git_dir(key, path), commit)
+    return _describe(clone, submodule_branch(clone), commit, remote_url(clone), path=path)
+
+
 def push(folder: os.PathLike | str, what: Review) -> None:
-    """Push exactly the commit that *what* described to the remote branch."""
+    """Push exactly the commits that *what* described: each submodule's first, then the branch.
+
+    The branch names the submodules' commits, so it is pushed only when all
+    of those have arrived.
+    """
+    for sub in what.submodules:
+        assert sub.clone is not None
+        proc = _git(sub.clone, "push", "origin", f"{sub.tip}:refs/heads/{sub.branch}", check=False)
+        if proc.returncode != 0:
+            raise PushError(f"git push of submodule {printable(sub.path)} failed; {what.branch} was not pushed")
+    if what.up_to_date:
+        return
     clone = clone_path(folder)
     proc = _git(clone, "push", "origin", f"{what.tip}:refs/heads/{what.branch}", check=False)
     if proc.returncode != 0:
-        raise PushError("git push failed; nothing was changed on the remote")
+        raise PushError("git push failed; the branch was not changed on the remote"
+                        + ("" if not what.submodules else " (the submodules' commits were pushed)"))
 
 
 def status(folder: os.PathLike | str) -> Dict[str, str]:

@@ -620,11 +620,20 @@ Run 'walls push --setup URL' once per folder; URL is the repository to
 push to, for example git@github.com:you/project.git. Without BRANCH the
 command shows where this folder pushes to.
 
+Submodules: the commit BRANCH records for a submodule is pushed along,
+before BRANCH, once you have said where to:
+'walls push --setup URL --submodule PATH', in the top folder of the
+repository. The address in .gitmodules is not used, since a box can
+write that file. A submodule without such a setup is left as it is and
+named when BRANCH moves it.
+
 Takes `[BRANCH]` and `[COMMIT]`.
 
 | Option | |
 |---|---|
 | `--setup URL` | Make the push clone for this folder, pushing to the repository at URL. Needed once. |
+| `--submodule PATH` | With --setup: URL is where the commits of the submodule at PATH are pushed. Needed once for each submodule whose commits are yours to push. |
+| `--submodule-branch NAME` | With --setup and --submodule: the branch of the submodule's repository that is moved to its commit (default: the default branch of that repository). |
 | `--folder DIR` | The walled folder (default: the current folder). |
 | `-y, --yes` | Push without asking. |
 

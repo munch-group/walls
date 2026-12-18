@@ -5,10 +5,11 @@ from __future__ import annotations
 import os
 import shutil
 import re
+import shlex
 import sys
 import time
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from . import selfcheck
 
@@ -870,10 +871,16 @@ def slurm_prune(days: Optional[int]) -> None:
 @click.argument("commit", required=False)
 @click.option("--setup", "setup_url", metavar="URL",
               help="Make the push clone for this folder, pushing to the repository at URL. Needed once.")
+@click.option("--submodule", "submodule", metavar="PATH",
+              help="With --setup: URL is where the commits of the submodule at PATH are pushed. "
+                   "Needed once for each submodule whose commits are yours to push.")
+@click.option("--submodule-branch", "submodule_branch", metavar="NAME",
+              help="With --setup and --submodule: the branch of the submodule's repository that is moved to "
+                   "its commit (default: the default branch of that repository).")
 @click.option("--folder", metavar="DIR", default=".", help="The walled folder (default: the current folder).")
 @click.option("--yes", "-y", is_flag=True, help="Push without asking.")
 def push_command(branch: Optional[str], commit: Optional[str], setup_url: Optional[str],
-                 folder: str, yes: bool) -> None:
+                 submodule: Optional[str], submodule_branch: Optional[str], folder: str, yes: bool) -> None:
     """Push BRANCH of a walled repository without running git in it.
 
     A box can write .git/config and .git/hooks of the repository in the
@@ -888,12 +895,27 @@ def push_command(branch: Optional[str], commit: Optional[str], setup_url: Option
     Run 'walls push --setup URL' once per folder; URL is the repository to
     push to, for example git@github.com:you/project.git. Without BRANCH the
     command shows where this folder pushes to.
+
+    Submodules: the commit BRANCH records for a submodule is pushed along,
+    before BRANCH, once you have said where to:
+    'walls push --setup URL --submodule PATH', in the top folder of the
+    repository. The address in .gitmodules is not used, since a box can
+    write that file. A submodule without such a setup is left as it is and
+    named when BRANCH moves it.
     """
     from . import push as U
 
     try:
         U.check_git(_cfg()["push"]["allow_old_git"])
-        if setup_url:
+        if (submodule or submodule_branch) and not setup_url:
+            _fail("--submodule goes with --setup URL: walls push --setup URL --submodule PATH")
+        if submodule_branch and not submodule:
+            _fail("--submodule-branch goes with --submodule PATH")
+        if setup_url and submodule:
+            clone = U.setup_submodule(folder, submodule, setup_url, submodule_branch)
+            click.echo(f"Push clone of submodule {U.printable(submodule)}: {clone}\n"
+                       f"  pushes to: {U.printable(setup_url)}, branch {U.submodule_branch(clone)}")
+        elif setup_url:
             clone = U.setup(folder, setup_url)
             click.echo(f"Push clone: {clone}\n  pushes to: {U.printable(setup_url)}")
         if not branch:
@@ -902,34 +924,67 @@ def push_command(branch: Optional[str], commit: Optional[str], setup_url: Option
                 if not info:
                     _fail("no push clone for this folder yet; run 'walls push --setup URL'")
                 click.echo(f"Push clone: {info['clone']}\n  pushes to: {U.printable(info['url'])}")
+                for sub in U.submodules(folder):
+                    click.echo(f"Submodule {U.printable(sub['path'])}: {sub['clone']}\n"
+                               f"  pushes to: {U.printable(sub['url'])}"
+                               + (f", branch {sub['branch']}" if sub["branch"] else ""))
             return
         what = U.review(folder, branch, commit)
-        if what.up_to_date:
+        if what.nothing_to_push:
             click.echo(f"{branch} is already at {what.tip[:12]} on {U.printable(what.url)}; nothing to push.")
+            _push_left_out(what)
             return
-        new = "" if what.remote_tip else " (a new branch there)"
-        click.echo(f"{branch} at {what.tip[:12]}, to {U.printable(what.url)}{new}")
-        click.echo(f"{len(what.commits)} commit(s) not on the remote:")
-        for c in what.commits:
-            click.echo(f"  {c.short} {c.subject} ({c.author}, {c.date})")
-        if what.stat:
-            click.echo(what.stat + ":")
-        for name in what.files[:U.FILES_SHOWN]:
-            click.echo(f"  {U.printable(name)}")
-        if len(what.files) > U.FILES_SHOWN:
-            click.echo(f"  and {len(what.files) - U.FILES_SHOWN} more")
-        if what.sensitive:
-            click.echo("Files that GitHub, an editor or a tool acts on by itself"
-                       + ("" if what.remote_tip else " (in the whole branch: it is new on the remote)") + ":")
-            for name in what.sensitive:
-                click.echo(f"  {U.printable(name)}")
-        click.echo(f"(all changes: git --git-dir={U.clone_path(folder)} log -p {what.tip[:12]} --not --remotes=origin)")
-        if not yes and not click.confirm(f"Push {branch}?", default=False):
+        if what.up_to_date:
+            click.echo(f"{branch} is already at {what.tip[:12]} on {U.printable(what.url)}.")
+        else:
+            new = "" if what.remote_tip else " (a new branch there)"
+            click.echo(f"{branch} at {what.tip[:12]}, to {U.printable(what.url)}{new}")
+            _push_show(what)
+        for sub in what.submodules:
+            new = "" if sub.remote_tip else " (a new branch there)"
+            click.echo(f"Submodule {U.printable(sub.path)} at {sub.tip[:12]}, to {U.printable(sub.url)}, "
+                       f"branch {sub.branch}{new}")
+            _push_show(sub, "  ")
+        _push_left_out(what)
+        parts = ([] if what.up_to_date else [branch]) + (
+            [f"{len(what.submodules)} submodule(s)"] if what.submodules else [])
+        if not yes and not click.confirm(f"Push {' and '.join(parts)}?", default=False):
             click.echo("Not pushed.")
             return
         U.push(folder, what)
     except U.PushError as exc:
         _fail(str(exc))
+
+
+def _push_show(what: "Any", indent: str = "") -> None:
+    """Print the commits and files one push would send (a `walls.push.Review`)."""
+    from . import push as U
+
+    click.echo(f"{indent}{len(what.commits)} commit(s) not on the remote:")
+    for c in what.commits:
+        click.echo(f"{indent}  {c.short} {c.subject} ({c.author}, {c.date})")
+    if what.stat:
+        click.echo(indent + what.stat + ":")
+    for name in what.files[:U.FILES_SHOWN]:
+        click.echo(f"{indent}  {U.printable(name)}")
+    if len(what.files) > U.FILES_SHOWN:
+        click.echo(f"{indent}  and {len(what.files) - U.FILES_SHOWN} more")
+    if what.sensitive:
+        click.echo(indent + "Files that GitHub, an editor or a tool acts on by itself"
+                   + ("" if what.remote_tip else " (in the whole branch: it is new on the remote)") + ":")
+        for name in what.sensitive:
+            click.echo(f"{indent}  {U.printable(name)}")
+    click.echo(f"{indent}(all changes: git --git-dir={what.clone} log -p {what.tip[:12]} --not --remotes=origin)")
+
+
+def _push_left_out(what: "Any") -> None:
+    """Name the submodules the new commits move whose own commits walls does not push."""
+    from . import push as U
+
+    for path, commit in what.left_out:
+        click.echo(f"Submodule {U.printable(path)} is moved to {commit[:12]}. walls has no push clone for it, so "
+                   "that commit is not pushed with the branch. If it is yours to push:\n"
+                   f"  walls push --setup URL --submodule {shlex.quote(U.printable(path))}")
 
 
 # --------------------------------------------------------------------------

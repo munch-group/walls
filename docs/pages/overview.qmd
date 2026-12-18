@@ -127,6 +127,22 @@ walls push my-branch 00570163                       # only if the branch is at t
 
 walls copies the branch into a clone of its own under `~/.walls/push`, which no box can write, and pushes from there. It lists the commits, and names changed files that GitHub, an editor or a tool acts on by itself, such as `.github/workflows`. The box needs no credentials.
 
+### Submodules
+
+A branch records one commit for each submodule. When that commit was made in the box, it has to reach the submodule's own repository too, or nobody else can check the branch out. Tell walls once where each submodule of yours is pushed, in the top folder of the main repository:
+
+```bash
+walls push --setup git@github.com:you/lib.git --submodule lib
+walls push my-branch          # pushes lib's commit first, then my-branch
+```
+
+walls shows the commits and files of the submodule next to those of the branch and asks once for all of it. The address is the one you gave. The one in `.gitmodules` is not used, since a box can write that file and could name another repository of yours.
+
+- **Which branch.** The submodule's commit is put on the default branch of its repository. `--submodule-branch NAME` at setup names another. walls only moves that branch forward: if it has commits the submodule's commit does not build on, the push is refused and nothing is pushed, the main branch included. Merge that branch in the submodule, in the box, and try again.
+- **A commit the submodule's repository already has** is left alone, whatever branch it is on.
+- **Submodules you did not set up**, such as somebody else's library pinned at a release, are not pushed. When a push moves one of them, walls names it and the command that would set it up.
+- **Not carried:** a submodule inside a submodule, and Git LFS files.
+
 ## The permissions menu
 
 `walls permissions` shows what a box started in the current folder may do, as lists to move in: the network it reaches, the folders it reads and writes, the Slurm jobs it may submit, the variables of your shell it is handed, whether its home is the folder's own, and whether it may ever share your session keyring. It holds the settings of permissions only; how a box looks, which image it runs and where walls keeps its files are set with `walls config` ([Settings](settings.html)).

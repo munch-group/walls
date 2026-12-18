@@ -446,3 +446,256 @@ def test_what_runs_commands_in_the_walled_repository(env: dict) -> None:
     for key in ("core.hookspath", "core.sshcommand", "include", "filter.clean"):
         assert key in found[1]
     assert "user.name" not in found[1]
+
+
+# --------------------------------------------------------------------------
+# submodules
+# --------------------------------------------------------------------------
+
+@pytest.fixture
+def sub(env: dict) -> dict:
+    """The walled repository with a submodule ``lib`` that has a remote of its own, both pushed."""
+    tmp = env["tmp"]
+    lib_remote = tmp / "lib.git"
+    git(tmp, "init", "--quiet", "--bare", str(lib_remote))
+    seed = tmp / "seed"
+    git(tmp, "init", "--quiet", str(seed))
+    lib_first = commit(seed, "lib.py", "one")
+    git(seed, "push", "--quiet", str(lib_remote), "main")
+    git(lib_remote, "symbolic-ref", "HEAD", "refs/heads/main")
+    git(env["walled"], "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", str(lib_remote), "lib")
+    git(env["walled"], "commit", "--quiet", "-m", "a submodule")
+    git(env["walled"], "push", "--quiet", str(env["remote"]), "main")
+    U.setup(env["walled"], str(env["remote"]))
+    return {**env, "lib_remote": lib_remote, "lib": env["walled"] / "lib", "lib_first": lib_first}
+
+
+def work_in_submodule(sub: dict, name: str = "more.py") -> tuple:
+    """Commit in the submodule and record it in the repository; return both commits."""
+    inner = commit(sub["lib"], name)
+    git(sub["walled"], "add", "lib")
+    git(sub["walled"], "commit", "--quiet", "-m", "move lib on")
+    return inner, git(sub["walled"], "rev-parse", "HEAD")
+
+
+def lib_tip(sub: dict, branch: str = "main") -> str:
+    return git(sub["lib_remote"], "rev-parse", f"refs/heads/{branch}")
+
+
+def test_a_submodules_commits_are_pushed_before_the_branch(sub: dict) -> None:
+    assert (sub["lib"] / ".git").is_file()   # as git makes it: the commits are under .git/modules
+    clone = U.setup_submodule(sub["walled"], "lib", str(sub["lib_remote"]))
+    assert clone == U.submodule_clone_path(sub["walled"], "lib") and clone != U.clone_path(sub["walled"])
+    assert U.submodules(sub["walled"]) == [{"path": "lib", "clone": str(clone), "url": str(sub["lib_remote"]),
+                                           "branch": ""}]
+    inner, outer = work_in_submodule(sub)
+    what = U.review(sub["walled"], "main")
+    assert what.tip == outer and what.files == ["lib"] and what.left_out == []
+    (part,) = what.submodules
+    assert (part.path, part.tip, part.branch, part.remote_tip) == ("lib", inner, "main", sub["lib_first"])
+    assert part.files == ["more.py"] and [c.subject for c in part.commits] == ["add more.py"]
+    assert lib_tip(sub) == sub["lib_first"]          # nothing is pushed by looking
+    U.push(sub["walled"], what)
+    assert lib_tip(sub) == inner and remote_tip(sub, "main") == outer
+    again = U.review(sub["walled"], "main")
+    assert again.nothing_to_push and again.submodules == []
+
+
+def test_a_submodule_without_a_push_clone_is_named_and_left(sub: dict) -> None:
+    inner, outer = work_in_submodule(sub)
+    what = U.review(sub["walled"], "main")
+    assert what.submodules == [] and what.left_out == [("lib", inner)]
+    U.push(sub["walled"], what)
+    assert remote_tip(sub, "main") == outer and lib_tip(sub) == sub["lib_first"]
+    # set up afterwards: the branch is up to date, the submodule's commit is still pushed
+    U.setup_submodule(sub["walled"], "lib", str(sub["lib_remote"]))
+    later = U.review(sub["walled"], "main")
+    assert later.up_to_date and not later.nothing_to_push and later.left_out == []
+    U.push(sub["walled"], later)
+    assert lib_tip(sub) == inner
+
+
+def test_a_submodule_that_the_branch_does_not_move_is_not_named(sub: dict) -> None:
+    commit(sub["walled"], "other.txt")
+    what = U.review(sub["walled"], "main")
+    assert what.left_out == [] and what.submodules == []
+
+
+def test_the_address_in_gitmodules_is_not_used(sub: dict) -> None:
+    U.setup_submodule(sub["walled"], "lib", str(sub["lib_remote"]))
+    other = sub["tmp"] / "other.git"
+    git(sub["tmp"], "init", "--quiet", "--bare", str(other))
+    # a box points everything it can write at another repository
+    (sub["walled"] / ".gitmodules").write_text(f'[submodule "lib"]\n\tpath = lib\n\turl = {other}\n')
+    git(sub["walled"], "config", "submodule.lib.url", str(other))
+    git(sub["lib"], "config", "remote.origin.url", str(other))
+    git(sub["lib"], "config", "remote.origin.pushurl", str(other))
+    git(sub["walled"], "add", ".gitmodules")
+    inner, _ = work_in_submodule(sub)
+    what = U.review(sub["walled"], "main")
+    assert what.submodules[0].url == str(sub["lib_remote"]) and ".gitmodules" in what.sensitive
+    U.push(sub["walled"], what)
+    assert lib_tip(sub) == inner
+    assert git(other, "for-each-ref") == ""
+
+
+def test_hooks_of_a_submodule_do_not_run(sub: dict) -> None:
+    U.setup_submodule(sub["walled"], "lib", str(sub["lib_remote"]))
+    git_dir = Path(git(sub["lib"], "rev-parse", "--absolute-git-dir"))
+    marker = sub["tmp"] / "ran"
+    inner, _ = work_in_submodule(sub)
+    # planted after the commits: the git of this test, standing in for the box, would run them too
+    with open(git_dir / "config", "a") as fh:
+        fh.write(f"[core]\n\tsshCommand = touch {marker}\n\tfsmonitor = touch {marker}\n"
+                 f"[uploadpack]\n\tpackObjectsHook = touch {marker}\n")
+    for name in ("pre-push", "post-upload-pack", "pre-auto-gc", "reference-transaction"):
+        hook = git_dir / "hooks" / name
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text(f"#!/bin/sh\ntouch {marker}\n")
+        hook.chmod(0o755)
+    assert not marker.exists()
+    what = U.review(sub["walled"], "main")
+    U.push(sub["walled"], what)
+    assert lib_tip(sub) == inner and not marker.exists()
+
+
+def test_a_submodule_commit_that_does_not_build_on_the_remote_is_refused(sub: dict) -> None:
+    U.setup_submodule(sub["walled"], "lib", str(sub["lib_remote"]))
+    elsewhere = sub["tmp"] / "elsewhere"
+    git(sub["tmp"], "clone", "--quiet", str(sub["lib_remote"]), str(elsewhere))
+    commit(elsewhere, "theirs.py")
+    git(elsewhere, "push", "--quiet", "origin", "main")
+    theirs = lib_tip(sub)
+    work_in_submodule(sub)
+    with pytest.raises(U.PushError, match="submodule lib: main on its remote .* does not build on"):
+        U.review(sub["walled"], "main")
+    assert lib_tip(sub) == theirs and remote_tip(sub, "main") != git(sub["walled"], "rev-parse", "HEAD")
+
+
+def test_a_submodule_can_be_pushed_to_a_branch_of_choice(sub: dict) -> None:
+    clone = U.setup_submodule(sub["walled"], "lib", str(sub["lib_remote"]), "work")
+    assert U.submodule_branch(clone) == "work"
+    inner, _ = work_in_submodule(sub)
+    what = U.review(sub["walled"], "main")
+    assert what.submodules[0].branch == "work" and what.submodules[0].remote_tip is None
+    U.push(sub["walled"], what)
+    assert lib_tip(sub, "work") == inner and lib_tip(sub) == sub["lib_first"]
+    with pytest.raises(U.PushError, match="not a branch name"):
+        U.setup_submodule(sub["walled"], "lib", str(sub["lib_remote"]), "--force")
+
+
+def test_a_commit_the_submodules_remote_has_is_not_read_from_the_folder(sub: dict,
+                                                                        monkeypatch: pytest.MonkeyPatch) -> None:
+    U.setup_submodule(sub["walled"], "lib", str(sub["lib_remote"]))
+    inner = commit(sub["lib"], "more.py")
+    git(sub["lib"], "push", "--quiet", str(sub["lib_remote"]), "HEAD:refs/heads/main")
+    git(sub["walled"], "add", "lib")
+    git(sub["walled"], "commit", "--quiet", "-m", "move lib on")
+    monkeypatch.setattr(U, "fetch_submodule", lambda *a: pytest.fail("read from the walled folder"))
+    what = U.review(sub["walled"], "main")
+    assert what.submodules == [] and what.left_out == [] and not what.up_to_date
+    assert lib_tip(sub) == inner
+
+
+def test_a_submodule_with_a_git_folder_of_its_own(sub: dict) -> None:
+    git(sub["walled"], "submodule", "--quiet", "deinit", "-f", "lib")
+    shutil.rmtree(sub["walled"] / ".git" / "modules" / "lib")
+    shutil.rmtree(sub["lib"])
+    git(sub["walled"], "clone", "--quiet", str(sub["lib_remote"]), "lib")
+    assert (sub["lib"] / ".git").is_dir()
+    U.setup_submodule(sub["walled"], "lib", str(sub["lib_remote"]))
+    inner, outer = work_in_submodule(sub)
+    U.push(sub["walled"], U.review(sub["walled"], "main"))
+    assert lib_tip(sub) == inner and remote_tip(sub, "main") == outer
+
+
+def test_a_submodule_whose_commits_lie_outside_the_folder_is_refused(sub: dict) -> None:
+    U.setup_submodule(sub["walled"], "lib", str(sub["lib_remote"]))
+    private = sub["tmp"] / "private"
+    git(sub["tmp"], "init", "--quiet", str(private))
+    secret = commit(private, "secret.txt", "not for the remote")
+    work_in_submodule(sub)
+    dot = sub["lib"] / ".git"
+    kept = dot.read_text()
+    # the box records the other repository's commit and points the submodule at it
+    git(sub["walled"], "update-index", "--cacheinfo", f"160000,{secret},lib")
+    git(sub["walled"], "commit", "--quiet", "-m", "point lib elsewhere")
+    dot.write_text(f"gitdir: {private / '.git'}\n")
+    with pytest.raises(U.PushError, match="outside the walled folder"):
+        U.review(sub["walled"], "main")
+    dot.unlink()
+    dot.symlink_to(private / ".git")
+    with pytest.raises(U.PushError, match="is a link"):
+        U.review(sub["walled"], "main")
+    dot.unlink()
+    dot.write_text(kept)
+    modules = sub["walled"] / ".git" / "modules" / "lib"
+    shutil.rmtree(modules / "objects")
+    (modules / "objects").symlink_to(private / ".git" / "objects")
+    with pytest.raises(U.PushError, match="leads out of the walled folder"):
+        U.review(sub["walled"], "main")
+    assert lib_tip(sub) == sub["lib_first"] and remote_tip(sub, "main") == git(sub["walled"], "rev-parse", "HEAD~2")
+
+
+def test_a_recorded_commit_the_submodule_does_not_have_stops_the_push(sub: dict) -> None:
+    U.setup_submodule(sub["walled"], "lib", str(sub["lib_remote"]))
+    git(sub["walled"], "update-index", "--cacheinfo", f"160000,{'1' * 40},lib")
+    git(sub["walled"], "commit", "--quiet", "-m", "a commit nobody has")
+    with pytest.raises(U.PushError, match="did not arrive"):
+        U.review(sub["walled"], "main")
+
+
+@pytest.mark.parametrize("path", ["", "/abs", "../up", "a/../../b", ".git", "lib/.git", "a\x1bb"])
+def test_odd_submodule_paths_are_refused(sub: dict, path: str) -> None:
+    with pytest.raises(U.PushError, match="not the path of a submodule"):
+        U.setup_submodule(sub["walled"], path, str(sub["lib_remote"]))
+
+
+def test_setting_up_a_submodule_asks_for_what_is_there(sub: dict, env: dict) -> None:
+    with pytest.raises(U.PushError, match="not checked out"):
+        U.setup_submodule(sub["walled"], "nothing", str(sub["lib_remote"]))
+    with pytest.raises(U.PushError, match="inside the walled folder"):
+        U.setup_submodule(sub["walled"], "lib", str(sub["walled"] / ".git" / "modules" / "lib"))
+    U.setup_submodule(sub["walled"], "lib", str(sub["lib_remote"]))
+    assert U.setup_submodule(sub["walled"], "lib/", str(sub["lib_remote"])) == U.submodule_clone_path(sub["walled"], "lib")
+    with pytest.raises(U.PushError, match="exists already"):
+        U.setup_submodule(sub["walled"], "lib", "git@example.org:other/lib.git")
+    assert len(U.submodules(sub["walled"])) == 1
+
+
+def test_a_submodule_needs_the_repository_set_up_first(env: dict) -> None:
+    git(env["walled"], "init", "--quiet", "lib")
+    with pytest.raises(U.PushError, match="for the repository itself first"):
+        U.setup_submodule(env["walled"], "lib", str(env["remote"]))
+
+
+def test_inside_a_submodule_the_refusal_names_the_way(sub: dict) -> None:
+    with pytest.raises(U.PushError, match="--setup URL --submodule PATH"):
+        U.setup(sub["lib"], str(sub["lib_remote"]))
+
+
+def test_command_line_with_a_submodule(sub: dict) -> None:
+    runner = CliRunner()
+    here = ["--folder", str(sub["walled"])]
+    made = runner.invoke(walls, ["push", "--setup", str(sub["lib_remote"]), "--submodule", "lib", *here])
+    assert made.exit_code == 0 and "Push clone of submodule lib" in made.output and "branch main" in made.output
+    shown = runner.invoke(walls, ["push", *here])
+    assert shown.exit_code == 0 and "Submodule lib:" in shown.output
+    for wrong in (["push", "--submodule", "lib", *here], ["push", "--setup", "x", "--submodule-branch", "b", *here]):
+        assert runner.invoke(walls, wrong).exit_code != 0
+    inner, outer = work_in_submodule(sub)
+    asked = runner.invoke(walls, ["push", "main", *here], input="n\n")
+    assert asked.exit_code == 0 and "Not pushed." in asked.output
+    assert f"Submodule lib at {inner[:12]}" in asked.output and "Push main and 1 submodule(s)?" in asked.output
+    assert "  1 commit(s) not on the remote:" in asked.output and "    more.py" in asked.output
+    assert lib_tip(sub) == sub["lib_first"] and remote_tip(sub, "main") != outer
+    done = runner.invoke(walls, ["push", "main", "--yes", *here])
+    assert done.exit_code == 0 and lib_tip(sub) == inner and remote_tip(sub, "main") == outer
+    assert "nothing to push" in runner.invoke(walls, ["push", "main", *here]).output
+
+
+def test_command_line_names_a_submodule_it_leaves(sub: dict) -> None:
+    inner, _ = work_in_submodule(sub)
+    out = CliRunner().invoke(walls, ["push", "main", "--folder", str(sub["walled"])], input="n\n").output
+    assert f"Submodule lib is moved to {inner[:12]}" in out and "walls push --setup URL --submodule lib" in out
+    assert "Push main?" in out
