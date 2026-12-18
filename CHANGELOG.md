@@ -2,7 +2,7 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## 0.4.15 (not released)
+## 0.4.15 (2026-12-18)
 
 - **A third preset for science: `pathways`.** `walls net allow pathways` lets Claude query STRING (protein interactions, enrichment, downloads) and INDRA (statements about mechanisms, its knowledge graph and its path search). Left out on purpose: STRING's hosts for one release, which change with every release (`string-db.org` serves the current one), and INDRA's reading service, which is made to take text sent to it. Every host was fetched from a box under the relay on the cluster.
 
