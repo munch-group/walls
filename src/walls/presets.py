@@ -146,17 +146,22 @@ PRESETS: Dict[str, Preset] = {
                "login unless you give it one. Downloads count against your disk quota.",
     ),
     "pathways": Preset(
-        "Pathways and interactions: STRING, INDRA",
-        "Claude can query STRING for protein interactions and enrichment and download its files, and query "
-        "INDRA for mechanisms assembled from the literature and from pathway databases: its statements, its "
-        "knowledge graph and its path search.",
-        ("db.indra.bio:443", "discovery.indra.bio:443", "network.indra.bio:443", "string-db.org:443",
-         "stringdb-downloads.org:443"),
-        danger="These hosts belong to STRING (the STRING consortium) and to INDRA (an academic research "
-               "group, not an institute with a data service of its own). Neither hands out what a stranger "
-               "sent it, but every query is sent to them: the genes and proteins Claude asks about, and a query "
-               "can carry anything Claude has read in a box. Do not allow this where the gene list of the work "
-               "is itself confidential.",
+        "Pathways, interactions, expression and chemistry",
+        "Claude can query STRING and INDRA for interactions and mechanisms, Reactome for pathways, GTEx, ENCODE, "
+        "the Human Protein Atlas and Expression Atlas for expression and regulation, and ChEMBL, PubChem and "
+        "Open Targets for compounds and drug targets. Some of their large files are on cloud storage and are "
+        "not reached.",
+        ("api.platform.opentargets.org:443", "db.indra.bio:443", "discovery.indra.bio:443", "ftp.ebi.ac.uk:443",
+         "gtexportal.org:443", "network.indra.bio:443", "platform.opentargets.org:443",
+         "pubchem.ncbi.nlm.nih.gov:443", "reactome.org:443", "string-db.org:443", "stringdb-downloads.org:443",
+         "www.ebi.ac.uk:443", "www.encodeproject.org:443", "www.gtexportal.org:443", "www.proteinatlas.org:443"),
+        danger="These hosts belong to public research databases: STRING, INDRA (an academic research group), "
+               "Reactome, GTEx, ENCODE, the Human Protein Atlas, EMBL-EBI (ChEMBL, Expression Atlas), PubChem "
+               "at NCBI and Open Targets. None of them hands out what a stranger sent it, but every query is "
+               "sent to them: the genes, proteins and compounds Claude asks about, and a query can carry "
+               "anything Claude has read in a box. Do not allow this where the gene list or the compounds of "
+               "the work are themselves confidential. www.ebi.ac.uk also serves EMBL-EBI's other databases "
+               "and its submission services, which need a login.",
     ),
 }
 

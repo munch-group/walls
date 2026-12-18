@@ -1709,3 +1709,20 @@ hosts as before, and for `pathways`
 
 Not run: a STRING enrichment or network query, an INDRA path search, and
 whether INDRA gives evidence sentences without a key.
+
+## 2026-12-18: the preset `pathways` with Reactome, GTEx, ENCODE, HPA, ChEMBL, PubChem, Open Targets
+
+The same script and kind of run (`test/cluster/sciencehosts.py`, one test
+job). 68 checks, all held: the 53 hosts of the three presets each replied
+through the relay. New for `pathways`, each with a query of public data
+that replied 200: `reactome.org` (its version), `gtexportal.org` (its
+tissue list), `www.encodeproject.org` (a search), `www.proteinatlas.org`
+(one gene's record), `pubchem.ncbi.nlm.nih.gov` (one compound's formula),
+`api.platform.opentargets.org` (its schema), and the pages of
+`www.gtexportal.org` and `platform.opentargets.org`. `rest.kegg.jp`,
+which is in no preset, was refused by the relay.
+
+Not run: a download of an ENCODE or GTEx data file (expected to be
+refused, as their files are on cloud storage; not looked at), a ChEMBL or
+Expression Atlas query from a box (their host, `www.ebi.ac.uk`, was
+reached), an Open Targets query (a POST request) from a box.

@@ -61,10 +61,18 @@ PAGES = {
     "alphafold.ebi.ac.uk": "/api/prediction/P69905",
     "rest.genenames.org": "/info",
     "string-db.org": "/api/json/version",
+    "reactome.org": "/ContentService/data/database/version",
+    "gtexportal.org": "/api/v2/dataset/tissueSiteDetail?page=0&itemsPerPage=1",
+    "www.gtexportal.org": "/home/",
+    "www.encodeproject.org": "/search/?type=Experiment&limit=1&format=json",
+    "www.proteinatlas.org": "/ENSG00000141510.json",
+    "pubchem.ncbi.nlm.nih.gov": "/rest/pug/compound/cid/2244/property/MolecularFormula/JSON",
+    "api.platform.opentargets.org": "/api/v4/graphql/schema",
     "db.indra.bio": "/statements/from_agents?subject=MAP2K1&object=MAPK1&format=json&limit=1",
 }
 #: in no preset: storage anyone can rent a part of, and hosts that take uploads from anyone
-REFUSED = ("1000genomes.s3.amazonaws.com", "storage.googleapis.com", "zenodo.org", "figshare.com", "api.indra.bio")
+REFUSED = ("1000genomes.s3.amazonaws.com", "storage.googleapis.com", "zenodo.org", "figshare.com", "api.indra.bio",
+           "rest.kegg.jp")
 
 
 def walls(*args, cwd=proj, timeout=1500):

@@ -2,6 +2,10 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## 0.4.16 (not released)
+
+- **The `pathways` preset holds more databases.** Besides STRING and INDRA it now opens Reactome, GTEx, ENCODE, the Human Protein Atlas, Expression Atlas and ChEMBL (at EMBL-EBI, with its download server), PubChem and Open Targets. If you allowed `pathways` before, `walls permissions` shows it as allowed in part; ticking it allows the rest. Not reached: the data files of ENCODE and the bulk files of GTEx, which are on cloud storage, and KEGG, whose interface is free for academic use only. Every host answered a query from a box under the relay on the cluster.
+
 ## 0.4.15 (2026-12-18)
 
 - **A third preset for science: `pathways`.** `walls net allow pathways` lets Claude query STRING (protein interactions, enrichment, downloads) and INDRA (statements about mechanisms, its knowledge graph and its path search). Left out on purpose: STRING's hosts for one release, which change with every release (`string-db.org` serves the current one), and INDRA's reading service, which is made to take text sent to it. Every host was fetched from a box under the relay on the cluster.

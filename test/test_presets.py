@@ -53,6 +53,7 @@ def test_the_presets_are_entries_of_the_list_and_hold_no_upload_host() -> None:
     assert not [e for e in every if "amazonaws.com" in e or "googleapis.com" in e or "cloudfront.net" in e]
     assert [n for n, p in PR.PRESETS.items() if p.sends] == ["github"]
     assert "upload" in PR.PRESETS["github"].opens and "walls push" in PR.PRESETS["github"].opens
+    assert len(PR.PRESETS["pathways"].label) <= 54                   # no wider than the widest label before it
     assert not set(PR.NOT_NEEDED) & set(every) and not set(PR.RETIRED) & set(every)
 
 
