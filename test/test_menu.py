@@ -113,7 +113,7 @@ def test_rows_that_do_something_are_set_apart_and_say_what_they_do(env: dict) ->
     assert "(x) Same network as this machine" in out and "( ) No network" in out
     assert "( ) Only the hosts on the list" in out and "Edit the list" in out
     lines = hosts().output.splitlines()
-    at = next(i for i, ln in enumerate(lines) if "[ ] github" in ln)
+    at = next(i for i, ln in enumerate(lines) if f"[ ] {list(PR.PRESETS)[-1]}" in ln)   # the last preset
     assert lines[at + 1] == "" and "Add another host" in lines[at + 2]  # one empty line, then what can be done
 
 
@@ -155,7 +155,8 @@ def test_allowing_anything_takes_the_word_and_is_shown_first(env: dict) -> None:
     CliRunner().invoke(walls, ["config", "add", "network.allow", "pypi.org:443", "--global"])
     assert "only the hosts on the list: part of python" in menu("0").output
     out = hosts(HOSTS["python"], "yes")
-    assert "[-] python  Python packages (PyPI)   1 of its 2 hosts allowed; this row allows the rest" in out.output
+    assert "[-] python Python packages (PyPI) 1 of its 2 hosts allowed; this row allows the rest" in " ".join(
+        out.output.split())
     assert "): files.pythonhosted.org:443\n" in out.output
     assert set(allow()) == set(PR.PRESETS["python"].entries)
 
@@ -224,7 +225,7 @@ def test_hosts_a_box_asked_for_are_rows_to_tick_and_take_the_word(env: dict) -> 
     # only what 'walls net allow' takes, and only what was refused for not being on the list
     for never in ("127.0.0.1", "8080", "login1", "other.example"):
         assert never not in out, never
-    assert "[ ] python  Python packages (PyPI)   a box asked for it" in out
+    assert "[ ] python Python packages (PyPI) a box asked for it" in " ".join(out.split())
     assert "Claude can be misled by text it reads" in out and "check that you know the site" in out
     row = number(out, "zenodo.org")
     out = hosts(row, "")
@@ -495,13 +496,13 @@ def test_hosts_for_all_folders_are_shown_and_not_changed_in_the_menu(env: dict) 
     CliRunner().invoke(walls, ["net", "allow", "example.org", "--yes", "--global"])
     out = hosts().output
     fixed = [ln for ln in out.splitlines() if "set for all folders" in ln and "[x]" in ln]
-    assert any("[x] claude  Claude Code itself   set for all folders" in ln for ln in fixed)
+    assert any("[x] claude Claude Code itself set for all folders" in " ".join(ln.split()) for ln in fixed)
     assert any("[x] example.org   added by hand; set for all folders" in ln for ln in fixed)
     assert not set(fixed) & set(chosen(out)) and "--global" not in out      # in sight, not to choose, no command
     assert "this menu changes the permissions of this folder only" in out
     before = cfg(None)["network"]["allow"]
     # what the folder adds is its own, and comes off again here
-    python = number(out, "python  Python")
+    python = number(out, "] python ")
     out = hosts(python, "yes")
     assert set(allow()) - set(before) == set(PR.PRESETS["python"].entries) and cfg(None)["network"]["allow"] == before
     out = hosts(python)

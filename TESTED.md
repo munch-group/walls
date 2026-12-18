@@ -1670,3 +1670,27 @@ installed into one folder's home with the network limited to the preset
 was not there in the other folder (exit 127), and `walls doctor` in the
 other folder said it is missing. The box that installed had a work folder
 named after that home. No test job was left.
+
+## 2026-12-18: the presets `literature` and `sequences` from a box under the relay
+
+`srun -A xy-drive -t 30 python test/cluster/sciencehosts.py DIR`, one test
+job on a compute node, a `WALLS_HOME` of its own, the site's proxy as a
+shell uses it. Only public pages and queries were asked for. 50 checks,
+all held:
+
+- `walls net allow literature` and `walls net allow sequences` wrote the
+  hosts into the folder's list.
+- From a box under the relay, `curl` reached each of the 43 hosts of the
+  two presets: the relay passed the connection and the server replied.
+  41 replied 200 or a redirect. `api.semanticscholar.org` replied 429
+  (it asks callers without a key to slow down) and the front page of
+  `europepmc.org` replied 403 to curl; both were reached.
+- Hosts in no preset were refused by the relay and appeared in
+  `walls net log --summary`: `1000genomes.s3.amazonaws.com`,
+  `storage.googleapis.com`, `zenodo.org`, `figshare.com`.
+- No host of the presets was in the log of refusals.
+
+Not run: a real tool against these services (Entrez Direct, Biopython,
+the Ensembl VEP, an SRA download), which may ask for further hosts or
+follow a redirect to one; a large download to its end; a search by Claude
+itself.

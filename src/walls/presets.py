@@ -12,9 +12,19 @@ the hosts a tool downloads from, and never a host whose purpose is to take
 uploads, but a box can still send data to a listed host in the requests it
 makes.  The text of each preset says so where it matters (GitHub).
 
-Every entry was asked for by the tool it is for in a real run under the
-relay (``test/cluster/presets.py``, recorded in ``TESTED.md``), or is
-listed as required by the tool's own documentation; none is a guess.
+Every entry of the tool presets was asked for by the tool it is for in a
+real run under the relay (``test/cluster/presets.py``, recorded in
+``TESTED.md``), or is listed as required by the tool's own documentation;
+none is a guess.  The entries of ``literature`` and ``sequences`` are the
+hosts the services name for their search interfaces and downloads; each
+was fetched from a box under the relay (``test/cluster/sciencehosts.py``,
+``TESTED.md``).
+
+What ``literature`` and ``sequences`` leave out on purpose: storage that
+anyone can rent a part of.  Some of these data sets are also served from
+``*.s3.amazonaws.com`` or ``storage.googleapis.com``; the relay goes by the
+host name of the connection, and such a name reaches every bucket of that
+store, a stranger's included.
 """
 from __future__ import annotations
 
@@ -95,6 +105,42 @@ PRESETS: Dict[str, Preset] = {
                "in a box could be sent to any GitHub account, not only yours, and what is fetched from GitHub "
                "is code from strangers. Claude can be talked into either by text it reads. To publish your own "
                "work you do not need this: 'walls push' does it from outside the box.",
+    ),
+    "literature": Preset(
+        "Papers: PubMed, Europe PMC, preprints, citations",
+        "Claude can search and read papers: PubMed and PubMed Central, Europe PMC, bioRxiv, medRxiv and arXiv, "
+        "and the citation services Crossref, DOI, OpenAlex, Semantic Scholar and Unpaywall. Publishers' own "
+        "sites are not included.",
+        ("api.biorxiv.org:443", "api.crossref.org:443", "api.openalex.org:443", "api.semanticscholar.org:443",
+         "api.unpaywall.org:443", "arxiv.org:443", "doi.org:443", "europepmc.org:443", "eutils.ncbi.nlm.nih.gov:443",
+         "export.arxiv.org:443", "pmc.ncbi.nlm.nih.gov:443", "pubmed.ncbi.nlm.nih.gov:443", "www.biorxiv.org:443",
+         "www.ebi.ac.uk:443", "www.medrxiv.org:443"),
+        danger="These hosts belong to public literature services (the US National Library of Medicine, EMBL-EBI, "
+               "Crossref, arXiv and the like). None of them hands out what a stranger sent it, but what Claude "
+               "searches for is sent to them, and a search can carry anything Claude has read in a box. Papers "
+               "and preprints are text from strangers: Claude can be misled by what it reads there. "
+               "www.ebi.ac.uk also serves EMBL-EBI's databases, so allowing this opens those as well.",
+    ),
+    "sequences": Preset(
+        "Sequence, structure and variant databases",
+        "Claude can query and download from NCBI, Ensembl, UCSC, EMBL-EBI (ENA, InterPro), UniProt, the "
+        "Protein Data Bank, AlphaFold, gnomAD and HGNC, and fetch the data of the 1000 Genomes Project and "
+        "the Simons Genome Diversity Project. Downloads can be very large.",
+        ("alphafold.ebi.ac.uk:443", "api.genome.ucsc.edu:443", "api.ncbi.nlm.nih.gov:443",
+         "blast.ncbi.nlm.nih.gov:443", "data.rcsb.org:443", "eutils.ncbi.nlm.nih.gov:443", "files.rcsb.org:443",
+         "ftp-trace.ncbi.nlm.nih.gov:443", "ftp.1000genomes.ebi.ac.uk:443", "ftp.ebi.ac.uk:443",
+         "ftp.ensembl.org:443", "ftp.ncbi.nlm.nih.gov:443", "ftp.sra.ebi.ac.uk:443", "genome.ucsc.edu:443",
+         "gnomad.broadinstitute.org:443", "grch37.rest.ensembl.org:443", "hgdownload.soe.ucsc.edu:443",
+         "reichdata.hms.harvard.edu:443", "rest.ensembl.org:443", "rest.genenames.org:443", "rest.uniprot.org:443",
+         "search.rcsb.org:443", "sharehost.hms.harvard.edu:443", "www.ebi.ac.uk:443", "www.ensembl.org:443",
+         "www.genenames.org:443", "www.internationalgenome.org:443", "www.ncbi.nlm.nih.gov:443", "www.rcsb.org:443",
+         "www.uniprot.org:443"),
+        danger="These hosts belong to public research databases (NCBI, EMBL-EBI, Ensembl, UCSC, UniProt, the "
+               "Protein Data Bank, the Broad Institute, Harvard Medical School). None of them hands out what a "
+               "stranger sent it, but every query is sent to them, and a query can carry anything Claude has "
+               "read in a box: do not allow this where the sequences or variants in the folder are confidential. "
+               "NCBI and EMBL-EBI also take data submissions on these hosts, from an account; a box has no "
+               "login unless you give it one. Downloads count against your disk quota.",
     ),
 }
 

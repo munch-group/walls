@@ -262,6 +262,15 @@ walls net log --summary       # what boxes asked for and did not get
 | `python` | `pip`, `uv` and `pixi` downloading from PyPI |
 | `conda` | `conda`, `mamba` and `pixi` downloading from conda-forge, bioconda and Anaconda's repository |
 | `github` | fetching from GitHub, **and sending to it** |
+| `literature` | searching and reading papers: PubMed and PubMed Central, Europe PMC, bioRxiv, medRxiv, arXiv, and the citation services Crossref, DOI, OpenAlex, Semantic Scholar and Unpaywall |
+| `sequences` | sequence, structure and variant databases: NCBI, Ensembl and UCSC (web, REST interfaces and downloads), EMBL-EBI (ENA, InterPro), UniProt, the Protein Data Bank, AlphaFold, gnomAD, HGNC, and the data of the 1000 Genomes Project and the Simons Genome Diversity Project |
+
+The two science presets hold hosts of public services that do not hand out what a stranger sent them. They still receive every query, and a query can carry anything Claude has read in a box, so leave `sequences` off where the data in the folder is confidential. What they do not cover:
+
+- **Publishers' sites.** `doi.org` only says where a paper is; the journal's own site is another host, often behind a paywall. PubMed Central, Europe PMC and Unpaywall lead to the open copies.
+- **Cloud copies of data sets.** 1000 Genomes and gnomAD files are also served from Amazon and Google storage. Those host names reach every bucket of the store, a stranger's included, so they are in no preset. The same files come from the listed download hosts (`ftp.1000genomes.ebi.ac.uk`, `ftp-trace.ncbi.nlm.nih.gov`); gnomAD's files are fetched outside the box and mounted with `walls --ro`.
+- **Zenodo, figshare, OSF and Dryad**, where anyone can open an account and receive uploads.
+- **ftp, rsync and Aspera.** Only https goes through; the `ftp.` hosts in the preset serve the same files over https.
 
 Run these commands in a terminal outside the box (on a cluster: the front end). A change applies to boxes started after it. If Claude is running: quit it (`/exit`), close its box, and start it the way you did before with `--continue` added (`claude --continue`), which picks up the conversation in a new box.
 
