@@ -572,7 +572,7 @@ def _body(rows: Sequence[Row]) -> List[Tuple[str, Optional[int], int]]:
 
 
 def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str, inline: bool = False,
-                 popup: Optional[int] = None) -> Any:
+                 popup: Optional[int] = None, now: str = "") -> Any:
     """One screen; the arrow keys move, Enter chooses.
 
     The menu has a screen of the terminal to itself, so only what can be
@@ -584,7 +584,10 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
     below what was just printed instead, for a question in the middle of a
     change.  With *popup* the rows are a question that stands out: between
     two lines of ``=``, long rows on several lines, and the cursor starts
-    on the row of that index whatever was chosen before.
+    on the row of that index whatever was chosen before.  The paragraphs
+    of *text* are a list, each with a bullet, when there is more than one
+    (a question's text is left as it is); *now*, what holds at the moment,
+    stands apart below them.
     """
     assert _Mode.keys is not None
     keys = _Mode.keys
@@ -596,9 +599,13 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
     named = len(head)                            # the lines of the heading, kept when the text is cut
     if popup is not None or airy:
         head.append("")
+    bullet = ("\u2022 " if utf else "- ") if popup is None and len(text) > 1 else ""
     for paragraph in text:
-        head += [_paint(ln) for ln in _fold(_safe(paragraph), wide)]
-    if text or not airy:
+        head += [_paint(ln) for ln in _fold(bullet + _safe(paragraph), wide, len(bullet))]
+    if now:
+        head += [""] if text else []
+        head += [_paint(ln) for ln in _fold(_safe(now), wide)]
+    if text or now or not airy:
         head.append("")
     body: List[Tuple[str, Optional[int]]] = []
     more: set = set()                    # lines of the body that go on from the line before
@@ -695,14 +702,14 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
     return picked()
 
 
-def _choose_numbers(title: str, text: Sequence[str], rows: Sequence[Row], back: str) -> Any:
+def _choose_numbers(title: str, text: Sequence[str], rows: Sequence[Row], back: str, now: str = "") -> Any:
     """One screen as a numbered list; a number and Enter chooses."""
     _say()
     _say(title)
     _say("-" * len(title))
-    for line in text:
+    for line in [*text, now] if now else text:
         _say(_safe(line))
-    if text:
+    if text or now:
         _say()
     numbered: List[Callable[[], Any]] = []
     marked = any(r.mark for r in rows)
@@ -733,7 +740,7 @@ def _choose_numbers(title: str, text: Sequence[str], rows: Sequence[Row], back: 
 
 
 def choose(title: str, text: Sequence[str], rows: Sequence[Row], back: str = "Back", inline: bool = False,
-           popup: Optional[int] = None) -> Any:
+           popup: Optional[int] = None, now: str = "") -> Any:
     """Show one screen and do what is chosen.
 
     Returns
@@ -742,8 +749,8 @@ def choose(title: str, text: Sequence[str], rows: Sequence[Row], back: str = "Ba
         What the chosen row returned, or `BACK`.
     """
     if _Mode.arrows:
-        return _choose_keys(title, text, rows, back, inline, popup)
-    return _choose_numbers(title, text, rows, back)
+        return _choose_keys(title, text, rows, back, inline, popup, now)
+    return _choose_numbers(title, text, rows, back, now)
 
 
 def loop(screen: Callable[[], Any]) -> None:
@@ -994,10 +1001,9 @@ def setting(key: str) -> None:
         s = S.SETTINGS[key]
         value, for_all = value_at(key), value_at(key, everywhere=True)
         text = [s.help] if s.help else []
-        text.append(f"Now: {_shown(value)}" + (f"    (in this folder; for all folders: {_shown(for_all)})"
-                                               if value != for_all else "")
-                    + f"    (built in: {_shown(C.default_of(key))})")
-        text.append("A change here is for boxes started in this folder.")
+        now = (f"Now: {_shown(value)}" + (f"    (in this folder; for all folders: {_shown(for_all)})"
+                                          if value != for_all else "")
+               + f"    (built in: {_shown(C.default_of(key))})")
         kind = S.kind(key)
         rows: List[Row] = []
         if kind == "bool":
@@ -1010,6 +1016,7 @@ def setting(key: str) -> None:
                      for word in C.CHOICES[key]]
         elif kind == "list":
             rows += _entry_rows(key, gone)
+            now = ""                     # the rows are the list, and say where each entry comes from
             what = "a variable" if key == "shell.env_pass" else "an entry"
             rows.append(action(f"Add {what}", lambda: _add(key, "Name of the variable" if key == "shell.env_pass"
                                                            else f"Entry to add to {key}")))
@@ -1022,7 +1029,7 @@ def setting(key: str) -> None:
             text.append(ALL_FOLDERS_TEXT)
         if _own(key):
             rows.append(action("Reset to the value for all folders", lambda: _unset(key)))
-        return choose(TITLES.get(key, s.label), text, rows)
+        return choose(TITLES.get(key, s.label), text, rows, now=now)
 
     loop(screen)
 

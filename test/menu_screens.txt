@@ -147,10 +147,11 @@
 
   Folders
 
-  A box started here can change everything in /home/you/workworkworkworkworkworkworkworkwork/proj.
-  Outside that folder it can read or change only what is ticked here.
-  With the programs of this machine ticked, a box can read the folders on your PATH, and everything
-  in: ~/.pixi.
+  • A box started here can change everything in
+    /home/you/workworkworkworkworkworkworkworkwork/proj. Outside that folder it can read or change
+    only what is ticked here.
+  • With the programs of this machine ticked, a box can read the folders on your PATH, and
+    everything in: ~/.pixi.
 
   > [x] Programs of this machine in a box            → more
         Whole folders around PATH folders: ~/.pixi   →
@@ -185,10 +186,11 @@
 
   Folders
 
-  A box started here can change everything in /home/you/workworkworkworkworkworkworkworkwork/proj.
-  Outside that folder it can read or change only what is ticked here.
-  With the programs of this machine ticked, a box can read the folders on your PATH, and everything
-  in: ~/.pixi.
+  • A box started here can change everything in
+    /home/you/workworkworkworkworkworkworkworkwork/proj. Outside that folder it can read or change
+    only what is ticked here.
+  • With the programs of this machine ticked, a box can read the folders on your PATH, and
+    everything in: ~/.pixi.
 
     [x] Programs of this machine in a box            → more
         Whole folders around PATH folders: ~/.pixi   →
@@ -203,11 +205,11 @@
 
   Slurm jobs
 
-  With Slurm jobs on, Claude can submit batch jobs from a box, within these limits. Each job runs
-  in a box of its own on the same folder. 'walls doctor' says whether Slurm works for boxes started
-  here.
-  The boxes of all your folders together: at most 4 jobs at once and 20 submissions a day. Unless
-  those are set, they follow the largest limit any folder has: a higher limit here raises them.
+  • With Slurm jobs on, Claude can submit batch jobs from a box, within these limits. Each job runs
+    in a box of its own on the same folder. 'walls doctor' says whether Slurm works for boxes
+    started here.
+  • The boxes of all your folders together: at most 4 jobs at once and 20 submissions a day. Unless
+    those are set, they follow the largest limit any folder has: a higher limit here raises them.
 
   > [ ] Slurm jobs from a box                                → more
         Most jobs at once, per folder: 4                     →
@@ -228,8 +230,8 @@
 
   Lets a box submit batch jobs, within the limits below. Each job runs in a box of its own on the
   same folder.
+
   Now: off    (built in: off)
-  A change here is for boxes started in this folder.
 
   > ( ) On
     (x) Off
@@ -242,8 +244,8 @@
 
   As Slurm writes it: 00:15:00, or 1-00:00:00 for a day. A larger value lets boxes use more of the
   cluster in your name.
+
   Now: 00:15:00    (built in: 00:15:00)
-  A change here is for boxes started in this folder.
 
   > * Change the value
 
@@ -253,14 +255,10 @@
 
   Variables
 
-  Names of variables of your shell that are handed to a box. Apart from these and the proxy
-  settings, your environment is left out, so that logins and tokens in it stay outside.
-  Now: TERM, COLORTERM, LS_COLORS, GREP_COLORS, GCC_COLORS, CLICOLOR, CLICOLOR_FORCE, NO_COLOR,
-  FORCE_COLOR, SLURM_ACCOUNT    (built in: TERM, COLORTERM, LS_COLORS, GREP_COLORS, GCC_COLORS,
-  CLICOLOR, CLICOLOR_FORCE, NO_COLOR, FORCE_COLOR, SLURM_ACCOUNT)
-  A change here is for boxes started in this folder.
-  Rows that are set for all folders, or built in, are shown and cannot be chosen: this menu changes
-  the permissions of this folder only.
+  • Names of variables of your shell that are handed to a box. Apart from these and the proxy
+    settings, your environment is left out, so that logins and tokens in it stay outside.
+  • Rows that are set for all folders, or built in, are shown and cannot be chosen: this menu
+    changes the permissions of this folder only.
 
     [x] TERM   built in
     [x] COLORTERM   built in
@@ -284,8 +282,8 @@
   The boxes of a folder have a home folder of their own (under ~/.walls/homes), so nothing a box
   writes there reaches the boxes of another folder. Claude Code is installed and logged in once for
   each such home. Off: the folder's boxes use the one home that is shared (paths.home).
+
   Now: on    (built in: on)
-  A change here is for boxes started in this folder.
 
   > (x) On
     ( ) Off
