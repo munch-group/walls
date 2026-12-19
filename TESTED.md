@@ -1726,3 +1726,13 @@ Not run: a download of an ENCODE or GTEx data file (expected to be
 refused, as their files are on cloud storage; not looked at), a ChEMBL or
 Expression Atlas query from a box (their host, `www.ebi.ac.uk`, was
 reached), an Open Targets query (a POST request) from a box.
+
+`walls permissions` with its new layout and colours (2026-12-19, branch
+`menu-tidy`, `test/cluster/menukeys.py`): 10 cases locally and 11 through
+`srun --pty` on a compute node, all hold. The cases are those of 2026-12-14:
+keys whole, at once, in pieces and with noise, a resize, Ctrl-C, a locale
+that is not UTF-8 (every byte written is ASCII), a pane of `tmux`, and the
+job cancelled while a question was open. What a change says is on the menu's
+own screen, and the commands are in sight on the ordinary screen once the
+menu has ended. No terminal of the run said what its background is, so the
+colours were those for an unknown background.
