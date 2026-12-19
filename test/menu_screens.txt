@@ -259,16 +259,16 @@
   • Rows that are set for all folders, or built in, are shown and cannot be chosen: this menu
     changes the permissions of this folder only.
 
-    [x] TERM   built in
-    [x] COLORTERM   built in
-    [x] LS_COLORS   built in
-    [x] GREP_COLORS   built in
-    [x] GCC_COLORS   built in
-    [x] CLICOLOR   built in
+    [x] TERM             built in
+    [x] COLORTERM        built in
+    [x] LS_COLORS        built in
+    [x] GREP_COLORS      built in
+    [x] GCC_COLORS       built in
+    [x] CLICOLOR         built in
     [x] CLICOLOR_FORCE   built in
-    [x] NO_COLOR   built in
-    [x] FORCE_COLOR   built in
-    [x] SLURM_ACCOUNT   built in
+    [x] NO_COLOR         built in
+    [x] FORCE_COLOR      built in
+    [x] SLURM_ACCOUNT    built in
 
   > * Add a variable
 

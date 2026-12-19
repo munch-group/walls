@@ -9,6 +9,7 @@ Written by hand: add the notes of a change here with the change.
 - **`walls permissions` has more air.** Every screen starts with an empty line, has another below its heading, and is set in from the edge by two spaces (in a terminal of fewer than 16 lines the heading stays at the top). What a command of the menu prints is set in and folded like the menu's own text.
 - The text at the top of a screen of `walls permissions` is a list, one bullet for each paragraph, when it has more than one. On the page of a setting, what holds now stands apart below it; a list's page no longer repeats the list there, and the line "A change here is for boxes started in this folder" is gone (every change of the menu is).
 - The arrow at the end of a row of `walls permissions` has no words beside it any more (`→ more`, `→ edit the list`): every arrow opens a page. The line of keys at the bottom says what the arrow opens on the row the cursor is on, as before.
+- What a row of `walls permissions` says beside its label ("built in", "set for all folders", "a box asked for it", "read only") is dim and starts in one column for the rows of a screen; a row too long for that is folded as before. The colour is the entry `note` of `COLORS`.
 - "Show the list in full" and "Show what was refused" are shown a screen at a time when they are longer than the terminal.
 
 ## 0.4.16 (2026-12-18)

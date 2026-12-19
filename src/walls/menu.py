@@ -79,6 +79,7 @@ COLORS: Dict[str, Color] = {
     "row": Color(dark="", light="", unknown=""),                     # a row that can be chosen
     "cursor": Color(dark="1;96", light="1;34", unknown="1;36"),     # the row the cursor is on
     "off": Color(dark="2", light="2", unknown="2"),                  # a row that cannot be chosen
+    "note": Color(dark="2", light="2", unknown="2"),                 # what a row says beside its label and value
     "keys": Color(dark="2", light="2", unknown="2"),                 # the line that says what the keys do
     "rule": Color(dark="93", light="31", unknown="33"),              # the lines around a question that stands out
 }
@@ -139,8 +140,10 @@ class Row:
         What the right arrow does: the screen the row leads to.
     open_label
         A few words for `open`, such as "edit the list": the line of keys says them when the cursor is on the row.
+    value
+        What the row holds now, said after the label: in one column for the rows of a screen.
     note
-        Said after the label.
+        Said after the label and the value, dim: where the value comes from, or what the row would do.
     indent
         Columns the row is set in from the left: a row that is a part of
         the row above it.
@@ -155,6 +158,7 @@ class Row:
     on: Optional[bool] = False
     open: Optional[Callable[[], Any]] = None
     open_label: str = ""
+    value: str = ""
     note: str = ""
     indent: int = 0
     quiet: bool = False
@@ -542,32 +546,73 @@ def _background(keys: Keys) -> str:
     return _shade(*(int(part, 16) / (16 ** len(part) - 1) for part in found.groups()))
 
 
-def _body(rows: Sequence[Row]) -> List[Tuple[str, Optional[int], int]]:
-    """The rows as lines without their first column: ``(text, index of the row or None, where its words start)``.
+#: One row as it is drawn: its pieces as ``(text, kind)``, the index of the row (None for an empty line),
+#: and where its words start.  The kind is ``main`` or ``note``.
+Line = Tuple[List[Tuple[str, str]], Optional[int], int]
+
+
+def _body(rows: Sequence[Row], width: Optional[int] = None) -> List[Line]:
+    """The rows as lines without their first column.
 
     Rows that do something are set apart from rows that hold state by one
-    empty line.
+    empty line.  With *width* (the arrow keys) what a row says after its
+    label, its value and its note, starts in one column for all rows of
+    the screen, and so do the arrows; a row that is too long for that is
+    one piece, to be folded.  Without (numbers) every row is one piece.
     """
     marked = any(r.mark for r in rows)
     arrow = "\u2192" if "utf" in (getattr(sys.stdout, "encoding", "") or "").lower() else "->"
-    opens = [len(r.label) + (len(r.note) + 3 if r.note else 0) for r in rows if r.open and r.kind != "action"]
-    widest = 4                           # three spaces and the arrow
-    pad = max(opens, default=0)
-    if pad + widest > _width():          # the arrows in one column only where every row has room for it
-        pad = 0
-    out: List[Tuple[str, Optional[int], int]] = []
+    state = [i for i, r in enumerate(rows) if r.kind != "action"]
+    left = {i: ("* " if r.kind == "action" else " " * r.indent + (r.mark or "   ") + " " if marked else "")
+            for i, r in enumerate(rows)}
+    hang = {i: len(text) for i, text in left.items()}
+    left = {i: text + _safe(rows[i].label) for i, text in left.items()}
+    value = {i: _safe(r.value) for i, r in enumerate(rows)}
+    note = {i: _safe(r.note) for i, r in enumerate(rows)}
+    second = [i for i in state if value[i] or note[i]]
+    loose = set(range(len(rows))) if width is None else set(range(len(rows))) - set(state)
+    label_end = values_end = arrows_at = 0
+
+    def end(i: int) -> int:
+        """Where the words of an aligned row end."""
+        if i not in second:
+            return len(left[i])
+        at = label_end + 3
+        if value[i] and note[i]:
+            return at + values_end + 3 + len(note[i])
+        return at + len(value[i] or note[i])
+
+    for _again in range(len(rows) + 1):     # a row that does not fit is taken out, and the columns are laid again
+        label_end = max((len(left[i]) for i in second if i not in loose), default=0)
+        values_end = max((len(value[i]) for i in second if i not in loose and note[i]), default=0)
+        arrows_at = max((end(i) for i in state if i not in loose and rows[i].open), default=0) + 3
+        over = [i for i in state if i not in loose
+                and (arrows_at + len(arrow) if rows[i].open else end(i)) > (width or 0)]
+        if not over:
+            break
+        loose.add(max(over, key=end))
+    out: List[Line] = []
     before: Optional[bool] = None
     for i, r in enumerate(rows):
         apart = r.kind == "action"
         if before is not None and apart != before:
-            out.append(("", None, 0))
+            out.append(([], None, 0))
         before = apart
-        line = "* " if apart else " " * r.indent + (r.mark or "   ") + " " if marked else ""
-        said = _safe(r.label) + (f"   {_safe(r.note)}" if r.note else "")
-        if r.open and _Mode.arrows:
-            # kept with the last word when the row is folded: spaces that do not break, put right when drawn
-            said = f"{said:<{pad}}" + f"   {arrow}".replace(" ", "\xa0")
-        out.append((line + said, i, len(line)))
+        if i in loose:
+            said = "   ".join(filter(None, [left[i], value[i], note[i]]))
+            if r.open and _Mode.arrows:
+                # kept with the last word when the row is folded: spaces that do not break, put right when drawn
+                said += f"   {arrow}".replace(" ", "\xa0")
+            out.append(([(said, "main")], i, hang[i]))
+            continue
+        parts = [(left[i].ljust(label_end + 3) if i in second else left[i], "main")]
+        if value[i]:
+            parts.append((value[i].ljust(values_end + 3) if note[i] else value[i], "main"))
+        if note[i]:
+            parts.append((note[i], "note"))
+        if r.open:
+            parts.append((" " * (arrows_at - end(i)) + arrow, "main"))
+        out.append((parts, i, hang[i]))
     return out
 
 
@@ -607,15 +652,18 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
         head += [_paint(ln) for ln in _fold(_safe(now), wide)]
     if text or now or not airy:
         head.append("")
-    body: List[Tuple[str, Optional[int]]] = []
+    body: List[Tuple[List[Tuple[str, str]], Optional[int]]] = []
     more: set = set()                    # lines of the body that go on from the line before
-    for said, i, hang in _body(rows):    # a long row goes on under its own words
-        for n, part in enumerate(_fold(said, wide - 2, hang) if i is not None else [said]):
+    for parts, i, hang in _body(rows, wide - 2):
+        if len(parts) != 1:
+            body.append((parts, i))
+            continue
+        for n, part in enumerate(_fold(parts[0][0], wide - 2, hang)):      # a long row goes on under its own words
             if n:
                 more.add(len(body))
-            body.append((part.replace("\xa0", " "), i))
+            body.append(([(part.replace("\xa0", " "), "main")], i))
     if popup is not None:
-        rule = "=" * wide
+        rule = [("=" * wide, "rule")]
         body, more = [(rule, None), *body, (rule, None)], {n + 1 for n in more}
     can = [i for i, r in enumerate(rows) if r.chosen_by]
     cur = popup if popup is not None else can[0] if can else -1
@@ -650,14 +698,21 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
         at = next((n for n, (_t, i) in enumerate(body) if i == cur), 0)
         top = min(max(at - room // 2, 0), max(len(body) - room, 0))
         lines = list(head)
-        for n, (said, i) in enumerate(body[top:top + room], top):
+        for n, (parts, i) in enumerate(body[top:top + room], top):
             if (n == top and top > 0) or (n == top + room - 1 and n < len(body) - 1):
                 lines.append(_paint("    ...", "keys"))
             elif i is None:
-                lines.append(_paint(said, "rule" if popup is not None else "text") if said else "")
+                lines.append("".join(_paint(said, kind) for said, kind in parts))
             else:
-                lines.append(_paint((("> " if i == cur and n not in more else "  ") + said)[:wide],
-                                    "cursor" if i == cur else "row" if rows[i].chosen_by else "off"))
+                main = "cursor" if i == cur else "row" if rows[i].chosen_by else "off"
+                pieces = [["> " if i == cur and n not in more else "  ", main]]
+                for said, kind in parts:             # pieces of one colour are painted as one
+                    kind = main if kind == "main" or main == "off" else kind
+                    if COLORS[kind] == COLORS[pieces[-1][1]]:
+                        pieces[-1][0] += said
+                    else:
+                        pieces.append([said, kind])
+                lines.append("".join(_paint(said, kind) for said, kind in pieces))
         lines += ["", *(_paint(ln, "keys") for ln in _fold(hint(), wide)[:2])]
         sys.stdout.write(erase() + "\n".join(MARGIN + ln if ln else ln for ln in lines) + "\n")
         sys.stdout.flush()
@@ -713,7 +768,8 @@ def _choose_numbers(title: str, text: Sequence[str], rows: Sequence[Row], back: 
         _say()
     numbered: List[Callable[[], Any]] = []
     marked = any(r.mark for r in rows)
-    for said, i, hang in _body(rows):
+    for parts, i, hang in _body(rows):
+        said = parts[0][0] if parts else ""
         if i is None:
             _say()
             continue

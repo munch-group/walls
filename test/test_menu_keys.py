@@ -313,7 +313,7 @@ def test_the_cursor_stays_on_its_row_and_what_holds_already_does_nothing(at) -> 
     assert same.startswith("\n  Network\n") and PAUSE not in same and "It is so already" not in same
     m.send(LEFT, then="Show what was refused")
     m.send(DOWN, DOWN, DOWN, RIGHT, then="Variables\n")
-    assert "> * Add a variable" in m.screen() and "  [x] TERM   built in" in m.screen()     # fixed rows: not to choose
+    assert "> * Add a variable" in m.screen() and "  [x] TERM             built in" in m.screen()     # fixed rows: not to choose
     m.send(ENTER, then="Name of the variable")
     m.send(b"LANG\r", then="No, leave it as it is")
     time.sleep(0.7)
