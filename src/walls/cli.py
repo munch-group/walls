@@ -1130,6 +1130,72 @@ def _setup_home(new: bool, flag: Optional[bool], yes: bool) -> None:
                                f"one for all boxes, {shared} (paths.own_home = false)"))
 
 
+def _setup_alias(flag: Optional[bool], yes: bool) -> bool:
+    """Offer the shell function ``claude``, which starts Claude Code in a box as a Slurm job; whether it is there.
+
+    It goes into ``~/.bashrc`` after a yes at a terminal (the default is
+    no), and without a question with ``--yes`` or ``--alias``.  Lines of
+    walls' own that are there with other content, which a person may have
+    changed, are replaced only after a yes or with ``--alias``.  An alias
+    ``claude`` of the person's own is never touched.
+    """
+    from . import shellalias as A
+
+    if flag is False or os.environ.get("WALLS_BOX"):
+        return False
+    if not A.available():
+        if flag:
+            click.echo("The function 'claude' was not added: there is no srun here, so no Slurm job to start it in.")
+        return False
+    asked = flag is None and not yes and _at_terminal()
+    if flag is None and not yes and not asked:
+        return False                       # nobody to ask, and nothing said: the shell's file is left alone
+    wanted = A.block()
+    path = A.rcfile()
+    if path is None:
+        click.echo("\nTo start Claude Code in a box by typing 'claude', put these lines into the file your shell "
+                   "reads when it starts (walls writes them itself only for bash):\n\n" + wanted)
+        return False
+    try:
+        now = A.state(path, wanted)
+        if now == "alias":
+            click.echo(f"\n{path} has an alias 'claude' of your own, which is used before a function: left as it is.")
+            return False
+        if now == "same":
+            return True
+        if now == "other" and not flag and not asked:
+            click.echo(f"\n{path} has walls' function 'claude' with other lines than this version writes: left "
+                       "as it is. 'walls setup --alias' writes it anew.")
+            return True
+        if asked:
+            click.echo("\nwalls can add a function 'claude' to your shell, so that typing 'claude' on the front end "
+                       "starts Claude Code\nin a box, as a Slurm job of its own. After that 'claude' no longer "
+                       "starts a Claude Code installed outside\nwalls ('command claude' still does). "
+                       + ("The lines in the file now differ from these (you may have changed them):"
+                          if now == "other" else "These lines would be added:") + "\n\n" + wanted)
+            if not click.confirm(f"Replace the lines in {path}?" if now == "other" else f"Add them to {path}?",
+                                 default=False):
+                click.echo("Not added. To add it later: walls setup --alias")
+                return now == "other"
+            while True:
+                time = click.prompt("Longest time of the job Claude runs in", default=A.TIME).strip()
+                memory = click.prompt("Memory of the job", default=A.MEMORY).strip()
+                account = click.prompt("Slurm account to charge (Enter: your default account)", default="",
+                                       show_default=False).strip()
+                try:
+                    wanted = A.block(time, memory, account)
+                    break
+                except A.AliasError as exc:
+                    click.echo(f"{exc} Once more:")
+        A.write(path, wanted)
+    except A.AliasError as exc:
+        click.echo(f"\nThe function 'claude' was not added: {exc}")
+        return False
+    click.echo(f"added the function 'claude' to {path}: in a new shell (or after 'source {path}') typing "
+               "'claude' starts Claude Code in a box, as a Slurm job.")
+    return True
+
+
 def _claude_for_this_folder(cfg: C.Config, command: Sequence[str], private_pid: Optional[bool]) -> None:
     """Before `claude` is started in a box whose home has no Claude Code: offer to install it there.
 
@@ -1244,7 +1310,8 @@ def _setup_network(new: bool, flag: Optional[str], yes: bool, ask: bool = True) 
 @walls.command()
 @click.option("--yes", "-y", is_flag=True,
               help="Do not ask before moving old files, pulling the image or installing Claude Code "
-                   "(also not before its installer reaches hosts the list lacks).")
+                   "(also not before its installer reaches hosts the list lacks), and add the shell "
+                   "function 'claude' to ~/.bashrc without asking.")
 @click.option("--no-image", is_flag=True, help="Skip pulling an image.")
 @click.option("--no-claude", is_flag=True, help="Skip installing Claude Code.")
 @click.option("--network", "network", type=click.Choice(list(_NETWORK_CHOICES)), default=None,
@@ -1252,9 +1319,12 @@ def _setup_network(new: bool, flag: Optional[str], yes: bool, ask: bool = True) 
                    "packages (also download Python and conda packages) or all (no limits).")
 @click.option("--own-home/--shared-home", "own_home", default=None,
               help="A box home of its own for each folder, or one home shared by all boxes, without being asked.")
+@click.option("--alias/--no-alias", "alias", default=None,
+              help="Add the shell function 'claude' to ~/.bashrc (it starts Claude Code in a box as a Slurm job), "
+                   "or leave the file alone, without being asked. --alias also writes it anew.")
 @_PRIVATE_PID_OPTION
 def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], own_home: Optional[bool],
-          private_pid: Optional[bool]) -> None:
+          alias: Optional[bool], private_pid: Optional[bool]) -> None:
     """One-time setup: folders, config file, network, default image and Claude Code.
 
     Everything is kept in ~/.walls (or $WALLS_HOME).  If an earlier walls
@@ -1269,6 +1339,13 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], ow
     Code is installed and logged in for each folder at its first start
     there. A setup of an earlier version, where all boxes share one home,
     is asked whether to change to that (--own-home, --shared-home).
+
+    On a host with Slurm, setup offers to add a shell function 'claude' to
+    ~/.bashrc: typing 'claude' then starts Claude Code in a box, as a
+    Slurm job of its own. At a terminal it asks first (Enter: no), and
+    then for the job's time, memory and account; with --yes or --alias it
+    is added without a question, with 7 days and 8G; --no-alias leaves
+    the file alone.
     """
     _setup_migrate(yes)
     raw = _load_raw()
@@ -1296,6 +1373,7 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], ow
         C.save_raw(raw)
         click.echo(f"created {C.config_path()}")
     cfg = C.effective(_load_raw())
+    typed = _setup_alias(alias, yes)
 
     if not no_image and not I.image_path(cfg, None).exists():
         _setup_pull(cfg, yes)
@@ -1330,7 +1408,7 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], ow
                 _fail_box(exc, "walls setup")
             if rc != 0:
                 _fail("Claude Code installation failed")
-    start = ("srun --pty " if shutil.which("srun") else "") + "walls -- claude"
+    start = "claude" if typed else ("srun --pty " if shutil.which("srun") else "") + "walls -- claude"
     click.echo("\nDone.\n"
                f"Start Claude in a project:   cd your-project\n"
                f"                             {start}\n"

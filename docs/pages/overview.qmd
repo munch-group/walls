@@ -59,13 +59,26 @@ See the [CLI reference](cli.html) for all subcommands and options.
 
 ## Claude Code
 
-`walls` is made to run Claude Code safely. If you add the line below to your `~/.bashrc`, `claude` always runs inside `walls`:
+`walls` is made to run Claude Code safely. On a cluster, `walls setup` offers to add a shell function `claude` to your `~/.bashrc`, so that typing `claude` on the front end starts Claude Code in a box, as a Slurm job of its own:
 
 ```bash
-alias claude='srun -t 7-00:00:00 --mem-per-cpu 8G -J claude-$(basename `pwd`)-$(date +"%F-%H:%M:%S") --pty walls -- claude'
+# >>> walls: claude in a box >>>
+claude() {
+    if [ -n "$WALLS_BOX" ]; then              # in a box: the box's own claude
+        command claude "$@"
+    elif [ -n "$SLURM_JOB_ID" ]; then         # in a job already: a box, without a job of its own
+        walls -- claude "$@"
+    else
+        srun -t 7-00:00:00 --mem-per-cpu 8G \
+            -J "claude-$(basename "$PWD")-$(date +%F-%H:%M:%S)" --pty walls -- claude "$@"
+    fi
+}
+# <<< walls: claude in a box <<<
 ```
 
-Replace `claude` with `pixi run claude` to run `claude` in a pixi environment defined in the folder. To run your walled `claude` under a particular Slurm account, run `SLURM_ACCOUNT=account-name claude`, or add `export SLURM_ACCOUNT=account-name` to your `~/.bashrc`. The box can read `SLURM_ACCOUNT`, so Claude can tell which account it runs under. Jobs that Claude submits from the box do not follow it: they use the account in the setting `slurm.account`.
+At a terminal setup shows the lines and asks first (Enter means no), then asks for the job's longest time, its memory and the Slurm account to charge. `walls setup --yes` adds it without asking, with 7 days, 8G and your default account; `walls setup --alias` adds it or writes it anew at any time, and `--no-alias` leaves the file alone. After that, `claude` no longer starts a Claude Code that is installed outside walls; `command claude` still does. Setup does not touch the file when it has an alias `claude` of your own (an alias is used before a function), and for another shell than bash it shows the lines and writes nothing. To be rid of the function, delete the lines between the two markers.
+
+Replace the last `claude` of the `srun` line with `pixi run claude` to run `claude` in a pixi environment defined in the folder (setup then leaves your changed lines as they are). To run your walled `claude` under a particular Slurm account, run `SLURM_ACCOUNT=account-name claude`, or add `export SLURM_ACCOUNT=account-name` to your `~/.bashrc`. The box can read `SLURM_ACCOUNT`, so Claude can tell which account it runs under. Jobs that Claude submits from the box do not follow it: they use the account in the setting `slurm.account`.
 
 ### What Claude is told about the box
 

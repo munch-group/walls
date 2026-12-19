@@ -685,13 +685,21 @@ Code is installed and logged in for each folder at its first start
 there. A setup of an earlier version, where all boxes share one home,
 is asked whether to change to that (--own-home, --shared-home).
 
+On a host with Slurm, setup offers to add a shell function 'claude' to
+\~/.bashrc: typing 'claude' then starts Claude Code in a box, as a
+Slurm job of its own. At a terminal it asks first (Enter: no), and
+then for the job's time, memory and account; with --yes or --alias it
+is added without a question, with 7 days and 8G; --no-alias leaves
+the file alone.
+
 | Option | |
 |---|---|
-| `-y, --yes` | Do not ask before moving old files, pulling the image or installing Claude Code (also not before its installer reaches hosts the list lacks). |
+| `-y, --yes` | Do not ask before moving old files, pulling the image or installing Claude Code (also not before its installer reaches hosts the list lacks), and add the shell function 'claude' to \~/.bashrc without asking. |
 | `--no-image` | Skip pulling an image. |
 | `--no-claude` | Skip installing Claude Code. |
 | <code>--network [own&#124;packages&#124;all]</code> | How much of the network boxes may use, without being asked: own (Claude's own service only), packages (also download Python and conda packages) or all (no limits). |
 | `--own-home / --shared-home` | A box home of its own for each folder, or one home shared by all boxes, without being asked. |
+| `--alias / --no-alias` | Add the shell function 'claude' to \~/.bashrc (it starts Claude Code in a box as a Slurm job), or leave the file alone, without being asked. --alias also writes it anew. |
 | `--private-pid / --no-private-pid` | Override apptainer.private_pid for the box this command runs in. |
 
 ### `walls slurm` {#walls-slurm}

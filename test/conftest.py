@@ -24,3 +24,11 @@ def _setup_does_not_probe_the_host(monkeypatch):
     from walls import cli
 
     monkeypatch.setattr(cli, "private_pid_supported", lambda: True)
+
+
+@pytest.fixture(autouse=True)
+def _setup_leaves_the_shell_alone(monkeypatch):
+    """`walls setup` offers a shell function where there is Slurm; a test of that says so itself."""
+    from walls import shellalias
+
+    monkeypatch.setattr(shellalias, "available", lambda: False)
