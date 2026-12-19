@@ -138,7 +138,7 @@ class Row:
     open
         What the right arrow does: the screen the row leads to.
     open_label
-        A few words for `open`, such as "edit the list".
+        A few words for `open`, such as "edit the list": the line of keys says them when the cursor is on the row.
     note
         Said after the label.
     indent
@@ -551,7 +551,7 @@ def _body(rows: Sequence[Row]) -> List[Tuple[str, Optional[int], int]]:
     marked = any(r.mark for r in rows)
     arrow = "\u2192" if "utf" in (getattr(sys.stdout, "encoding", "") or "").lower() else "->"
     opens = [len(r.label) + (len(r.note) + 3 if r.note else 0) for r in rows if r.open and r.kind != "action"]
-    widest = max((len(r.open_label) for r in rows if r.open), default=0) + 12
+    widest = 4                           # three spaces and the arrow
     pad = max(opens, default=0)
     if pad + widest > _width():          # the arrows in one column only where every row has room for it
         pad = 0
@@ -566,7 +566,7 @@ def _body(rows: Sequence[Row]) -> List[Tuple[str, Optional[int], int]]:
         said = _safe(r.label) + (f"   {_safe(r.note)}" if r.note else "")
         if r.open and _Mode.arrows:
             # kept with the last word when the row is folded: spaces that do not break, put right when drawn
-            said = f"{said:<{pad}}" + (f"   {arrow}" + (f" {r.open_label}" if r.open_label else "")).replace(" ", "\xa0")
+            said = f"{said:<{pad}}" + f"   {arrow}".replace(" ", "\xa0")
         out.append((line + said, i, len(line)))
     return out
 

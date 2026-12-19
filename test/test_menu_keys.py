@@ -120,7 +120,8 @@ def test_moving_ticking_and_leaving(at) -> None:
     assert "  * Show what was refused" in first and "Type a number" not in first
     net = m.send(RIGHT, then="Network\n")
     assert "> (x) Same network as this machine" in net and "  ( ) No network" in net
-    assert "  ( ) Only the hosts on the list   (nothing yet: Claude needs the preset" in net and "→ edit the list" in net
+    assert "  ( ) Only the hosts on the list   (nothing yet: Claude needs the preset claude)   →\n" in net
+    assert "edit the list" not in net                        # the line of keys says it, on that row
     assert net.startswith("\n  Network\n") and "Show what was refused" not in net     # only this screen
     said = m.send(DOWN, DOWN, ENTER, then=PAUSE)                                       # narrower: no question
     assert said.startswith("\n  $ walls config set apptainer.network -- relay\n") and "Network\n" not in said   # a page of its own

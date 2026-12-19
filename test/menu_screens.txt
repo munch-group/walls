@@ -23,8 +23,7 @@
 
   > (x) Same network as this machine
     ( ) No network
-    ( ) Only the hosts on the list   (nothing yet: Claude needs the preset
-        claude)   → edit the list
+    ( ) Only the hosts on the list   (nothing yet: Claude needs the preset claude)   →
 
   ↑↓ move   Enter choose   ← back
 
@@ -123,7 +122,7 @@
 
     ( ) Same network as this machine
     ( ) No network
-  > (x) Only the hosts on the list   (part of claude, python)   → edit the list
+  > (x) Only the hosts on the list   (part of claude, python)   →
 
   ↑↓ move   Enter choose   → edit the list   ← back
 
@@ -153,7 +152,7 @@
   • With the programs of this machine ticked, a box can read the folders on your PATH, and
     everything in: ~/.pixi.
 
-  > [x] Programs of this machine in a box            → more
+  > [x] Programs of this machine in a box            →
         Whole folders around PATH folders: ~/.pixi   →
 
     * Add a folder a box can read
@@ -192,7 +191,7 @@
   • With the programs of this machine ticked, a box can read the folders on your PATH, and
     everything in: ~/.pixi.
 
-    [x] Programs of this machine in a box            → more
+    [x] Programs of this machine in a box            →
         Whole folders around PATH folders: ~/.pixi   →
     [x] /usr/share   read only
 
@@ -211,7 +210,7 @@
   • The boxes of all your folders together: at most 4 jobs at once and 20 submissions a day. Unless
     those are set, they follow the largest limit any folder has: a higher limit here raises them.
 
-  > [ ] Slurm jobs from a box                                → more
+  > [ ] Slurm jobs from a box                                →
         Most jobs at once, per folder: 4                     →
         Most submissions a day, per folder: 20               →
         Longest time of a job: 00:15:00                      →
@@ -220,7 +219,7 @@
         Most tasks in an array job: 4                        →
         Partitions a job may name: (none)                    →
         The account jobs are charged to: (empty)             →
-    [ ] Slurm in a box that shares the machine's processes   → more
+    [ ] Slurm in a box that shares the machine's processes   →
 
   ↑↓ move   Enter tick (asked first)   → more   ← back
 

@@ -188,7 +188,7 @@ if latin1():
         """A terminal that is not UTF-8: no character outside ASCII is written, and the keys do the same."""
         ok, said = walk(menu, lambda keys: [menu.send(key) for key in keys])
         plain = all(byte < 128 for byte in menu.out)
-        return ok and plain and b"-> edit the list" in menu.out, f"{said}, ASCII only: {plain}"
+        return ok and plain and b"   ->" in menu.out, f"{said}, ASCII only: {plain}"
 else:
     print("RESULT       latin1   not run: no locale that is not UTF-8 on this machine", flush=True)
 
