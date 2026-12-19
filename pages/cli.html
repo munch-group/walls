@@ -1171,6 +1171,7 @@ Checks of walls, and where it keeps its files:
 <p>Everything is kept in ~/.walls (or $WALLS_HOME). If an earlier walls version left files elsewhere, setup offers to move them there.</p>
 <p>Setup asks how much of the network Claude may use, when that was never chosen. Without a terminal or with --yes, a new setup gets 'packages' and an earlier one is left as it is; --network says it outright. Change it later with 'walls net allow' and 'walls net remove'.</p>
 <p>The boxes of each folder have a home folder of their own, and Claude Code is installed and logged in for each folder at its first start there. A setup of an earlier version, where all boxes share one home, is asked whether to change to that (--own-home, --shared-home).</p>
+<p>On a host with Slurm, setup offers to add a shell function 'claude' to ~/.bashrc: typing 'claude' then starts Claude Code in a box, as a Slurm job of its own. At a terminal it asks first (Enter: no), and then for the job's time, memory and account; with --yes or --alias it is added without a question, with 7 days and 8G; --no-alias leaves the file alone.</p>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 50%">
@@ -1185,7 +1186,7 @@ Checks of walls, and where it keeps its files:
 <tbody>
 <tr class="odd">
 <td><code>-y, --yes</code></td>
-<td>Do not ask before moving old files, pulling the image or installing Claude Code (also not before its installer reaches hosts the list lacks).</td>
+<td>Do not ask before moving old files, pulling the image or installing Claude Code (also not before its installer reaches hosts the list lacks), and add the shell function 'claude' to ~/.bashrc without asking.</td>
 </tr>
 <tr class="even">
 <td><code>--no-image</code></td>
@@ -1204,6 +1205,10 @@ Checks of walls, and where it keeps its files:
 <td>A box home of its own for each folder, or one home shared by all boxes, without being asked.</td>
 </tr>
 <tr class="even">
+<td><code>--alias / --no-alias</code></td>
+<td>Add the shell function 'claude' to ~/.bashrc (it starts Claude Code in a box as a Slurm job), or leave the file alone, without being asked. --alias also writes it anew.</td>
+</tr>
+<tr class="odd">
 <td><code>--private-pid / --no-private-pid</code></td>
 <td>Override apptainer.private_pid for the box this command runs in.</td>
 </tr>
