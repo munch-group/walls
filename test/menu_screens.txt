@@ -47,13 +47,13 @@
 
   A box started in this folder reaches the hosts ticked here, and can also send data to them.
 
-  > [ ] claude      Claude Code itself
-    [ ] python      Python packages (PyPI)
-    [ ] conda       conda packages (conda-forge, bioconda, Anaconda's own)
-    [ ] github      GitHub: download, and upload
-    [ ] literature  Papers: PubMed, Europe PMC, preprints, citations
-    [ ] sequences   Sequence, structure and variant databases
-    [ ] pathways    Pathways, interactions, expression and chemistry
+  > [ ] claude       Claude Code itself
+    [ ] python       Python packages (PyPI)
+    [ ] conda        conda packages (conda-forge, bioconda, Anaconda's own)
+    [ ] github       GitHub: download, and upload
+    [ ] literature   Papers: PubMed, Europe PMC, preprints, citations
+    [ ] sequences    Sequence, structure and variant databases
+    [ ] pathways     Pathways, interactions, expression and chemistry
 
     * Add another host
     * Show the list in full (walls net list)
@@ -96,17 +96,17 @@
 
   A box started in this folder reaches the hosts ticked here, and can also send data to them.
 
-    [-] claude      Claude Code itself   1 of its 4 hosts allowed; this row allows the rest
+    [-] claude       Claude Code itself   1 of its 4 hosts allowed; this row allows the rest
         [ ] api.anthropic.com
         [x] claude.ai
         [ ] downloads.claude.ai
         [ ] platform.claude.com
-    [x] python      Python packages (PyPI)
-    [ ] conda       conda packages (conda-forge, bioconda, Anaconda's own)
-    [ ] github      GitHub: download, and upload
-    [ ] literature  Papers: PubMed, Europe PMC, preprints, citations
-    [ ] sequences   Sequence, structure and variant databases
-    [ ] pathways    Pathways, interactions, expression and chemistry
+    [x] python       Python packages (PyPI)
+    [ ] conda        conda packages (conda-forge, bioconda, Anaconda's own)
+    [ ] github       GitHub: download, and upload
+    [ ] literature   Papers: PubMed, Europe PMC, preprints, citations
+    [ ] sequences    Sequence, structure and variant databases
+    [ ] pathways     Pathways, interactions, expression and chemistry
 
   > * Add another host
     * Show the list in full (walls net list)
@@ -152,13 +152,13 @@
   • With the programs of this machine ticked, a box can read the folders on your PATH, and
     everything in: ~/.pixi.
 
-  > [x] Programs of this machine in a box            →
-        Whole folders around PATH folders: ~/.pixi   →
+  > Programs of this machine in a box     on        →
+      Whole folders around PATH folders   ~/.pixi   →
 
     * Add a folder a box can read
     * Add a folder a box can write
 
-  ↑↓ move   Enter untick   → more   ← back
+  ↑↓ move   Enter switch off   → more   ← back
 
 === a change that weakens ===
 
@@ -191,9 +191,9 @@
   • With the programs of this machine ticked, a box can read the folders on your PATH, and
     everything in: ~/.pixi.
 
-    [x] Programs of this machine in a box            →
-        Whole folders around PATH folders: ~/.pixi   →
-    [x] /usr/share   read only
+        Programs of this machine in a box     on        →
+          Whole folders around PATH folders   ~/.pixi   →
+    [x] /usr/share                            read only
 
   > * Add a folder a box can read
     * Add a folder a box can write
@@ -210,18 +210,18 @@
   • The boxes of all your folders together: at most 4 jobs at once and 20 submissions a day. Unless
     those are set, they follow the largest limit any folder has: a higher limit here raises them.
 
-  > [ ] Slurm jobs from a box                                →
-        Most jobs at once, per folder: 4                     →
-        Most submissions a day, per folder: 20               →
-        Longest time of a job: 00:15:00                      →
-        Most CPUs of a job: 1                                →
-        Most memory of a job: 1G                             →
-        Most tasks in an array job: 4                        →
-        Partitions a job may name: (none)                    →
-        The account jobs are charged to: (empty)             →
-    [ ] Slurm in a box that shares the machine's processes   →
+  > Slurm jobs from a box                                off        →
+      Most jobs at once, per folder                      4          →
+      Most submissions a day, per folder                 20         →
+      Longest time of a job                              00:15:00   →
+      Most CPUs of a job                                 1          →
+      Most memory of a job                               1G         →
+      Most tasks in an array job                         4          →
+      Partitions a job may name                          (none)     →
+      The account jobs are charged to                    (empty)    →
+    Slurm in a box that shares the machine's processes   off        →
 
-  ↑↓ move   Enter tick (asked first)   → more   ← back
+  ↑↓ move   Enter switch on (asked first)   → more   ← back
 
 === a switch ===
 

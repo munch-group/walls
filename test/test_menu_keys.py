@@ -186,14 +186,18 @@ def test_a_change_that_weakens_is_asked_on_a_screen_of_its_own(at) -> None:
     assert "  * Yes, I know what this lets a box do and that it is in my best interest.\n  > * No, leave it" in asked
     assert "Where should it count?" not in asked and "Type yes" not in asked
     time.sleep(0.7)
-    back = m.send(ENTER, then="> [ ] Slurm jobs from a box")                            # No: the list, unchanged
+    back = m.send(ENTER, then="> Slurm jobs from a box")                                # No: the list, unchanged
     assert back.startswith("\n  Slurm jobs\n") and cfg()["slurm"]["enabled"] is False
+    assert re.search(r"> Slurm jobs from a box +off +→\n", back) and "[ ]" not in back    # a switch says its value
+    assert "Enter switch on (asked first)   → more" in back
     m.send(ENTER, then="No, leave it as it is")
     time.sleep(0.7)
     said = m.send(UP, ENTER, then=PAUSE)
     assert "$ walls config set slurm.enabled -- true" in said and "Type yes" not in said
     assert cfg()["slurm"]["enabled"] is True and cfg(everywhere=True)["slurm"]["enabled"] is False
-    m.send(ENTER, then="> [x] Slurm jobs from a box")
+    on = m.send(ENTER, then="> Slurm jobs from a box")
+    assert re.search(r"> Slurm jobs from a box +on +→\n", on) and "Enter switch off   → more" in on
+    assert re.search(r"\n      Longest time of a job +00:15:00 +→\n", on)                  # a limit: set in, its value in the column
     m.send(LEFT, b"q")
     assert m.close() == 0
 
@@ -219,9 +223,9 @@ def test_a_list_longer_than_the_terminal_is_shown_in_part(at) -> None:
     m.until("q quit")
     m.send(DOWN, DOWN, RIGHT, then="Slurm jobs from a box")
     screen = "\n".join(m.screen().splitlines()[-14:])
-    assert "    ..." in screen and "> [ ] Slurm jobs from a box" in screen and "Days a finished job" not in screen
+    assert "    ..." in screen and "> Slurm jobs from a box" in screen and "Days a finished job" not in screen
     assert all(len(line) < 80 for line in m.screen().splitlines())                     # a long text is folded
-    m.send(UP, then="> [ ] Slurm in a box that shares the machine's processes")
+    m.send(UP, then="> Slurm in a box that shares the machine's processes")
     screen = "\n".join(m.screen().splitlines()[-14:])
     assert "    ..." in screen and "Slurm jobs from a box" not in screen
     assert screen.count("Slurm jobs\n") == 1                                           # drawn over, not below

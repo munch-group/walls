@@ -126,9 +126,10 @@ class Row:
     Attributes
     ----------
     kind
-        ``radio`` (one of several counts), ``check`` (switched on or off),
-        ``nav`` (leads to another screen), ``action`` (does something
-        else) or ``text`` (cannot be chosen).
+        ``radio`` (one of several counts), ``check`` (an entry of a list,
+        ticked or not), ``switch`` (a setting that is on or off, said as
+        its value), ``nav`` (leads to another screen), ``action`` (does
+        something else) or ``text`` (cannot be chosen).
     label
         What it says.
     act
@@ -178,9 +179,18 @@ class Row:
         return self.act or self.open
 
 
-def nav(label: str, open: Callable[[], Any], note: str = "") -> Row:
+def nav(label: str, open: Callable[[], Any], note: str = "", value: str = "", indent: int = 0) -> Row:
     """A row that leads to another screen."""
-    return Row("nav", label, open=open, note=note)
+    return Row("nav", label, open=open, note=note, value=value, indent=indent)
+
+
+def held(label: str, value: str, open: Callable[[], Any], between: str = "   ") -> Row:
+    """A row that leads to the screen of what it holds: *label* and, in the column of values, *value*.
+
+    With numbers the two are one text with *between* in the middle, as the
+    numbered screens have always said it.
+    """
+    return nav(label, open, value=value) if _Mode.arrows else nav(label + between + value, open)
 
 
 def action(label: str, act: Callable[[], Any]) -> Row:
@@ -563,7 +573,7 @@ def _body(rows: Sequence[Row], width: Optional[int] = None) -> List[Line]:
     marked = any(r.mark for r in rows)
     arrow = "\u2192" if "utf" in (getattr(sys.stdout, "encoding", "") or "").lower() else "->"
     state = [i for i, r in enumerate(rows) if r.kind != "action"]
-    left = {i: ("* " if r.kind == "action" else " " * r.indent + (r.mark or "   ") + " " if marked else "")
+    left = {i: ("* " if r.kind == "action" else " " * r.indent + ((r.mark or "   ") + " " if marked else ""))
             for i, r in enumerate(rows)}
     hang = {i: len(text) for i, text in left.items()}
     left = {i: text + _safe(rows[i].label) for i, text in left.items()}
@@ -676,8 +686,9 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
     def hint() -> str:
         row = rows[cur] if can else None
         return (("\u2191\u2193" if utf else "up/down") + " move   Enter "
-                + ("choose" if row is None or row.kind != "check" else
-                   "untick" if row.on else "tick (asked first)") + "   "
+                + ("choose" if row is None or row.kind not in ("check", "switch") else
+                   ("untick" if row.on else "tick (asked first)") if row.kind == "check" else
+                   "switch off" if row.on else "switch on (asked first)") + "   "
                 + (("\u2192" if utf else "right") + f" {row.open_label or 'open'}   "
                    if row is not None and row.open else "")
                 + ("q quit" if top_level else ("\u2190" if utf else "left") + " " + back.lower()))
@@ -1097,14 +1108,24 @@ def _shown(value: Any) -> str:
     return _safe(S.shown(value))
 
 
-def _line(key: str) -> Row:
-    """A setting as one row of a list: a switch as a box to tick, anything else as its label and value."""
+def _line(key: str, indent: int = 0) -> Row:
+    """A setting as one row of a list: its label and, in the column of values, what it is now.
+
+    Enter on a switch changes it, and the right arrow opens its page; on
+    anything else both open the page.  *indent* sets a row in that is a
+    part of the one above it.  With numbers a switch is a box to tick and
+    a value follows its label after a colon.
+    """
     s = S.SETTINGS[key]
     value = value_at(key)
     if S.kind(key) == "bool":
-        return Row("check", s.label, on=bool(value), act=lambda: _set_to(key, "false" if value else "true"),
+        return Row("switch" if _Mode.arrows else "check", s.label, on=bool(value),
+                   value=_shown(value) if _Mode.arrows else "", indent=indent,
+                   act=lambda: _set_to(key, "false" if value else "true"),
                    open=lambda: setting(key), open_label="more")
-    return nav(f"{s.label}: {_shown(value)}", lambda: setting(key))
+    if not _Mode.arrows:
+        return nav(f"{s.label}: {_shown(value)}", lambda: setting(key))
+    return nav(s.label, lambda: setting(key), value=_shown(value), indent=indent)
 
 
 # --------------------------------------------------------------------------
@@ -1325,7 +1346,9 @@ def hosts() -> None:
                     if state == "some" else
                     "a box asked for it" if state == "none" and any(e in asked_of_presets for e in preset.entries)
                     else "")
-            rows.append(Row("check", f"{name:<{width}}{preset.label}", on={"all": True, "some": None}.get(state, False),
+            rows.append(Row("check", name if _Mode.arrows else f"{name:<{width}}{preset.label}",
+                            value=preset.label if _Mode.arrows else "",
+                            on={"all": True, "some": None}.get(state, False),
                             note=ALL_FOLDERS if all(e in for_all for e in preset.entries) else note,
                             quiet=state != "all",
                             act=None if all(e in for_all for e in preset.entries)
@@ -1409,7 +1432,7 @@ def folders() -> None:
             text.append(ALL_FOLDERS_TEXT)
         return choose("Folders", text, [
             _line("path.mount_host_path"),
-            _line("path.parents"),
+            _line("path.parents", indent=2),
             *entries,
             action("Add a folder a box can read", lambda: _add("mounts.ro", "Folder a box can read, as a path")),
             action("Add a folder a box can write", lambda: _add("mounts.rw", "Folder a box can write, as a path")),
@@ -1430,7 +1453,8 @@ def slurm() -> None:
         text.append(f"The boxes of all your folders together: at most {caps['user_max_jobs'][0]} jobs at once and "
                     f"{caps['user_max_submissions_per_day'][0]} submissions a day. Unless those are set, they "
                     "follow the largest limit any folder has: a higher limit here raises them.")
-        return choose("Slurm jobs", text, [_line(key) for key in [*keys, "slurm.allow_shared_pid"]])
+        return choose("Slurm jobs", text, [_line(keys[0]), *(_line(key, indent=2) for key in keys[1:]),
+                                           _line("slurm.allow_shared_pid")])
 
     loop(screen)
 
@@ -1506,6 +1530,9 @@ def main(numbers: bool = False) -> None:
     _Mode.background = _background(_Mode.keys) if _Mode.styled and _Mode.keys is not None else "unknown"
     _Mode.cursor = {}
 
+    def first(label: str, value: str, open: Callable[[], Any]) -> Row:
+        return held(label, value, open, between=" " * (13 - len(label)))
+
     def screen() -> Any:
         mode, allow = _network_now()
         cfg = C.effective(_raw(), os.getcwd())
@@ -1513,18 +1540,18 @@ def main(numbers: bool = False) -> None:
         passed = cfg["shell"]["env_pass"]
         title = f"Permissions for box in {_safe(os.path.basename(_here()) or _here())}:"
         return choose(title, [], [
-            nav("Network      " + _network_words(mode, allow), network),
-            nav(f"Folders      the folder a box is started in, and {more} more", folders),
-            nav("Slurm jobs   " + ("on" if cfg["slurm"]["enabled"] else "off"), slurm),
-            nav("Variables    " + (f"{len(passed)} of your shell's variables are handed to a box" if passed
-                                    else "none of your shell's variables is handed to a box"),
-                lambda: setting("shell.env_pass")),
-            nav("Box home     " + ("this folder's own" if cfg["paths"]["own_home"]
-                                    else "shared with the boxes of your other folders"),
-                lambda: setting("paths.own_home")),
-            nav("Keyring      " + ("a box may share the session keyring of your shell"
-                                    if cfg["launch"]["allow_shared_keyring"] else "a box never shares yours"),
-                lambda: setting("launch.allow_shared_keyring")),
+            first("Network", _network_words(mode, allow), network),
+            first("Folders", f"the folder a box is started in, and {more} more", folders),
+            first("Slurm jobs", "on" if cfg["slurm"]["enabled"] else "off", slurm),
+            first("Variables", (f"{len(passed)} of your shell's variables are handed to a box" if passed
+                                else "none of your shell's variables is handed to a box"),
+                  lambda: setting("shell.env_pass")),
+            first("Box home", ("this folder's own" if cfg["paths"]["own_home"]
+                               else "shared with the boxes of your other folders"),
+                  lambda: setting("paths.own_home")),
+            first("Keyring", ("a box may share the session keyring of your shell"
+                              if cfg["launch"]["allow_shared_keyring"] else "a box never shares yours"),
+                  lambda: setting("launch.allow_shared_keyring")),
             action("Show what a box started here is allowed", allowed_now),
             action("Show what was refused", refused),
         ], back="Quit")
