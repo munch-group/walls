@@ -1,261 +1,294 @@
 === first ===
-Permissions for box in proj:
 
-> Network      same network as this machine                       →
-  Folders      the folder a box is started in, and 0 more         →
-  Slurm jobs   off                                                →
-  Variables    10 of your shell's variables are handed to a box   →
-  Box home     this folder's own                                  →
-  Keyring      a box never shares yours                           →
+  Permissions for box in proj:
 
-  * Show what a box started here is allowed
-  * Show what was refused
+  > Network      same network as this machine                       →
+    Folders      the folder a box is started in, and 0 more         →
+    Slurm jobs   off                                                →
+    Variables    10 of your shell's variables are handed to a box   →
+    Box home     this folder's own                                  →
+    Keyring      a box never shares yours                           →
 
-↑↓ move   Enter choose   → open   q quit
+    * Show what a box started here is allowed
+    * Show what was refused
+
+  ↑↓ move   Enter choose   → open   q quit
 
 === network ===
-Network
-What a box reaches. It can also send data to every host it reaches. With only the hosts on the
-list, a job the box submits to Slurm has no network.
 
-> (x) Same network as this machine
-  ( ) No network
-  ( ) Only the hosts on the list   (nothing yet: Claude needs the preset claude)   → edit the list
+  Network
 
-↑↓ move   Enter choose   ← back
+  What a box reaches. It can also send data to every host it reaches. With only the hosts on the
+  list, a job the box submits to Slurm has no network.
+
+  > (x) Same network as this machine
+    ( ) No network
+    ( ) Only the hosts on the list   (nothing yet: Claude needs the preset
+        claude)   → edit the list
+
+  ↑↓ move   Enter choose   ← back
 
 === a change ===
+
   $ walls config set apptainer.network -- relay
   For boxes started in this folder (/home/you/workworkworkworkworkworkworkworkwork/proj).
-apptainer.network for /home/you/workworkworkworkworkworkworkworkwork/proj = 'relay'
-From the next start on, a box has no network but the hosts in network.allow (empty now: 'walls net allow claude' adds what Claude Code needs; 'walls net list --presets' shows the others), and the box of a job it submits has none. A box that is running now keeps its network, and so does a job that is already submitted. 'walls net log --summary' shows what boxes asked for and did not get.
+  apptainer.network for /home/you/workworkworkworkworkworkworkworkwork/proj = 'relay'
+  From the next start on, a box has no network but the hosts in network.allow (empty now: 'walls
+  net allow claude' adds what Claude Code needs; 'walls net list --presets' shows the others), and
+  the box of a job it submits has none. A box that is running now keeps its network, and so does a
+  job that is already submitted. 'walls net log --summary' shows what boxes asked for and did not
+  get.
   This applies to boxes started from now on.
 
-Enter: back to the menu
+  Enter: back to the menu
 
 === hosts ===
-Hosts on the list
-A box started in this folder reaches the hosts ticked here, and can also send data to them.
 
-> [ ] claude      Claude Code itself
-  [ ] python      Python packages (PyPI)
-  [ ] conda       conda packages (conda-forge, bioconda, Anaconda's own)
-  [ ] github      GitHub: download, and upload
-  [ ] literature  Papers: PubMed, Europe PMC, preprints, citations
-  [ ] sequences   Sequence, structure and variant databases
-  [ ] pathways    Pathways, interactions, expression and chemistry
+  Hosts on the list
 
-  * Add another host
-  * Show the list in full (walls net list)
+  A box started in this folder reaches the hosts ticked here, and can also send data to them.
 
-↑↓ move   Enter tick (asked first)   ← back
+  > [ ] claude      Claude Code itself
+    [ ] python      Python packages (PyPI)
+    [ ] conda       conda packages (conda-forge, bioconda, Anaconda's own)
+    [ ] github      GitHub: download, and upload
+    [ ] literature  Papers: PubMed, Europe PMC, preprints, citations
+    [ ] sequences   Sequence, structure and variant databases
+    [ ] pathways    Pathways, interactions, expression and chemistry
+
+    * Add another host
+    * Show the list in full (walls net list)
+
+  ↑↓ move   Enter tick (asked first)   ← back
 
 === a question ===
-Allow the hosts of 'python'?
 
-'python' is walls' name for Python packages (PyPI).
-Anyone can publish a package on PyPI. Installing a package runs its code in the box, where it can
-read and change everything the box can, and use every host on this list. Some packages are traps
-with a name close to a well-known one: look at the names Claude installs.
+  Allow the hosts of 'python'?
 
-It allows: files.pythonhosted.org, pypi.org
+  'python' is walls' name for Python packages (PyPI).
+  Anyone can publish a package on PyPI. Installing a package runs its code in the box, where it can
+  read and change everything the box can, and use every host on this list. Some packages are traps
+  with a name close to a well-known one: look at the names Claude installs.
 
-It counts for boxes started in this folder (/home/you/workworkworkworkworkworkworkworkwork/proj),
-from their next start.
+  It allows: files.pythonhosted.org, pypi.org
 
-===================================================================================================
-  * Yes, I know these 2 hosts and that having Claude connect to them is in my best interest.
-> * No, do not allow them
-===================================================================================================
+  It counts for boxes started in this folder (/home/you/workworkworkworkworkworkworkworkwork/proj),
+  from their next start.
 
-↑↓ move   Enter choose   ← no
+  =================================================================================================
+    * Yes, I know these 2 hosts and that having Claude connect to them is in my best interest.
+  > * No, do not allow them
+  =================================================================================================
+
+  ↑↓ move   Enter choose   ← no
 
 === an answer ===
+
   $ walls net allow claude.ai
   added to network.allow for /home/you/workworkworkworkworkworkworkworkwork/proj: claude.ai:443
   This applies to boxes started from now on. Quit Claude (/exit) and close its box, then start it
   the way you did before with --continue added (claude --continue).
 
-Enter: back to the menu
+  Enter: back to the menu
 
 === hosts, some allowed ===
-Hosts on the list
-A box started in this folder reaches the hosts ticked here, and can also send data to them.
 
-  [-] claude      Claude Code itself   1 of its 4 hosts allowed; this row allows the rest
-      [ ] api.anthropic.com
-      [x] claude.ai
-      [ ] downloads.claude.ai
-      [ ] platform.claude.com
-  [x] python      Python packages (PyPI)
-  [ ] conda       conda packages (conda-forge, bioconda, Anaconda's own)
-  [ ] github      GitHub: download, and upload
-  [ ] literature  Papers: PubMed, Europe PMC, preprints, citations
-  [ ] sequences   Sequence, structure and variant databases
-  [ ] pathways    Pathways, interactions, expression and chemistry
+  Hosts on the list
 
-> * Add another host
-  * Show the list in full (walls net list)
+  A box started in this folder reaches the hosts ticked here, and can also send data to them.
 
-↑↓ move   Enter choose   ← back
+    [-] claude      Claude Code itself   1 of its 4 hosts allowed; this row allows the rest
+        [ ] api.anthropic.com
+        [x] claude.ai
+        [ ] downloads.claude.ai
+        [ ] platform.claude.com
+    [x] python      Python packages (PyPI)
+    [ ] conda       conda packages (conda-forge, bioconda, Anaconda's own)
+    [ ] github      GitHub: download, and upload
+    [ ] literature  Papers: PubMed, Europe PMC, preprints, citations
+    [ ] sequences   Sequence, structure and variant databases
+    [ ] pathways    Pathways, interactions, expression and chemistry
+
+  > * Add another host
+    * Show the list in full (walls net list)
+
+  ↑↓ move   Enter choose   ← back
 
 === network, with a list ===
-Network
-What a box reaches. It can also send data to every host it reaches. With only the hosts on the
-list, a job the box submits to Slurm has no network.
 
-  ( ) Same network as this machine
-  ( ) No network
-> (x) Only the hosts on the list   (part of claude, python)   → edit the list
+  Network
 
-↑↓ move   Enter choose   → edit the list   ← back
+  What a box reaches. It can also send data to every host it reaches. With only the hosts on the
+  list, a job the box submits to Slurm has no network.
+
+    ( ) Same network as this machine
+    ( ) No network
+  > (x) Only the hosts on the list   (part of claude, python)   → edit the list
+
+  ↑↓ move   Enter choose   → edit the list   ← back
 
 === first, after changes ===
-Permissions for box in proj:
 
-> Network      only the hosts on the list: part of claude, python   →
-  Folders      the folder a box is started in, and 0 more           →
-  Slurm jobs   off                                                  →
-  Variables    10 of your shell's variables are handed to a box     →
-  Box home     this folder's own                                    →
-  Keyring      a box never shares yours                             →
+  Permissions for box in proj:
 
-  * Show what a box started here is allowed
-  * Show what was refused
+  > Network      only the hosts on the list: part of claude, python   →
+    Folders      the folder a box is started in, and 0 more           →
+    Slurm jobs   off                                                  →
+    Variables    10 of your shell's variables are handed to a box     →
+    Box home     this folder's own                                    →
+    Keyring      a box never shares yours                             →
 
-↑↓ move   Enter choose   → open   q quit
+    * Show what a box started here is allowed
+    * Show what was refused
+
+  ↑↓ move   Enter choose   → open   q quit
 
 === folders ===
-Folders
-A box started here can change everything in /home/you/workworkworkworkworkworkworkworkwork/proj.
-Outside that folder it can read or change only what is ticked here.
-With the programs of this machine ticked, a box can read the folders on your PATH, and everything
-in: ~/.pixi.
 
-> [x] Programs of this machine in a box            → more
-      Whole folders around PATH folders: ~/.pixi   →
+  Folders
 
-  * Add a folder a box can read
-  * Add a folder a box can write
+  A box started here can change everything in /home/you/workworkworkworkworkworkworkworkwork/proj.
+  Outside that folder it can read or change only what is ticked here.
+  With the programs of this machine ticked, a box can read the folders on your PATH, and everything
+  in: ~/.pixi.
 
-↑↓ move   Enter untick   → more   ← back
+  > [x] Programs of this machine in a box            → more
+        Whole folders around PATH folders: ~/.pixi   →
+
+    * Add a folder a box can read
+    * Add a folder a box can write
+
+  ↑↓ move   Enter untick   → more   ← back
 
 === a change that weakens ===
-Weaken the wall of this folder?
 
-More folders a box can read (mounts.ro): now (none), afterwards /usr/share.
-The folder: /usr/share, to read only.
+  Weaken the wall of this folder?
 
-This weakens the wall: boxes can read everything in the new folders.
-Folders outside the walled folder that a box sees, read-only.
+  More folders a box can read (mounts.ro): now (none), afterwards /usr/share.
+  The folder: /usr/share, to read only.
 
-For boxes started in this folder (/home/you/workworkworkworkworkworkworkworkwork/proj). It counts
-from their next start.
-The command: walls config add mounts.ro -- /usr/share
+  This weakens the wall: boxes can read everything in the new folders.
+  Folders outside the walled folder that a box sees, read-only.
 
-===================================================================================================
-  * Yes, I know what this lets a box do and that it is in my best interest.
-> * No, leave it as it is
-===================================================================================================
+  For boxes started in this folder (/home/you/workworkworkworkworkworkworkworkwork/proj). It counts
+  from their next start.
+  The command: walls config add mounts.ro -- /usr/share
 
-↑↓ move   Enter choose   ← no
+  =================================================================================================
+    * Yes, I know what this lets a box do and that it is in my best interest.
+  > * No, leave it as it is
+  =================================================================================================
+
+  ↑↓ move   Enter choose   ← no
 
 === folders, one added ===
-Folders
-A box started here can change everything in /home/you/workworkworkworkworkworkworkworkwork/proj.
-Outside that folder it can read or change only what is ticked here.
-With the programs of this machine ticked, a box can read the folders on your PATH, and everything
-in: ~/.pixi.
 
-  [x] Programs of this machine in a box            → more
-      Whole folders around PATH folders: ~/.pixi   →
-  [x] /usr/share   read only
+  Folders
 
-> * Add a folder a box can read
-  * Add a folder a box can write
+  A box started here can change everything in /home/you/workworkworkworkworkworkworkworkwork/proj.
+  Outside that folder it can read or change only what is ticked here.
+  With the programs of this machine ticked, a box can read the folders on your PATH, and everything
+  in: ~/.pixi.
 
-↑↓ move   Enter choose   ← back
+    [x] Programs of this machine in a box            → more
+        Whole folders around PATH folders: ~/.pixi   →
+    [x] /usr/share   read only
+
+  > * Add a folder a box can read
+    * Add a folder a box can write
+
+  ↑↓ move   Enter choose   ← back
 
 === slurm ===
-Slurm jobs
-With Slurm jobs on, Claude can submit batch jobs from a box, within these limits. Each job runs in
-a box of its own on the same folder. 'walls doctor' says whether Slurm works for boxes started
-here.
-The boxes of all your folders together: at most 4 jobs at once and 20 submissions a day. Unless
-those are set, they follow the largest limit any folder has: a higher limit here raises them.
 
-> [ ] Slurm jobs from a box                                → more
-      Most jobs at once, per folder: 4                     →
-      Most submissions a day, per folder: 20               →
-      Longest time of a job: 00:15:00                      →
-      Most CPUs of a job: 1                                →
-      Most memory of a job: 1G                             →
-      Most tasks in an array job: 4                        →
-      Partitions a job may name: (none)                    →
-      The account jobs are charged to: (empty)             →
-  [ ] Slurm in a box that shares the machine's processes   → more
+  Slurm jobs
 
-↑↓ move   Enter tick (asked first)   → more   ← back
+  With Slurm jobs on, Claude can submit batch jobs from a box, within these limits. Each job runs
+  in a box of its own on the same folder. 'walls doctor' says whether Slurm works for boxes started
+  here.
+  The boxes of all your folders together: at most 4 jobs at once and 20 submissions a day. Unless
+  those are set, they follow the largest limit any folder has: a higher limit here raises them.
+
+  > [ ] Slurm jobs from a box                                → more
+        Most jobs at once, per folder: 4                     →
+        Most submissions a day, per folder: 20               →
+        Longest time of a job: 00:15:00                      →
+        Most CPUs of a job: 1                                →
+        Most memory of a job: 1G                             →
+        Most tasks in an array job: 4                        →
+        Partitions a job may name: (none)                    →
+        The account jobs are charged to: (empty)             →
+    [ ] Slurm in a box that shares the machine's processes   → more
+
+  ↑↓ move   Enter tick (asked first)   → more   ← back
 
 === a switch ===
-Slurm jobs from a box
-Lets a box submit batch jobs, within the limits below. Each job runs in a box of its own on the
-same folder.
-Now: off    (built in: off)
-A change here is for boxes started in this folder.
 
-> ( ) On
-  (x) Off
+  Slurm jobs from a box
 
-↑↓ move   Enter choose   ← back
+  Lets a box submit batch jobs, within the limits below. Each job runs in a box of its own on the
+  same folder.
+  Now: off    (built in: off)
+  A change here is for boxes started in this folder.
+
+  > ( ) On
+    (x) Off
+
+  ↑↓ move   Enter choose   ← back
 
 === a value ===
-Longest time of a job
-As Slurm writes it: 00:15:00, or 1-00:00:00 for a day. A larger value lets boxes use more of the
-cluster in your name.
-Now: 00:15:00    (built in: 00:15:00)
-A change here is for boxes started in this folder.
 
-> * Change the value
+  Longest time of a job
 
-↑↓ move   Enter choose   ← back
+  As Slurm writes it: 00:15:00, or 1-00:00:00 for a day. A larger value lets boxes use more of the
+  cluster in your name.
+  Now: 00:15:00    (built in: 00:15:00)
+  A change here is for boxes started in this folder.
+
+  > * Change the value
+
+  ↑↓ move   Enter choose   ← back
 
 === variables ===
-Variables
-Names of variables of your shell that are handed to a box. Apart from these and the proxy settings,
-your environment is left out, so that logins and tokens in it stay outside.
-Now: TERM, COLORTERM, LS_COLORS, GREP_COLORS, GCC_COLORS, CLICOLOR, CLICOLOR_FORCE, NO_COLOR,
-FORCE_COLOR, SLURM_ACCOUNT    (built in: TERM, COLORTERM, LS_COLORS, GREP_COLORS, GCC_COLORS,
-CLICOLOR, CLICOLOR_FORCE, NO_COLOR, FORCE_COLOR, SLURM_ACCOUNT)
-A change here is for boxes started in this folder.
-Rows that are set for all folders, or built in, are shown and cannot be chosen: this menu changes
-the permissions of this folder only.
 
-  [x] TERM   built in
-  [x] COLORTERM   built in
-  [x] LS_COLORS   built in
-  [x] GREP_COLORS   built in
-  [x] GCC_COLORS   built in
-  [x] CLICOLOR   built in
-  [x] CLICOLOR_FORCE   built in
-  [x] NO_COLOR   built in
-  [x] FORCE_COLOR   built in
-  [x] SLURM_ACCOUNT   built in
+  Variables
 
-> * Add a variable
+  Names of variables of your shell that are handed to a box. Apart from these and the proxy
+  settings, your environment is left out, so that logins and tokens in it stay outside.
+  Now: TERM, COLORTERM, LS_COLORS, GREP_COLORS, GCC_COLORS, CLICOLOR, CLICOLOR_FORCE, NO_COLOR,
+  FORCE_COLOR, SLURM_ACCOUNT    (built in: TERM, COLORTERM, LS_COLORS, GREP_COLORS, GCC_COLORS,
+  CLICOLOR, CLICOLOR_FORCE, NO_COLOR, FORCE_COLOR, SLURM_ACCOUNT)
+  A change here is for boxes started in this folder.
+  Rows that are set for all folders, or built in, are shown and cannot be chosen: this menu changes
+  the permissions of this folder only.
 
-↑↓ move   Enter choose   ← back
+    [x] TERM   built in
+    [x] COLORTERM   built in
+    [x] LS_COLORS   built in
+    [x] GREP_COLORS   built in
+    [x] GCC_COLORS   built in
+    [x] CLICOLOR   built in
+    [x] CLICOLOR_FORCE   built in
+    [x] NO_COLOR   built in
+    [x] FORCE_COLOR   built in
+    [x] SLURM_ACCOUNT   built in
+
+  > * Add a variable
+
+  ↑↓ move   Enter choose   ← back
 
 === box home ===
-Box home
-The boxes of a folder have a home folder of their own (under ~/.walls/homes), so nothing a box
-writes there reaches the boxes of another folder. Claude Code is installed and logged in once for
-each such home. Off: the folder's boxes use the one home that is shared (paths.home).
-Now: on    (built in: on)
-A change here is for boxes started in this folder.
 
-> (x) On
-  ( ) Off
+  Box home
 
-↑↓ move   Enter choose   ← back
+  The boxes of a folder have a home folder of their own (under ~/.walls/homes), so nothing a box
+  writes there reaches the boxes of another folder. Claude Code is installed and logged in once for
+  each such home. Off: the folder's boxes use the one home that is shared (paths.home).
+  Now: on    (built in: on)
+  A change here is for boxes started in this folder.
+
+  > (x) On
+    ( ) Off
+
+  ↑↓ move   Enter choose   ← back
 

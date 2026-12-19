@@ -114,39 +114,39 @@ PAUSE = "Enter: back to the menu"
 def test_moving_ticking_and_leaving(at) -> None:
     m = at()
     first = m.until("Show what was refused")
-    assert first.startswith("Permissions for box in proj:\n")                                                 # alone on its screen
+    assert first.startswith("\n  Permissions for box in proj:\n")                                                 # alone on its screen
     assert "> Network      same network as this machine" in first and "\x1b[1;96m" in m.out.decode()
     assert "↑↓ move   Enter choose   → open   q quit" in first
     assert "  * Show what was refused" in first and "Type a number" not in first
     net = m.send(RIGHT, then="Network\n")
     assert "> (x) Same network as this machine" in net and "  ( ) No network" in net
-    assert "  ( ) Only the hosts on the list   (nothing yet: Claude needs the preset claude)   → edit the list" in net
-    assert net.startswith("Network\n") and "Show what was refused" not in net     # only this screen
+    assert "  ( ) Only the hosts on the list   (nothing yet: Claude needs the preset" in net and "→ edit the list" in net
+    assert net.startswith("\n  Network\n") and "Show what was refused" not in net     # only this screen
     said = m.send(DOWN, DOWN, ENTER, then=PAUSE)                                       # narrower: no question
-    assert said.startswith("  $ walls config set apptainer.network -- relay\n") and "Network\n" not in said   # a page of its own
+    assert said.startswith("\n  $ walls config set apptainer.network -- relay\n") and "Network\n" not in said   # a page of its own
     assert cfg()["apptainer"]["network"] == "relay"
     net = m.send(ENTER, then="> (x) Only the hosts")                                   # read; the menu again
-    assert net.startswith("Network\n") and "$ walls" not in net
+    assert net.startswith("\n  Network\n") and "$ walls" not in net
     hosts = m.send(ENTER, then="Hosts on the list")                                    # what holds opens its list
     assert "> [ ] claude" in hosts and "  * Add another host" in hosts and PAUSE not in hosts
     asked = m.send(DOWN, b" ", then="No, do not allow them")                           # space ticks as Enter does
     time.sleep(0.7)      # keys in the first half second of the question are dropped
-    assert asked.startswith("Allow the hosts of 'python'?\n") and "$ walls" not in asked   # a screen of its own
+    assert asked.startswith("\n  Allow the hosts of 'python'?\n") and "$ walls" not in asked   # a screen of its own
     assert "Anyone can publish a package on PyPI." in asked and "It allows: files.pythonhosted.org, pypi.org" in asked
-    rule = "=" * 99                                                                    # as wide as the text
+    rule = "  " + "=" * 97                                                                 # as wide as the text
     framed = re.search(rf"\n\n{rule}\n(.*)\n{rule}\n", asked, re.S)                 # stands out; starts on No
     assert re.sub(r"\s+", " ", framed.group(1)) == (
         " * Yes, I know these 2 hosts and that having Claude connect to them is in my best interest. "
         "> * No, do not allow them")
     assert cfg()["network"]["allow"] == []
     hosts = m.send(ENTER, then="> [ ] python")                                         # No: the list again, unchanged
-    assert hosts.startswith("Hosts on the list\n") and cfg()["network"]["allow"] == []
+    assert hosts.startswith("\n  Hosts on the list\n") and cfg()["network"]["allow"] == []
     m.send(ENTER, UP, ENTER, then="No, do not allow them")                             # typed ahead of the question:
     time.sleep(0.8)                                                                    # dropped, nothing allowed
     assert cfg()["network"]["allow"] == [] and "No, do not allow them" in m.screen()
     said = m.send(UP, ENTER, then=PAUSE)                                               # Yes, chosen in sight
     assert "$ walls net allow python" in said and "added to network.allow" in said
-    assert said.startswith("  $ walls net allow python\n")                    # a cleared page: only this change
+    assert said.startswith("\n  $ walls net allow python\n")                    # a cleared page: only this change
     assert "$ walls config set apptainer.network" not in said and "Allow the hosts" not in said
     assert set(cfg()["network"]["allow"]) == {"pypi.org:443", "files.pythonhosted.org:443"}
     m.send(UP, DOWN, b"x")                                                             # only Enter goes on
@@ -159,7 +159,7 @@ def test_moving_ticking_and_leaving(at) -> None:
     net = m.send(LEFT, then="Network\n")
     assert "Hosts on the list" not in net
     m.send(LEFT, then="Show what was refused")
-    assert m.send(LEFT).startswith("Permissions for box in proj:")                    # the left arrow does not quit
+    assert m.send(LEFT).startswith("\n  Permissions for box in proj:")                    # the left arrow does not quit
     m.send(b"q")
     assert m.close(nudge=False) == 0 and m.restored()
     last = m.screen()                                                                  # once it has ended, not a moment after q
@@ -178,15 +178,15 @@ def test_a_change_that_weakens_is_asked_on_a_screen_of_its_own(at) -> None:
     m.until("Show what was refused")
     m.send(DOWN, DOWN, RIGHT, then="Slurm jobs from a box")
     asked = m.send(ENTER, then="No, leave it as it is")
-    assert asked.startswith("Weaken the wall of this folder?\n") and "$ walls" not in asked
+    assert asked.startswith("\n  Weaken the wall of this folder?\n") and "$ walls" not in asked
     assert "Slurm jobs from a box (slurm.enabled): now off, afterwards on." in asked
     assert "This weakens the wall: boxes can submit jobs in your name" in asked
     assert "For boxes started in this folder" in asked and "The command: walls config set slurm.enabled -- true" in asked
-    assert "  * Yes, I know what this lets a box do and that it is in my best interest.\n> * No, leave it" in asked
+    assert "  * Yes, I know what this lets a box do and that it is in my best interest.\n  > * No, leave it" in asked
     assert "Where should it count?" not in asked and "Type yes" not in asked
     time.sleep(0.7)
     back = m.send(ENTER, then="> [ ] Slurm jobs from a box")                            # No: the list, unchanged
-    assert back.startswith("Slurm jobs\n") and cfg()["slurm"]["enabled"] is False
+    assert back.startswith("\n  Slurm jobs\n") and cfg()["slurm"]["enabled"] is False
     m.send(ENTER, then="No, leave it as it is")
     time.sleep(0.7)
     said = m.send(UP, ENTER, then=PAUSE)
@@ -309,7 +309,7 @@ def test_the_cursor_stays_on_its_row_and_what_holds_already_does_nothing(at) -> 
     m.until("Show what was refused")
     net = m.send(RIGHT, then="Network\n")
     same = m.send(ENTER)                                                # (x) Same network: it holds already
-    assert same.startswith("Network\n") and PAUSE not in same and "It is so already" not in same
+    assert same.startswith("\n  Network\n") and PAUSE not in same and "It is so already" not in same
     m.send(LEFT, then="Show what was refused")
     m.send(DOWN, DOWN, DOWN, RIGHT, then="Variables\n")
     assert "> * Add a variable" in m.screen() and "  [x] TERM   built in" in m.screen()     # fixed rows: not to choose
@@ -337,7 +337,7 @@ def test_in_a_narrow_terminal_rows_and_text_are_folded_not_cut(at) -> None:
     assert "Anaconda's own)" in lines[row] + lines[row + 1]                             # whole, on two lines
     assert lines[row + 1].startswith(" " * 6) and not lines[row + 1].startswith("  [")  # under its own words
     asked = m.send(DOWN, DOWN, ENTER, then="No, do not allow them").splitlines()
-    assert max(len(ln) for ln in asked) <= 59 and "=" * 59 in asked
+    assert max(len(ln) for ln in asked) <= 59 and "  " + "=" * 57 in asked
     yes = next(i for i, ln in enumerate(asked) if "* Yes, I know these 4 hosts" in ln)
     assert asked[yes + 1].startswith("    ") and "interest." in asked[yes + 1] + asked[yes + 2]
     time.sleep(0.7)

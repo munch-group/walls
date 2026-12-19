@@ -83,6 +83,11 @@ COLORS: Dict[str, Color] = {
     "rule": Color(dark="93", light="31", unknown="33"),              # the lines around a question that stands out
 }
 
+#: What every line of a screen is set in by.
+MARGIN = "  "
+#: Lines a terminal needs for the empty lines above and below a heading; a lower one has the heading at its top.
+AIRY = 16
+
 #: How long the terminal is given to say what its background is, in seconds.
 BACKGROUND_WAIT = 0.3
 
@@ -302,10 +307,15 @@ def _own_screen(on: bool) -> None:
             _Mode.record.kept.clear()
 
 
+def _clear() -> None:
+    """A cleared page of the menu's screen, with the empty line every screen has at its top."""
+    _aside("\x1b[H\x1b[2J" + ("\n" if shutil.get_terminal_size().lines >= AIRY else ""))
+
+
 def _page() -> None:
     """Before something is said: on the menu's screen it gets a cleared page, as every screen of the menu has."""
     if _Mode.own_screen and not _Mode.said:
-        _aside("\x1b[H\x1b[2J")
+        _clear()
     _Mode.said = True
 
 
@@ -396,10 +406,12 @@ def _paged(text: str) -> None:
     With numbers, and for a text that fits the screen, it is said at once.
     """
     width = _width()
+    if _Mode.arrows:                     # set in from the edge, as every line of the menu's screen
+        text = "\n".join(line if line.startswith(" ") or not line else MARGIN + line for line in text.split("\n"))
     lines = [part for line in text.split("\n")
              for part in (_fold(line, width, len(line) - len(line.lstrip(" ")), whole_words=True)
                           if len(line) > width else [line])]
-    room = max(shutil.get_terminal_size().lines - 2, 5)
+    room = max(shutil.get_terminal_size().lines - 3, 5)
     if not _Mode.arrows or _Mode.keys is None or len(lines) <= room:
         _say("\n".join(lines))
         return
@@ -408,7 +420,7 @@ def _paged(text: str) -> None:
         click.echo("\n".join(lines[at:at + room]))
         if at + room >= len(lines):
             break
-        _aside(_paint(f"Enter: more ({len(lines) - at - room} lines)   q: enough", "keys"))
+        _aside(MARGIN + _paint(f"Enter: more ({len(lines) - at - room} lines)   q: enough", "keys"))
         with _cbreak(_Mode.keys.fd):
             key = ""
             while key not in ("enter", "down", "leave", "left", "end"):
@@ -431,13 +443,10 @@ def _discard_typed_ahead() -> None:
         pass
 
 
-def run(args: Sequence[str], quiet: bool = False) -> bool:
-    """Run ``walls ARGS`` as the command line would, after showing it; say whether it went well."""
+def _invoke(args: Sequence[str]) -> bool:
+    """Run ``walls ARGS`` as the command line would; say whether it went well."""
     from .cli import walls
 
-    if not quiet:
-        _say("  $ walls " + " ".join(shlex.quote(a) for a in args))
-    _page()
     try:
         walls.main(args=list(args), prog_name="walls", standalone_mode=False)
     except click.ClickException as exc:
@@ -454,6 +463,25 @@ def run(args: Sequence[str], quiet: bool = False) -> bool:
     return True
 
 
+def run(args: Sequence[str], quiet: bool = False) -> bool:
+    """Run ``walls ARGS`` as the command line would, after showing it; say whether it went well.
+
+    With the arrow keys what it prints is said as the menu says its own
+    text: set in from the edge and folded to the width of the terminal.
+    """
+    if not quiet:
+        _say("  $ walls " + " ".join(shlex.quote(a) for a in args))
+    _page()
+    if not _Mode.arrows:
+        return _invoke(args)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        well = _invoke(args)
+    for line in out.getvalue().rstrip("\n").split("\n") if out.getvalue().strip() else []:
+        _say(line if line.startswith(" ") or not line else MARGIN + line)
+    return well
+
+
 def shown(args: Sequence[str]) -> None:
     """Run ``walls ARGS`` after showing it, and say what it prints a screen at a time."""
     _say("  $ walls " + " ".join(shlex.quote(a) for a in args))
@@ -464,7 +492,7 @@ def captured(args: Sequence[str]) -> str:
     """What ``walls ARGS`` prints."""
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        run(args, quiet=True)
+        _invoke(args)
     return out.getvalue()
 
 
@@ -561,14 +589,17 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
     assert _Mode.keys is not None
     keys = _Mode.keys
     size = shutil.get_terminal_size()
-    wide = _width()
+    wide = _width() - len(MARGIN)
     utf = "utf" in (sys.stdout.encoding or "").lower()
-    head = ["", _paint(title[:wide], "title")] if inline else [_paint(title[:wide], "title")]
-    if popup is not None:
+    airy = size.lines >= AIRY and not inline     # an empty line above the heading and one below it
+    head = ["", _paint(title[:wide], "title")] if inline or airy else [_paint(title[:wide], "title")]
+    named = len(head)                            # the lines of the heading, kept when the text is cut
+    if popup is not None or airy:
         head.append("")
     for paragraph in text:
         head += [_paint(ln) for ln in _fold(_safe(paragraph), wide)]
-    head.append("")
+    if text or not airy:
+        head.append("")
     body: List[Tuple[str, Optional[int]]] = []
     more: set = set()                    # lines of the body that go on from the line before
     for said, i, hang in _body(rows):    # a long row goes on under its own words
@@ -598,7 +629,7 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
     room = max(size.lines - len(head) - 4, 3)
     if popup is not None and room < len(body) < size.lines - 5:      # the question whole, before all of the text
         keep = size.lines - 3 - len(body) - 3
-        head = [head[0], *head[1:1 + keep], _paint("    ...", "keys"), ""]
+        head = [*head[:named], *head[named:named + max(keep - named + 1, 0)], _paint("    ...", "keys"), ""]
         room = len(body)
     drawn = 0
 
@@ -621,14 +652,14 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
                 lines.append(_paint((("> " if i == cur and n not in more else "  ") + said)[:wide],
                                     "cursor" if i == cur else "row" if rows[i].chosen_by else "off"))
         lines += ["", *(_paint(ln, "keys") for ln in _fold(hint(), wide)[:2])]
-        sys.stdout.write(erase() + "\n".join(lines) + "\n")
+        sys.stdout.write(erase() + "\n".join(MARGIN + ln if ln else ln for ln in lines) + "\n")
         sys.stdout.flush()
         drawn = len(lines)
 
     with _cbreak(keys.fd):
         if not inline:
             if _Mode.said and _Mode.own_screen:
-                _aside(_paint("\nEnter: back to the menu", "keys"))
+                _aside("\n" + MARGIN + _paint("Enter: back to the menu", "keys"))
                 while keys.read() not in ("enter", "end"):
                     pass
             _Mode.said = False
@@ -656,7 +687,7 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
                     sys.stdout.write(erase())
                     sys.stdout.flush()
                 elif can and picked is rows[cur].act and not rows[cur].quiet:
-                    _aside("\x1b[H\x1b[2J")       # it may ask or print: on a page of its own
+                    _clear()       # it may ask or print: on a page of its own
                 if key == "end":
                     _own_screen(False)
                     raise EOFError
@@ -825,7 +856,7 @@ def change(key: str, new_of: Callable[[Any], Any], args_of: Callable[[Any], List
 def _ask(text: str) -> str:
     """A typed answer to *text*; with the menu's screen the question is on a cleared page and is not kept."""
     if _Mode.own_screen and not _Mode.said:
-        _aside("\x1b[H\x1b[2J")
+        _clear()
     record = _Mode.record
     if record is not None:
         record.hold = True
