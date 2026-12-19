@@ -96,21 +96,21 @@ JUNK = [b"\x1b[24;80R", b"\x1b[?1;2c", b"\x1b]11;rgb:0000/0000/0000\x07", b"\x1b
 
 def walk(menu: T.Menu, send) -> tuple:
     """Send the keys with *send*, part by part, and go on to the end; whether all of it held."""
-    alone = menu.screen().startswith("Permissions for box in proj:\n")                            # the menu has the screen to itself
+    alone = menu.screen().lstrip("\n ").startswith("Permissions for box in proj\n")                            # the menu has the screen to itself
     send(WALK[0])
     said = menu.until(PAUSE)
     alone = alone and "Network\n" not in said and "$ walls config set apptainer.network" in said
     send(WALK[1])
     asked = menu.until("No, do not allow them")
     time.sleep(0.7)      # keys in the first half second of the question are dropped
-    alone = alone and asked.startswith("Allow the hosts of 'python'?\n")    # the question has the screen to itself
+    alone = alone and asked.lstrip("\n ").startswith("Allow the hosts of 'python'?\n")    # the question has the screen to itself
     assert "$ walls net allow python" in menu.send(UP, ENTER, then=PAUSE)
     menu.send(ENTER, then="> [x] python")
     limited, listed = value("apptainer.network"), value("network.allow")
     menu.send(DOWN, ENTER, then="No, do not allow them")                    # conda: asked, and answered No
     time.sleep(0.7)      # keys in the first half second of the question are dropped
     hosts = menu.send(ENTER, then="> [ ] conda")
-    alone = alone and hosts.startswith("Hosts on the list\n") and "$ walls" not in hosts
+    alone = alone and hosts.lstrip("\n ").startswith("Hosts on the list\n") and "$ walls" not in hosts
     menu.send(LEFT, LEFT, then="Show what was refused")
     last = menu.send(b"q")
     kept = "$ walls net allow python" in last and "Hosts on the list" not in last   # afterwards: what was done
@@ -254,7 +254,7 @@ def in_tmux() -> None:
         line = " ".join(shlex.quote(part) for part in [*SRUN, *PY, "permissions"])
         tmux("send-keys", "-t", "m", f"{line}; echo ended $?", "Enter")
         first = until("Show what was refused")
-        alone = first.lstrip("\n").startswith("Permissions for box in proj:")
+        alone = first.lstrip("\n").lstrip(" ").startswith("Permissions for box in proj")
         keys("Right", "Down", "Down", "Enter", then=PAUSE)
         keys("Enter", "Right", "Down", "Enter", then="No, do not allow them")
         time.sleep(0.7)      # keys in the first half second of the question are dropped

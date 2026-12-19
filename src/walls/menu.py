@@ -573,7 +573,8 @@ def _body(rows: Sequence[Row], width: Optional[int] = None) -> List[Line]:
     marked = any(r.mark for r in rows)
     arrow = "\u2192" if "utf" in (getattr(sys.stdout, "encoding", "") or "").lower() else "->"
     state = [i for i, r in enumerate(rows) if r.kind != "action"]
-    left = {i: ("* " if r.kind == "action" else " " * r.indent + ((r.mark or "   ") + " " if marked else ""))
+    # with numbers a row that does something has a star; with the arrow keys the empty line above sets it apart
+    left = {i: (("* " if width is None else "") if r.kind == "action" else " " * r.indent + ((r.mark or "   ") + " " if marked else ""))
             for i, r in enumerate(rows)}
     hang = {i: len(text) for i, text in left.items()}
     left = {i: text + _safe(rows[i].label) for i, text in left.items()}
@@ -1538,7 +1539,7 @@ def main(numbers: bool = False) -> None:
         cfg = C.effective(_raw(), os.getcwd())
         more = len(cfg["mounts"]["ro"]) + len(cfg["mounts"]["rw"])
         passed = cfg["shell"]["env_pass"]
-        title = f"Permissions for box in {_safe(os.path.basename(_here()) or _here())}:"
+        title = f"Permissions for box in {_safe(os.path.basename(_here()) or _here())}"
         return choose(title, [], [
             first("Network", _network_words(mode, allow), network),
             first("Folders", f"the folder a box is started in, and {more} more", folders),

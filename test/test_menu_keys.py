@@ -114,10 +114,10 @@ PAUSE = "Enter: back to the menu"
 def test_moving_ticking_and_leaving(at) -> None:
     m = at()
     first = m.until("Show what was refused")
-    assert first.startswith("\n  Permissions for box in proj:\n")                                                 # alone on its screen
+    assert first.startswith("\n  Permissions for box in proj\n")                                                 # alone on its screen
     assert "> Network      same network as this machine" in first and "\x1b[1;96m" in m.out.decode()
     assert "↑↓ move   Enter choose   → open   q quit" in first
-    assert "  * Show what was refused" in first and "Type a number" not in first
+    assert "  Show what was refused" in first and "Type a number" not in first
     net = m.send(RIGHT, then="Network\n")
     assert "> (x) Same network as this machine" in net and "  ( ) No network" in net
     assert "  ( ) Only the hosts on the list   (nothing yet: Claude needs the preset claude)   →\n" in net
@@ -129,7 +129,7 @@ def test_moving_ticking_and_leaving(at) -> None:
     net = m.send(ENTER, then="> (x) Only the hosts")                                   # read; the menu again
     assert net.startswith("\n  Network\n") and "$ walls" not in net
     hosts = m.send(ENTER, then="Hosts on the list")                                    # what holds opens its list
-    assert "> [ ] claude" in hosts and "  * Add another host" in hosts and PAUSE not in hosts
+    assert "> [ ] claude" in hosts and "  Add another host" in hosts and PAUSE not in hosts
     asked = m.send(DOWN, b" ", then="No, do not allow them")                           # space ticks as Enter does
     time.sleep(0.7)      # keys in the first half second of the question are dropped
     assert asked.startswith("\n  Allow the hosts of 'python'?\n") and "$ walls" not in asked   # a screen of its own
@@ -137,8 +137,8 @@ def test_moving_ticking_and_leaving(at) -> None:
     rule = "  " + "=" * 97                                                                 # as wide as the text
     framed = re.search(rf"\n\n{rule}\n(.*)\n{rule}\n", asked, re.S)                 # stands out; starts on No
     assert re.sub(r"\s+", " ", framed.group(1)) == (
-        " * Yes, I know these 2 hosts and that having Claude connect to them is in my best interest. "
-        "> * No, do not allow them")
+        " Yes, I know these 2 hosts and that having Claude connect to them is in my best interest. "
+        "> No, do not allow them")
     assert cfg()["network"]["allow"] == []
     hosts = m.send(ENTER, then="> [ ] python")                                         # No: the list again, unchanged
     assert hosts.startswith("\n  Hosts on the list\n") and cfg()["network"]["allow"] == []
@@ -156,11 +156,11 @@ def test_moving_ticking_and_leaving(at) -> None:
     said = m.send(ENTER, then=PAUSE)                                                   # the tick taken away
     assert "$ walls net remove python" in said and cfg()["network"]["allow"] == []
     m.send(ENTER, then="> [ ] python")
-    m.send(UP, UP, then="> * Show the list in full")                                   # up from the top: the last row
+    m.send(UP, UP, then="> Show the list in full")                                   # up from the top: the last row
     net = m.send(LEFT, then="Network\n")
     assert "Hosts on the list" not in net
     m.send(LEFT, then="Show what was refused")
-    assert m.send(LEFT).startswith("\n  Permissions for box in proj:")                    # the left arrow does not quit
+    assert m.send(LEFT).startswith("\n  Permissions for box in proj")                    # the left arrow does not quit
     m.send(b"q")
     assert m.close(nudge=False) == 0 and m.restored()
     last = m.screen()                                                                  # once it has ended, not a moment after q
@@ -183,7 +183,7 @@ def test_a_change_that_weakens_is_asked_on_a_screen_of_its_own(at) -> None:
     assert "Slurm jobs from a box (slurm.enabled): now off, afterwards on." in asked
     assert "This weakens the wall: boxes can submit jobs in your name" in asked
     assert "For boxes started in this folder" in asked and "The command: walls config set slurm.enabled -- true" in asked
-    assert "  * Yes, I know what this lets a box do and that it is in my best interest.\n  > * No, leave it" in asked
+    assert "  Yes, I know what this lets a box do and that it is in my best interest.\n  > No, leave it" in asked
     assert "Where should it count?" not in asked and "Type yes" not in asked
     time.sleep(0.7)
     back = m.send(ENTER, then="> Slurm jobs from a box")                                # No: the list, unchanged
@@ -289,7 +289,7 @@ def test_the_colours_follow_the_background_of_the_terminal(at, monkeypatch: pyte
         assert m.close() == 0 and m.restored()
         return m.out
 
-    title, cursor = b"m" + b"Permissions for box in proj:", b"m" + b"> Network"
+    title, cursor = b"m" + b"Permissions for box in proj", b"m" + b"> Network"
     dark = colours({})                                                   # COLORFGBG of the tests: dark
     assert b"\x1b[1;96" + title in dark and b"\x1b[1;96" + cursor in dark and b"\x1b]11;?" not in dark
     light = colours({"COLORFGBG": "0;default;15"})
@@ -317,13 +317,13 @@ def test_the_cursor_stays_on_its_row_and_what_holds_already_does_nothing(at) -> 
     assert same.startswith("\n  Network\n") and PAUSE not in same and "It is so already" not in same
     m.send(LEFT, then="Show what was refused")
     m.send(DOWN, DOWN, DOWN, RIGHT, then="Variables\n")
-    assert "> * Add a variable" in m.screen() and "  [x] TERM             built in" in m.screen()     # fixed rows: not to choose
+    assert "> Add a variable" in m.screen() and "  [x] TERM             built in" in m.screen()     # fixed rows: not to choose
     m.send(ENTER, then="Name of the variable")
     m.send(b"LANG\r", then="No, leave it as it is")
     time.sleep(0.7)
     m.send(UP, ENTER, then=PAUSE)
     after = m.send(ENTER, then="[x] LANG")
-    assert "> * Add a variable" in after                                # not the row that took its place in the list
+    assert "> Add a variable" in after                                # not the row that took its place in the list
     assert "untick" not in after and "Enter choose" in after            # the hint is of the row the cursor is on
     assert "Enter untick" in m.send(UP, then="> [x] LANG")
     m.send(LEFT, then="Show what was refused")
@@ -343,7 +343,7 @@ def test_in_a_narrow_terminal_rows_and_text_are_folded_not_cut(at) -> None:
     assert lines[row + 1].startswith(" " * 6) and not lines[row + 1].startswith("  [")  # under its own words
     asked = m.send(DOWN, DOWN, ENTER, then="No, do not allow them").splitlines()
     assert max(len(ln) for ln in asked) <= 59 and "  " + "=" * 57 in asked
-    yes = next(i for i, ln in enumerate(asked) if "* Yes, I know these 4 hosts" in ln)
+    yes = next(i for i, ln in enumerate(asked) if "Yes, I know these 4 hosts" in ln)
     assert asked[yes + 1].startswith("    ") and "interest." in asked[yes + 1] + asked[yes + 2]
     time.sleep(0.7)
     m.send(ENTER, then="> [ ] conda")
@@ -360,10 +360,10 @@ def test_a_text_longer_than_the_screen_is_shown_a_screen_at_a_time(at) -> None:
     assert max(len(ln) for ln in first.splitlines() if "/" not in ln) <= 49             # folded; a path is left whole
     m.send(b"q", then=PAUSE)                                                            # enough: the rest is not said
     assert "walls --dry-run" not in m.screen() and "q: enough" not in m.screen()        # the line of keys is taken away
-    m.send(ENTER, then="> * Show what a box started here is allowed")
+    m.send(ENTER, then="> Show what a box started here is allowed")
     m.send(ENTER, then="q: enough")
     m.send(ENTER, then=PAUSE)                                                           # Enter: the next part
     assert "(the same, with the command of the box: walls" in m.screen() and "q: enough" not in m.screen()
-    m.send(ENTER, then="> * Show what a box started here is allowed")
+    m.send(ENTER, then="> Show what a box started here is allowed")
     m.send(b"q")
     assert m.close(nudge=False) == 0 and m.restored()

@@ -152,82 +152,101 @@ walls shows the commits and files of the submodule next to those of the branch a
 `walls permissions` shows what a box started in the current folder may do, as lists to move in: the network it reaches, the folders it reads and writes, the Slurm jobs it may submit, the variables of your shell it is handed, whether its home is the folder's own, and whether it may ever share your session keyring. It holds the settings of permissions only; how a box looks, which image it runs and where walls keeps its files are set with `walls config` ([Settings](settings.html)).
 
 ```
-Permissions for box in myproject:
 
-> Network      only the hosts on the list: claude, python, conda   →
-  Folders      the folder a box is started in, and 0 more          →
-  Slurm jobs   off                                                 →
-  Variables    10 of your shell's variables are handed to a box    →
-  Box home     this folder's own                                   →
-  Keyring      a box never shares yours                            →
+  Permissions for box in myproject
 
-  * Show what a box started here is allowed
-  * Show what was refused
+  > Network      only the hosts on the list: claude, python, conda   →
+    Folders      the folder a box is started in, and 0 more          →
+    Slurm jobs   off                                                 →
+    Variables    10 of your shell's variables are handed to a box    →
+    Box home     this folder's own                                   →
+    Keyring      a box never shares yours                            →
 
-↑↓ move   Enter choose   → open   q quit
+    Show what a box started here is allowed
+    Show what was refused
+
+  ↑↓ move   Enter choose   → open   q quit
 ```
 
-The arrow keys move, Enter chooses, the right arrow opens what a row leads to, the left arrow goes back and `q` quits (the left arrow does not quit). The last line of the screen says what the keys do on the row the cursor is on. The cursor stays on its row when a list changes. The heading and the row the cursor is on are coloured, in a colour chosen for the background of your terminal (light or dark); `NO_COLOR` turns the colours off. A row that is dim cannot be chosen: it is built in, or set for all folders. The menu has the screen to itself: only the list you can act on is in sight. When you choose something that runs a command, the command and what it printed are shown on a cleared page, and Enter returns to the menu; a choice that prints nothing, such as No at a question, returns to the menu at once. After you quit, the terminal shows those commands and what they printed, and nothing of the menu. A row that holds a setting shows what holds now: `(x)` marks the one of several that counts, `[x]` what is switched on. Rows that do something else are a block of their own, each with a `*`. The network, for example, is one of three, and the third leads to its list:
+The arrow keys move, Enter chooses, the right arrow opens what a row leads to, the left arrow goes back and `q` quits (the left arrow does not quit). The last line of the screen says what the keys do on the row the cursor is on. The cursor stays on its row when a list changes. The heading and the row the cursor is on are coloured, in a colour chosen for the background of your terminal (light or dark); `NO_COLOR` turns the colours off. A row that is dim cannot be chosen: it is built in, or set for all folders. The menu has the screen to itself: only the list you can act on is in sight. When you choose something that runs a command, the command and what it printed are shown on a cleared page, and Enter returns to the menu; a choice that prints nothing, such as No at a question, returns to the menu at once. After you quit, the terminal shows those commands and what they printed, and nothing of the menu. A row shows what holds now, in one column after the labels: a value, or `on` and `off` for a setting that is switched (Enter switches it, the right arrow opens its page). `(x)` marks the one of several that counts, and `[x]` an entry of a list that is ticked: a host, a folder, a variable. What a row says beside that, such as "built in", is dim. Every row with an arrow opens a page; the last line says which, on the row the cursor is on. Rows that do something else are a block of their own, below an empty line. The text at the top of a screen is a list when it has more than one paragraph. The network, for example, is one of three, and the third leads to its list:
 
 ```
-Network
-What a box reaches. It can also send data to every host it reaches. With only the hosts on
-the list, a job the box submits to Slurm has no network.
 
-  ( ) Same network as this machine
-  ( ) No network
-> (x) Only the hosts on the list   (claude, python, conda)   → edit the list
+  Network
+
+  What a box reaches. It can also send data to every host it reaches. With only the hosts on
+  the list, a job the box submits to Slurm has no network.
+
+    ( ) Same network as this machine
+    ( ) No network
+  > (x) Only the hosts on the list   (claude, python, conda)   →
+
+  ↑↓ move   Enter choose   → edit the list   ← back
 ```
 
 ```
-Hosts on the list
-A box started in this folder reaches the hosts ticked here, and can also send data to them.
 
-> [x] claude  Claude Code itself
-  [x] python  Python packages (PyPI)
-  [x] conda   conda packages (conda-forge, bioconda, Anaconda's own)
-  [ ] github  GitHub: download, and upload
-  [ ] zenodo.org   a box asked for it; not known to walls
+  Hosts on the list
 
-  * Add another host
-  * Show the list in full (walls net list)
+  A box started in this folder reaches the hosts ticked here, and can also send data to them.
+
+  > [x] claude       Claude Code itself
+    [x] python       Python packages (PyPI)
+    [x] conda        conda packages (conda-forge, bioconda, Anaconda's own)
+    [ ] github       GitHub: download, and upload
+    [ ] zenodo.org   a box asked for it; not known to walls
+
+    Add another host
+    Show the list in full (walls net list)
+```
+
+The limits of Slurm jobs show values in their column, under the row that switches the jobs on:
+
+```
+  > Slurm jobs from a box                    off        →
+      Most jobs at once, per folder          4          →
+      Longest time of a job                  00:15:00   →
+      Most CPUs of a job                     1          →
+
+  ↑↓ move   Enter switch on (asked first)   → more   ← back
 ```
 
 A preset is a group of hosts. When only some of them are allowed, the preset shows `[-]` and its hosts are listed under it, each with its own box, so you can see what the rest is before you allow it:
 
 ```
-  [-] claude  Claude Code itself   2 of its 4 hosts allowed; this row allows the rest
-      [x] api.anthropic.com
-      [x] claude.ai
-      [ ] downloads.claude.ai   a box asked for it
-      [ ] platform.claude.com
+    [-] claude       Claude Code itself   2 of its 4 hosts allowed; this row allows the rest
+        [x] api.anthropic.com
+        [x] claude.ai
+        [ ] downloads.claude.ai   a box asked for it
+        [ ] platform.claude.com
 ```
 
 Before a host or a preset is allowed, the menu asks on a screen of its own. It says what allowing it risks, in a text of its own for each preset and a general one for a host walls does not know, and you choose between yes and no with the arrow keys. The cursor starts on No:
 
 ```
-Allow zenodo.org?
 
-walls does not know zenodo.org. A box can send data to every host it reaches:
-once this one is allowed, anything Claude can read in a box could be sent
-there. If Claude asked for it, text it read (a web page, a README, a package)
-may have told it to. Allow it only if you know the site, its name is spelled
-right, and the work needs it.
+  Allow zenodo.org?
 
-It counts for boxes started in this folder (/home/you/project), from their next start.
+  walls does not know zenodo.org. A box can send data to every host it reaches:
+  once this one is allowed, anything Claude can read in a box could be sent
+  there. If Claude asked for it, text it read (a web page, a README, a package)
+  may have told it to. Allow it only if you know the site, its name is spelled
+  right, and the work needs it.
 
-==============================================================================
-  * Yes, I know zenodo.org and that having Claude connect to it is in my best
+  It counts for boxes started in this folder (/home/you/project), from their next start.
+
+  ============================================================================
+    Yes, I know zenodo.org and that having Claude connect to it is in my best
     interest.
-> * No, do not allow zenodo.org
-==============================================================================
+  > No, do not allow zenodo.org
+  ============================================================================
 ```
 
 A host that a box asked for and did not get is listed there without a tick, so you do not have to copy its name. Claude chose that name, and Claude can be misled by text it reads: tick it only when you know the site, it is spelled right and the work needs it.
 
 Where the menu asks you to type something (a folder, a host, a number) and walls does not take what you typed, it says why and asks again; Enter alone cancels. Text is folded to the width of your terminal (at most 100 characters), and a text longer than the screen is shown a screen at a time: Enter for the next part, `q` for enough.
 
-Where there is no terminal, and with `walls permissions --numbers`, the same rows are numbered and a number and Enter chooses. Use `--numbers` if the arrow keys do not work in your terminal.
+Where there is no terminal, and with `walls permissions --numbers`, the same rows are numbered and a number and Enter chooses; there a setting that is switched is a box to tick, and a row that does something has a `*`. Use `--numbers` if the arrow keys do not work in your terminal.
 
 Run it in a terminal outside the box. Everything it changes is changed by a `walls` command, which it shows before it runs it, so you can type the same later or put it in a script. A change that weakens the wall (a host or a preset on the list, no limits on the network, a folder a box can read or write, Slurm jobs on, a higher limit) is asked for first on a screen of its own, which says what it gives a box and shows the command, and you choose yes or no with the arrow keys (the cursor starts on No); taking a tick away is not asked for.
 

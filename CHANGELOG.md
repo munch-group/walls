@@ -11,6 +11,7 @@ Written by hand: add the notes of a change here with the change.
 - The arrow at the end of a row of `walls permissions` has no words beside it any more (`→ more`, `→ edit the list`): every arrow opens a page. The line of keys at the bottom says what the arrow opens on the row the cursor is on, as before.
 - What a row of `walls permissions` says beside its label ("built in", "set for all folders", "a box asked for it", "read only") is dim and starts in one column for the rows of a screen; a row too long for that is folded as before. The colour is the entry `note` of `COLORS`.
 - **What a row of `walls permissions` holds stands in one column after the labels.** A limit reads `Longest time of a job   00:15:00   →`, and a setting that is on or off reads `Slurm jobs from a box   off   →` in place of a box to tick: Enter still switches it at once (asked first when it weakens the wall), and the arrow opens its page. Boxes to tick are left where the rows are entries of a list: hosts, folders and variables. The limits of Slurm jobs are set in under the row that switches the jobs on. The numbered screens (`--numbers`) are as before.
+- In `walls permissions` the heading of the first screen has no colon, and rows that do something ("Add another host", "Show what was refused", the Yes and No of a question) have no `*` in front: the empty line above sets them apart. The numbered screens keep the star.
 - "Show the list in full" and "Show what was refused" are shown a screen at a time when they are longer than the terminal.
 
 ## 0.4.16 (2026-12-18)

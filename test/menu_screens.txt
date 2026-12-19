@@ -1,6 +1,6 @@
 === first ===
 
-  Permissions for box in proj:
+  Permissions for box in proj
 
   > Network      same network as this machine                       →
     Folders      the folder a box is started in, and 0 more         →
@@ -9,8 +9,8 @@
     Box home     this folder's own                                  →
     Keyring      a box never shares yours                           →
 
-    * Show what a box started here is allowed
-    * Show what was refused
+    Show what a box started here is allowed
+    Show what was refused
 
   ↑↓ move   Enter choose   → open   q quit
 
@@ -55,8 +55,8 @@
     [ ] sequences    Sequence, structure and variant databases
     [ ] pathways     Pathways, interactions, expression and chemistry
 
-    * Add another host
-    * Show the list in full (walls net list)
+    Add another host
+    Show the list in full (walls net list)
 
   ↑↓ move   Enter tick (asked first)   ← back
 
@@ -75,8 +75,8 @@
   from their next start.
 
   =================================================================================================
-    * Yes, I know these 2 hosts and that having Claude connect to them is in my best interest.
-  > * No, do not allow them
+    Yes, I know these 2 hosts and that having Claude connect to them is in my best interest.
+  > No, do not allow them
   =================================================================================================
 
   ↑↓ move   Enter choose   ← no
@@ -108,8 +108,8 @@
     [ ] sequences    Sequence, structure and variant databases
     [ ] pathways     Pathways, interactions, expression and chemistry
 
-  > * Add another host
-    * Show the list in full (walls net list)
+  > Add another host
+    Show the list in full (walls net list)
 
   ↑↓ move   Enter choose   ← back
 
@@ -128,7 +128,7 @@
 
 === first, after changes ===
 
-  Permissions for box in proj:
+  Permissions for box in proj
 
   > Network      only the hosts on the list: part of claude, python   →
     Folders      the folder a box is started in, and 0 more           →
@@ -137,8 +137,8 @@
     Box home     this folder's own                                    →
     Keyring      a box never shares yours                             →
 
-    * Show what a box started here is allowed
-    * Show what was refused
+    Show what a box started here is allowed
+    Show what was refused
 
   ↑↓ move   Enter choose   → open   q quit
 
@@ -155,8 +155,8 @@
   > Programs of this machine in a box     on        →
       Whole folders around PATH folders   ~/.pixi   →
 
-    * Add a folder a box can read
-    * Add a folder a box can write
+    Add a folder a box can read
+    Add a folder a box can write
 
   ↑↓ move   Enter switch off   → more   ← back
 
@@ -175,8 +175,8 @@
   The command: walls config add mounts.ro -- /usr/share
 
   =================================================================================================
-    * Yes, I know what this lets a box do and that it is in my best interest.
-  > * No, leave it as it is
+    Yes, I know what this lets a box do and that it is in my best interest.
+  > No, leave it as it is
   =================================================================================================
 
   ↑↓ move   Enter choose   ← no
@@ -195,8 +195,8 @@
           Whole folders around PATH folders   ~/.pixi   →
     [x] /usr/share                            read only
 
-  > * Add a folder a box can read
-    * Add a folder a box can write
+  > Add a folder a box can read
+    Add a folder a box can write
 
   ↑↓ move   Enter choose   ← back
 
@@ -246,7 +246,7 @@
 
   Now: 00:15:00    (built in: 00:15:00)
 
-  > * Change the value
+  > Change the value
 
   ↑↓ move   Enter choose   ← back
 
@@ -270,7 +270,7 @@
     [x] FORCE_COLOR      built in
     [x] SLURM_ACCOUNT    built in
 
-  > * Add a variable
+  > Add a variable
 
   ↑↓ move   Enter choose   ← back
 
