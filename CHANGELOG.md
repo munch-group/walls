@@ -2,7 +2,7 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## Unreleased
+## 0.4.17 (2026-12-19)
 
 - **`walls permissions` shows the result of a change on a cleared page.** Before, a choice that ran a command gave the ordinary screen back, so the result stood below whatever the terminal held already, earlier results included. Now the command and what it printed are alone on the menu's screen until Enter. A choice that prints nothing, such as No at a question, returns to the menu at once. When the menu ends, the commands that were run and what they printed are written to the terminal, as before.
 - **`walls permissions` is in colour again, and the colours follow the background of the terminal.** The heading of a screen and the row the cursor is on are bright cyan on a dark background and blue on a light one; the lines around a question are yellow on dark and red on light. walls reads `COLORFGBG` where the terminal sets it and otherwise asks the terminal for its background colour; a terminal that does not say gets plain cyan and yellow. `NO_COLOR` turns colours off, as before. The colours are one table in the source (`COLORS` in `walls/menu.py`), one entry for each kind of text with a value for dark, light and unknown.
