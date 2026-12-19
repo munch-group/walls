@@ -29,17 +29,19 @@
 
 === a change ===
 
-  $ walls config set apptainer.network -- relay
-  For boxes started in this folder (/home/you/workworkworkworkworkworkworkworkwork/proj).
-  apptainer.network for /home/you/workworkworkworkworkworkworkworkwork/proj = 'relay'
-  From the next start on, a box has no network but the hosts in network.allow (empty now: 'walls
-  net allow claude' adds what Claude Code needs; 'walls net list --presets' shows the others), and
-  the box of a job it submits has none. A box that is running now keeps its network, and so does a
-  job that is already submitted. 'walls net log --summary' shows what boxes asked for and did not
-  get.
-  This applies to boxes started from now on.
+  Network
 
-  Enter: back to the menu
+  What a box reaches. It can also send data to every host it reaches. With only the hosts on the
+  list, a job the box submits to Slurm has no network.
+
+    ( ) Same network as this machine
+    ( ) No network
+  > (x) Only the hosts on the list   (nothing yet: Claude needs the preset claude)   →
+
+  ↑↓ move   Enter choose   → edit the list   ← back
+
+  New value apptainer.network = relay written to ~/.walls/config.toml. Counts for boxes started
+  from now on.
 
 === hosts ===
 
@@ -56,7 +58,7 @@
     [ ] pathways     Pathways, interactions, expression and chemistry
 
     Add another host
-    Show the list in full (walls net list)
+    Show the list in full
 
   ↑↓ move   Enter tick (asked first)   ← back
 
@@ -81,15 +83,6 @@
 
   ↑↓ move   Enter choose   ← no
 
-=== an answer ===
-
-  $ walls net allow claude.ai
-  added to network.allow for /home/you/workworkworkworkworkworkworkworkwork/proj: claude.ai:443
-  This applies to boxes started from now on. Quit Claude (/exit) and close its box, then start it
-  the way you did before with --continue added (claude --continue).
-
-  Enter: back to the menu
-
 === hosts, some allowed ===
 
   Hosts on the list
@@ -109,9 +102,13 @@
     [ ] pathways     Pathways, interactions, expression and chemistry
 
   > Add another host
-    Show the list in full (walls net list)
+    Show the list in full
 
   ↑↓ move   Enter choose   ← back
+
+  Added claude.ai to network.allow; written to ~/.walls/config.toml. Counts for boxes started from
+  now on. Quit Claude (/exit) and close its box, then start it the way you did before with
+  --continue added (claude --continue).
 
 === network, with a list ===
 
@@ -172,7 +169,6 @@
 
   For boxes started in this folder (/home/you/workworkworkworkworkworkworkworkwork/proj). It counts
   from their next start.
-  The command: walls config add mounts.ro -- /usr/share
 
   =================================================================================================
     Yes, I know what this lets a box do and that it is in my best interest.
@@ -199,6 +195,9 @@
     Add a folder a box can write
 
   ↑↓ move   Enter choose   ← back
+
+  Added /usr/share to mounts.ro; written to ~/.walls/config.toml. Counts for boxes started from now
+  on.
 
 === slurm ===
 
@@ -288,4 +287,17 @@
     ( ) Off
 
   ↑↓ move   Enter choose   ← back
+
+=== what was refused ===
+
+  Hosts that boxes of this folder asked for:
+
+  Nothing recorded.
+  In the menu: Network, then the list of hosts. The hosts a box asked for are there to tick.
+
+  Slurm requests of boxes that were refused:
+
+  No requests recorded.
+
+  Enter: back to the menu
 

@@ -2,6 +2,11 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## 0.4.18 (not released)
+
+- **`walls permissions` no longer shows a page after each change.** The menu is back at once, and one highlighted line below it says what was written and where: `New value slurm.max_mem = 16G written to ~/.walls/config.toml. Counts for boxes started from now on.` The next key takes the line away, and because it is below the menu nothing moves. For a list it says what was added or removed, and after a change of the hosts it adds how to start Claude again. The colour is the entry `status` of `COLORS`. A page that is read until Enter is left for what takes reading: a value walls does not take, what a box is allowed, what was refused.
+- **`walls permissions` no longer shows `walls` commands.** The lines `$ walls config set …`, "The command: …" in a question, and the commands named beside "Show the list in full" and under what a box is allowed are gone, with numbers too. After the menu, the terminal shows the lines of what was written in place of the commands. The commands are in the documentation.
+
 ## 0.4.17 (2026-12-19)
 
 - **`walls permissions` shows the result of a change on a cleared page.** Before, a choice that ran a command gave the ordinary screen back, so the result stood below whatever the terminal held already, earlier results included. Now the command and what it printed are alone on the menu's screen until Enter. A choice that prints nothing, such as No at a question, returns to the menu at once. When the menu ends, the commands that were run and what they printed are written to the terminal, as before.

@@ -168,7 +168,7 @@ walls shows the commits and files of the submodule next to those of the branch a
   ↑↓ move   Enter choose   → open   q quit
 ```
 
-The arrow keys move, Enter chooses, the right arrow opens what a row leads to, the left arrow goes back and `q` quits (the left arrow does not quit). The last line of the screen says what the keys do on the row the cursor is on. The cursor stays on its row when a list changes. The heading and the row the cursor is on are coloured, in a colour chosen for the background of your terminal (light or dark); `NO_COLOR` turns the colours off. A row that is dim cannot be chosen: it is built in, or set for all folders. The menu has the screen to itself: only the list you can act on is in sight. When you choose something that runs a command, the command and what it printed are shown on a cleared page, and Enter returns to the menu; a choice that prints nothing, such as No at a question, returns to the menu at once. After you quit, the terminal shows those commands and what they printed, and nothing of the menu. A row shows what holds now, in one column after the labels: a value, or `on` and `off` for a setting that is switched (Enter switches it, the right arrow opens its page). `(x)` marks the one of several that counts, and `[x]` an entry of a list that is ticked: a host, a folder, a variable. What a row says beside that, such as "built in", is dim. Every row with an arrow opens a page; the last line says which, on the row the cursor is on. Rows that do something else are a block of their own, below an empty line. The text at the top of a screen is a list when it has more than one paragraph. The network, for example, is one of three, and the third leads to its list:
+The arrow keys move, Enter chooses, the right arrow opens what a row leads to, the left arrow goes back and `q` quits (the left arrow does not quit). The last line of the screen says what the keys do on the row the cursor is on. The cursor stays on its row when a list changes. The heading and the row the cursor is on are coloured, in a colour chosen for the background of your terminal (light or dark); `NO_COLOR` turns the colours off. A row that is dim cannot be chosen: it is built in, or set for all folders. The menu has the screen to itself: only the list you can act on is in sight. After a change the menu is back at once, and one highlighted line below it says what was written, to which file, and that it counts for boxes started from now on; the next key takes the line away, and nothing above it moves. What takes reading (a value walls does not take, what a box is allowed, what was refused) is shown on a cleared page, and Enter returns to the menu. After you quit, the terminal shows the lines of what was written, and nothing of the menu. A row shows what holds now, in one column after the labels: a value, or `on` and `off` for a setting that is switched (Enter switches it, the right arrow opens its page). `(x)` marks the one of several that counts, and `[x]` an entry of a list that is ticked: a host, a folder, a variable. What a row says beside that, such as "built in", is dim. Every row with an arrow opens a page; the last line says which, on the row the cursor is on. Rows that do something else are a block of their own, below an empty line. The text at the top of a screen is a list when it has more than one paragraph. The network, for example, is one of three, and the third leads to its list:
 
 ```
 
@@ -197,7 +197,13 @@ The arrow keys move, Enter chooses, the right arrow opens what a row leads to, t
     [ ] zenodo.org   a box asked for it; not known to walls
 
     Add another host
-    Show the list in full (walls net list)
+    Show the list in full
+
+  ↑↓ move   Enter untick   ← back
+
+  Added files.pythonhosted.org, pypi.org to network.allow; written to ~/.walls/config.toml. Counts
+  for boxes started from now on. Quit Claude (/exit) and close its box, then start it the way you
+  did before with --continue added (claude --continue).
 ```
 
 The limits of Slurm jobs show values in their column, under the row that switches the jobs on:
@@ -248,7 +254,7 @@ Where the menu asks you to type something (a folder, a host, a number) and walls
 
 Where there is no terminal, and with `walls permissions --numbers`, the same rows are numbered and a number and Enter chooses; there a setting that is switched is a box to tick, and a row that does something has a `*`. Use `--numbers` if the arrow keys do not work in your terminal.
 
-Run it in a terminal outside the box. Everything it changes is changed by a `walls` command, which it shows before it runs it, so you can type the same later or put it in a script. A change that weakens the wall (a host or a preset on the list, no limits on the network, a folder a box can read or write, Slurm jobs on, a higher limit) is asked for first on a screen of its own, which says what it gives a box and shows the command, and you choose yes or no with the arrow keys (the cursor starts on No); taking a tick away is not asked for.
+Run it in a terminal outside the box. The menu does not show `walls` commands: everything it changes can also be changed with `walls config` and `walls net` (the sections below and the [CLI reference](cli.html)), for a script. A change that weakens the wall (a host or a preset on the list, no limits on the network, a folder a box can read or write, Slurm jobs on, a higher limit) is asked for first on a screen of its own, which says what it gives a box, and you choose yes or no with the arrow keys (the cursor starts on No); taking a tick away is not asked for.
 
 The menu changes the permissions of the folder you run it in, and of no other: every change is written for that folder. What is set for all folders (by `walls setup`, or with `--global`) and what is built in is shown dim, marked "set for all folders" or "built in", and cannot be chosen; `walls config` and `walls net` with `--global` change it. Choosing what holds already does nothing. The first change you make in a folder also puts the folder on walls' record of walled folders (`walls config walled`), as starting a box in it would; opening the menu and looking records nothing. In a folder walls starts no box in, such as your home folder, the menu says so and ends. The sections below say what each setting means; [Settings](settings.html) lists them all.
 

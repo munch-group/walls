@@ -88,9 +88,11 @@ def case(name: str, environ: dict = env):
     return wrap
 
 
-PAUSE = "Enter: back to the menu"
-#: Into the network screen and limit it (which is said, and read until Enter); then open the list and tick python.
-WALK = [[RIGHT, DOWN, DOWN, ENTER], [ENTER, RIGHT, DOWN, ENTER]]
+#: What the line below the menu says after the network was limited, and after python was allowed.
+LIMITED = "New value apptainer.network = relay"
+ALLOWED = "to network.allow; written to"
+#: Into the network screen and limit it (said in a line below the menu); then open the list and tick python.
+WALK = [[RIGHT, DOWN, DOWN, ENTER], [RIGHT, DOWN, ENTER]]
 JUNK = [b"\x1b[24;80R", b"\x1b[?1;2c", b"\x1b]11;rgb:0000/0000/0000\x07", b"\x1b[200~", b"\x1b[1;5A", b"\x1bOP"]
 
 
@@ -98,14 +100,13 @@ def walk(menu: T.Menu, send) -> tuple:
     """Send the keys with *send*, part by part, and go on to the end; whether all of it held."""
     alone = menu.screen().lstrip("\n ").startswith("Permissions for box in proj\n")                            # the menu has the screen to itself
     send(WALK[0])
-    said = menu.until(PAUSE)
-    alone = alone and "Network\n" not in said and "$ walls config set apptainer.network" in said
+    said = menu.until(LIMITED)
+    alone = alone and said.lstrip("\n ").startswith("Network\n") and "$ walls" not in said
     send(WALK[1])
     asked = menu.until("No, do not allow them")
     time.sleep(0.7)      # keys in the first half second of the question are dropped
     alone = alone and asked.lstrip("\n ").startswith("Allow the hosts of 'python'?\n")    # the question has the screen to itself
-    assert "$ walls net allow python" in menu.send(UP, ENTER, then=PAUSE)
-    menu.send(ENTER, then="> [x] python")
+    assert "> [x] python" in menu.send(UP, ENTER, then=ALLOWED)
     limited, listed = value("apptainer.network"), value("network.allow")
     menu.send(DOWN, ENTER, then="No, do not allow them")                    # conda: asked, and answered No
     time.sleep(0.7)      # keys in the first half second of the question are dropped
@@ -113,10 +114,10 @@ def walk(menu: T.Menu, send) -> tuple:
     alone = alone and hosts.lstrip("\n ").startswith("Hosts on the list\n") and "$ walls" not in hosts
     menu.send(LEFT, LEFT, then="Show what was refused")
     last = menu.send(b"q")
-    kept = "$ walls net allow python" in last and "Hosts on the list" not in last   # afterwards: what was done
+    kept = ALLOWED in " ".join(last.split()) and "Hosts on the list" not in last and "$ walls" not in last   # afterwards: what was written
     ok = limited == "relay" and "pypi.org:443" in listed and "conda" not in value("network.allow") and alone and kept
     return ok, (f"network {limited}, python on the list: {'pypi.org:443' in listed}, menu alone on its screen: "
-                f"{alone}, commands in sight afterwards: {kept}")
+                f"{alone}, what was written in sight afterwards: {kept}")
 
 
 @case("whole")
@@ -197,8 +198,8 @@ if not local:
     @case("cancel")
     def _(menu):
         """The job is cancelled while a question is open: nothing is written, and the terminal is put back."""
-        menu.send(RIGHT, DOWN, DOWN, ENTER, then=PAUSE)
-        menu.send(ENTER, RIGHT, DOWN, ENTER, then="No, do not allow them")
+        menu.send(RIGHT, DOWN, DOWN, ENTER, then=LIMITED)
+        menu.send(RIGHT, DOWN, ENTER, then="No, do not allow them")
         jobs = subprocess.run(["squeue", "-h", "-u", os.environ["USER"], "-n", "walls-menukeys", "-o", "%i"],
                               capture_output=True, text=True).stdout.split()
         assert len(jobs) == 1, f"expected one test job, found {len(jobs)}"
@@ -255,19 +256,18 @@ def in_tmux() -> None:
         tmux("send-keys", "-t", "m", f"{line}; echo ended $?", "Enter")
         first = until("Show what was refused")
         alone = first.lstrip("\n").lstrip(" ").startswith("Permissions for box in proj")
-        keys("Right", "Down", "Down", "Enter", then=PAUSE)
-        keys("Enter", "Right", "Down", "Enter", then="No, do not allow them")
+        keys("Right", "Down", "Down", "Enter", then=LIMITED)
+        keys("Right", "Down", "Enter", then="No, do not allow them")
         time.sleep(0.7)      # keys in the first half second of the question are dropped
-        keys("Up", "Enter", then=PAUSE)
-        hosts = keys("Enter", then="> [x] python")
+        hosts = keys("Up", "Enter", then="> [x] python")
         arrows = "\u2191\u2193 move" in hosts                           # the terminal in the pane is UTF-8
         limited, listed = value("apptainer.network"), value("network.allow")
         keys("Left", "Left", then="Show what was refused")
         last = keys("q", then="ended 0")
-        kept = "$ walls net allow python" in last and "Hosts on the list" not in last
+        kept = ALLOWED in " ".join(last.split()) and "Hosts on the list" not in last
         ok = limited == "relay" and "pypi.org:443" in listed and alone and kept and arrows
         said = (f"network {limited}, python on the list: {'pypi.org:443' in listed}, menu alone on its screen: {alone}, "
-                f"commands in sight afterwards: {kept}")
+                f"what was written in sight afterwards: {kept}")
     except AssertionError as exc:
         said = str(exc)[-600:]
     finally:

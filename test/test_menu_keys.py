@@ -123,11 +123,20 @@ def test_moving_ticking_and_leaving(at) -> None:
     assert "  ( ) Only the hosts on the list   (nothing yet: Claude needs the preset claude)   →\n" in net
     assert "edit the list" not in net                        # the line of keys says it, on that row
     assert net.startswith("\n  Network\n") and "Show what was refused" not in net     # only this screen
-    said = m.send(DOWN, DOWN, ENTER, then=PAUSE)                                       # narrower: no question
-    assert said.startswith("\n  $ walls config set apptainer.network -- relay\n") and "Network\n" not in said   # a page of its own
+    net = m.send(DOWN, DOWN, ENTER, then="New value apptainer.network = relay written to")   # narrower: no question
     assert cfg()["apptainer"]["network"] == "relay"
-    net = m.send(ENTER, then="> (x) Only the hosts")                                   # read; the menu again
-    assert net.startswith("\n  Network\n") and "$ walls" not in net
+    assert net.startswith("\n  Network\n") and "> (x) Only the hosts" in net          # the menu at once, no page between
+    assert "$ walls" not in net and "walls config" not in net and PAUSE not in net     # and no command
+    lines = net.rstrip("\n").splitlines()                                              # below the line of keys
+    keys_at = next(n for n, ln in enumerate(lines) if "move   Enter" in ln)
+    below = " ".join(ln.strip() for ln in lines[keys_at + 1:])
+    assert lines[keys_at + 1] == "" and "/.walls/config.toml. Counts for boxes started from now on." in below
+    assert b"\x1b[92mNew value apptainer.network = relay" in m.out                     # highlighted
+    moved = m.send(UP, then="> ( ) No network").rstrip("\n").splitlines()              # the next key takes it away,
+    assert "New value" not in "\n".join(moved) and len(moved) == keys_at + 1          # and nothing above it moves
+    assert moved[:keys_at] == [ln.replace("  > (x) Only", "    (x) Only").replace("    ( ) No network", "  > ( ) No network")
+                               for ln in lines[:keys_at]]
+    net = m.send(DOWN, then="> (x) Only the hosts")
     hosts = m.send(ENTER, then="Hosts on the list")                                    # what holds opens its list
     assert "> [ ] claude" in hosts and "  Add another host" in hosts and PAUSE not in hosts
     asked = m.send(DOWN, b" ", then="No, do not allow them")                           # space ticks as Enter does
@@ -145,17 +154,12 @@ def test_moving_ticking_and_leaving(at) -> None:
     m.send(ENTER, UP, ENTER, then="No, do not allow them")                             # typed ahead of the question:
     time.sleep(0.8)                                                                    # dropped, nothing allowed
     assert cfg()["network"]["allow"] == [] and "No, do not allow them" in m.screen()
-    said = m.send(UP, ENTER, then=PAUSE)                                               # Yes, chosen in sight
-    assert "$ walls net allow python" in said and "added to network.allow" in said
-    assert said.startswith("\n  $ walls net allow python\n")                    # a cleared page: only this change
-    assert "$ walls config set apptainer.network" not in said and "Allow the hosts" not in said
+    hosts = m.send(UP, ENTER, then="Added files.pythonhosted.org, pypi.org to network.allow; written to")   # Yes
     assert set(cfg()["network"]["allow"]) == {"pypi.org:443", "files.pythonhosted.org:443"}
-    m.send(UP, DOWN, b"x")                                                             # only Enter goes on
-    assert PAUSE in m.screen()
-    hosts = m.send(ENTER, then="> [x] python")
-    said = m.send(ENTER, then=PAUSE)                                                   # the tick taken away
-    assert "$ walls net remove python" in said and cfg()["network"]["allow"] == []
-    m.send(ENTER, then="> [ ] python")
+    assert hosts.startswith("\n  Hosts on the list\n") and "> [x] python" in hosts and "$ walls" not in hosts
+    assert "Counts for boxes started from now on. Quit Claude (/exit) and close its box" in " ".join(hosts.split())
+    said = m.send(ENTER, then="Removed files.pythonhosted.org, pypi.org from network.allow; written to")   # the tick taken away
+    assert "> [ ] python" in said and cfg()["network"]["allow"] == [] and PAUSE not in said
     m.send(UP, UP, then="> Show the list in full")                                   # up from the top: the last row
     net = m.send(LEFT, then="Network\n")
     assert "Hosts on the list" not in net
@@ -164,12 +168,12 @@ def test_moving_ticking_and_leaving(at) -> None:
     m.send(b"q")
     assert m.close(nudge=False) == 0 and m.restored()
     last = m.screen()                                                                  # once it has ended, not a moment after q
-    # after the menu, the terminal shows what was done, as commands to type again, and no menu
-    for line in ("$ walls config set apptainer.network -- relay", "$ walls net allow python",
-                 "$ walls net remove python"):
+    # after the menu, the terminal shows what was written, in order, and neither a menu nor a command
+    for line in ("New value apptainer.network = relay written to", "Added files.pythonhosted.org, pypi.org to network.allow",
+                 "Removed files.pythonhosted.org, pypi.org from network.allow"):
         assert line in last, line
-    assert "Hosts on the list" not in last and PAUSE not in last
-    assert last.index("$ walls config set") < last.index("$ walls net allow") < last.index("$ walls net remove")
+    assert "Hosts on the list" not in last and PAUSE not in last and "$ walls" not in last
+    assert last.index("New value apptainer") < last.index("Added files") < last.index("Removed files")
     assert m.out.count(b"\x1b[?1049h") == m.out.count(b"\x1b[?1049l") == 1          # the menu's screen is left once: at the end
 
 
@@ -182,7 +186,7 @@ def test_a_change_that_weakens_is_asked_on_a_screen_of_its_own(at) -> None:
     assert asked.startswith("\n  Weaken the wall of this folder?\n") and "$ walls" not in asked
     assert "Slurm jobs from a box (slurm.enabled): now off, afterwards on." in asked
     assert "This weakens the wall: boxes can submit jobs in your name" in asked
-    assert "For boxes started in this folder" in asked and "The command: walls config set slurm.enabled -- true" in asked
+    assert "For boxes started in this folder" in asked and "The command" not in asked and "walls config" not in asked
     assert "  Yes, I know what this lets a box do and that it is in my best interest.\n  > No, leave it" in asked
     assert "Where should it count?" not in asked and "Type yes" not in asked
     time.sleep(0.7)
@@ -192,10 +196,9 @@ def test_a_change_that_weakens_is_asked_on_a_screen_of_its_own(at) -> None:
     assert "Enter switch on (asked first)   → more" in back
     m.send(ENTER, then="No, leave it as it is")
     time.sleep(0.7)
-    said = m.send(UP, ENTER, then=PAUSE)
-    assert "$ walls config set slurm.enabled -- true" in said and "Type yes" not in said
+    on = m.send(UP, ENTER, then="New value slurm.enabled = on written to")
+    assert "$ walls" not in on and "Type yes" not in on and PAUSE not in on
     assert cfg()["slurm"]["enabled"] is True and cfg(everywhere=True)["slurm"]["enabled"] is False
-    on = m.send(ENTER, then="> Slurm jobs from a box")
     assert re.search(r"> Slurm jobs from a box +on +→\n", on) and "Enter switch off   → more" in on
     assert re.search(r"\n      Longest time of a job +00:15:00 +→\n", on)                  # a limit: set in, its value in the column
     m.send(LEFT, b"q")
@@ -206,9 +209,9 @@ def test_keys_sent_all_at_once_and_noise_between_them(at) -> None:
     m = at()
     m.until("Show what was refused")
     os.write(m.fd, b"".join([RIGHT, DOWN, DOWN, ENTER]))                                # a paste, or a slow line
-    m.until(PAUSE)
+    m.until("New value apptainer.network = relay")
     assert cfg()["apptainer"]["network"] == "relay"
-    os.write(m.fd, b"".join([ENTER, RIGHT, DOWN, DOWN]))
+    os.write(m.fd, b"".join([RIGHT, DOWN, DOWN]))
     m.until("> [ ] conda")
     for junk in NOISE:
         m.send(junk, UP if junk == NOISE[0] else b"")
@@ -321,14 +324,14 @@ def test_the_cursor_stays_on_its_row_and_what_holds_already_does_nothing(at) -> 
     m.send(ENTER, then="Name of the variable")
     m.send(b"LANG\r", then="No, leave it as it is")
     time.sleep(0.7)
-    m.send(UP, ENTER, then=PAUSE)
-    after = m.send(ENTER, then="[x] LANG")
+    after = m.send(UP, ENTER, then="Added LANG to shell.env_pass; written to")
+    assert "[x] LANG" in after
     assert "> Add a variable" in after                                # not the row that took its place in the list
     assert "untick" not in after and "Enter choose" in after            # the hint is of the row the cursor is on
     assert "Enter untick" in m.send(UP, then="> [x] LANG")
     m.send(LEFT, then="Show what was refused")
     last = m.send(b"q")
-    assert m.close() == 0 and "$ walls config add shell.env_pass -- LANG" in last and PAUSE not in last
+    assert m.close() == 0 and "Added LANG to shell.env_pass; written to" in last and "$ walls" not in last
 
 
 def test_in_a_narrow_terminal_rows_and_text_are_folded_not_cut(at) -> None:
@@ -363,7 +366,7 @@ def test_a_text_longer_than_the_screen_is_shown_a_screen_at_a_time(at) -> None:
     m.send(ENTER, then="> Show what a box started here is allowed")
     m.send(ENTER, then="q: enough")
     m.send(ENTER, then=PAUSE)                                                           # Enter: the next part
-    assert "(the same, with the command of the box: walls" in m.screen() and "q: enough" not in m.screen()
+    assert PAUSE in m.screen() and "q: enough" not in m.screen() and "walls --dry-run" not in m.screen()
     m.send(ENTER, then="> Show what a box started here is allowed")
     m.send(b"q")
     assert m.close(nudge=False) == 0 and m.restored()

@@ -41,23 +41,21 @@ def pictures(tmp_path: Path) -> Dict[str, str]:
     got: Dict[str, str] = {}
 
     def keep(name: str, screen: str) -> None:
-        got[name] = "\n".join(line.rstrip() for line in screen.replace(str(proj), FOLDER).splitlines()).rstrip("\n")
+        screen = screen.replace(str(proj), FOLDER).replace(str(home), "/home/you")
+        got[name] = "\n".join(line.rstrip() for line in screen.splitlines()).rstrip("\n")
 
     try:
         keep("first", m.until("Show what was refused"))
         keep("network", m.send(RIGHT, then="No network"))
-        keep("a change", m.send(DOWN, DOWN, ENTER, then=KEYS))
-        m.send(ENTER, then="Only the hosts")
+        keep("a change", m.send(DOWN, DOWN, ENTER, then="New value apptainer.network"))
         keep("hosts", m.send(RIGHT, then="Add another host"))
         keep("a question", m.send(DOWN, ENTER, then="No, do not allow them"))
         time.sleep(0.7)                                            # keys right after a question are dropped
-        m.send(UP, ENTER, then=KEYS)
-        m.send(ENTER, then="[x] python")
+        m.send(UP, ENTER, then="[x] python")
         m.send(UP, UP, UP, ENTER, then="Host to allow")            # one host of four: a preset allowed in part
         m.send(b"claude.ai\r", then="No, do not allow")
         time.sleep(0.7)
-        keep("an answer", m.send(UP, ENTER, then=KEYS))
-        keep("hosts, some allowed", m.send(ENTER, then="[-] claude"))
+        keep("hosts, some allowed", m.send(UP, ENTER, then="[-] claude"))
         keep("network, with a list", m.send(LEFT, then="No network"))
         m.send(LEFT, then="Show what was refused")
         keep("first, after changes", m.screen())
@@ -66,8 +64,7 @@ def pictures(tmp_path: Path) -> Dict[str, str]:
         m.send(b"/usr/share\r", then="No, leave it as it is")
         keep("a change that weakens", m.screen())
         time.sleep(0.7)
-        m.send(UP, ENTER, then=KEYS)
-        keep("folders, one added", m.send(ENTER, then="Add a folder a box can write"))
+        keep("folders, one added", m.send(UP, ENTER, then="Added /usr/share to mounts.ro"))
         m.send(LEFT, then="Show what was refused")
         keep("slurm", m.send(DOWN, RIGHT, then="Most CPUs"))
         keep("a switch", m.send(RIGHT, then="(x) Off"))
@@ -79,6 +76,8 @@ def pictures(tmp_path: Path) -> Dict[str, str]:
         m.send(LEFT, then="Show what was refused")
         keep("box home", m.send(DOWN, RIGHT, then="(x) On"))
         m.send(LEFT, then="Show what was refused")
+        keep("what was refused", m.send(DOWN, DOWN, DOWN, ENTER, then=KEYS))
+        m.send(ENTER, then="Show what was refused")
         m.send(b"q")
         assert m.close(nudge=False) == 0
     finally:

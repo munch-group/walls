@@ -5,9 +5,10 @@ state shows it: ``(x)`` for the one of several that counts, ``[x]`` for
 what is switched on.  Rows that do something else are a block of their
 own, each with a ``*``.  At a terminal the arrow keys move, Enter chooses,
 the right arrow opens what a row leads to and the left arrow goes back.
-The menu is drawn on the terminal's other screen, alone; what commands
-print goes to the ordinary screen, is read until Enter, and is what the
-terminal shows after the menu.
+The menu is drawn on the terminal's other screen, alone.  After a change
+one line below the menu says what was written and where; those lines are
+what the terminal shows after the menu.  What takes reading (a refusal,
+what a box is allowed) is on a cleared page until Enter.
 Without a terminal (a pipe, a script, ``TERM=dumb``) and with
 ``--numbers`` the same rows are numbered and a number and Enter chooses.
 
@@ -18,13 +19,12 @@ nothing by mistake.  A key can still be lost on a bad line; what protects
 then is the rule below, not the decoding.
 
 The menu holds no rule of its own.  Every change is made by running the
-``walls`` command that does it, which is shown first: validation, scope
-and the questions of ``walls net allow`` are the ones of the command
-line, and what the menu did can be typed again or put in a script.  What
-a change gives away comes from the table of settings (`walls.settings`);
-a change that weakens the wall is shown in full (the command, what it
-names and for which folders) and written only after the word ``yes`` was
-typed, in the terminal's ordinary mode.
+``walls`` command that does it: validation and scope are the ones of the
+command line.  The menu does not show those commands: it says what was
+changed.  What a change gives away comes from the table of settings
+(`walls.settings`); a change that weakens the wall is asked for first,
+with what it names and for which folders, and written only after a yes
+(with numbers: the word ``yes``).
 """
 
 from __future__ import annotations
@@ -33,7 +33,6 @@ import contextlib
 import io
 import os
 import select
-import shlex
 import shutil
 import signal
 import sys
@@ -49,8 +48,13 @@ from . import settings as S
 #: Returned by an action to leave the screen it was chosen on.
 BACK = object()
 
-#: Said after a change of a setting.
-FROM_NOW_ON = "  This applies to boxes started from now on."
+#: Said after a change, behind what was written and where.
+FROM_NOW_ON = "Counts for boxes started from now on."
+#: Said with it after a change of the hosts a box reaches, when boxes are limited to them.
+START_AGAIN = ("Quit Claude (/exit) and close its box, then start it the way you did before with --continue "
+               "added (claude --continue).")
+#: The most lines the line below the menu takes when it is folded.
+STATUS_LINES = 4
 
 
 
@@ -81,6 +85,7 @@ COLORS: Dict[str, Color] = {
     "off": Color(dark="2", light="2", unknown="2"),                  # a row that cannot be chosen
     "note": Color(dark="2", light="2", unknown="2"),                 # what a row says beside its label and value
     "keys": Color(dark="2", light="2", unknown="2"),                 # the line that says what the keys do
+    "status": Color(dark="92", light="32", unknown="32"),            # below the menu: what a change wrote
     "rule": Color(dark="93", light="31", unknown="33"),              # the lines around a question that stands out
 }
 
@@ -276,6 +281,8 @@ class _Mode:
     own_screen = False
     #: Whether something was said since the menu was last shown.
     said = False
+    #: What the last change wrote, shown below the menu until the next key.
+    status = ""
     #: What stands in for stdout while the menu runs with the arrow keys.
     record: Optional["_Record"] = None
 
@@ -477,29 +484,40 @@ def _invoke(args: Sequence[str]) -> bool:
     return True
 
 
-def run(args: Sequence[str], quiet: bool = False) -> bool:
-    """Run ``walls ARGS`` as the command line would, after showing it; say whether it went well.
-
-    With the arrow keys what it prints is said as the menu says its own
-    text: set in from the edge and folded to the width of the terminal.
-    """
-    if not quiet:
-        _say("  $ walls " + " ".join(shlex.quote(a) for a in args))
-    _page()
-    if not _Mode.arrows:
-        return _invoke(args)
+def done(args: Sequence[str]) -> bool:
+    """Run ``walls ARGS`` and say whether it went well; what it prints is said only when it did not."""
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         well = _invoke(args)
-    for line in out.getvalue().rstrip("\n").split("\n") if out.getvalue().strip() else []:
-        _say(line if line.startswith(" ") or not line else MARGIN + line)
+    if not well:
+        for line in out.getvalue().rstrip("\n").split("\n") if out.getvalue().strip() else ["  It was not changed."]:
+            _say(line if line.startswith(" ") or not line else MARGIN + line)
     return well
 
 
-def shown(args: Sequence[str]) -> None:
-    """Run ``walls ARGS`` after showing it, and say what it prints a screen at a time."""
-    _say("  $ walls " + " ".join(shlex.quote(a) for a in args))
-    _paged(captured(args).rstrip("\n"))
+def changed(what: str, more: str = "") -> None:
+    """Say that a change was written: *what*, the file it is in, and from when it counts.
+
+    With the arrow keys it is one line below the menu, which the next key
+    takes away, and it is kept for the ordinary screen after the menu.
+    With numbers it is said at once.
+    """
+    path = str(C.config_path())
+    home = os.path.expanduser("~")
+    if path.startswith(home + os.sep):
+        path = "~" + path[len(home):]
+    text = " ".join(filter(None, [f"{what} written to {_safe(path)}.", FROM_NOW_ON, more]))
+    if not _Mode.arrows:
+        _say(MARGIN + text)
+        return
+    _Mode.status = "\n".join(filter(None, [_Mode.status, text]))
+    if _Mode.record is not None:
+        _Mode.record.kept.append("\n".join(_fold(MARGIN + text, _width(), len(MARGIN))) + "\n")
+
+
+def shown(args: Sequence[str], title: str = "") -> None:
+    """Say what ``walls ARGS`` prints, under *title*, a screen at a time."""
+    _paged((MARGIN + title + "\n\n" if title else "") + captured(args).rstrip("\n"))
 
 
 def captured(args: Sequence[str]) -> str:
@@ -693,11 +711,11 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
                 + (("\u2192" if utf else "right") + f" {row.open_label or 'open'}   "
                    if row is not None and row.open else "")
                 + ("q quit" if top_level else ("\u2190" if utf else "left") + " " + back.lower()))
-    room = max(size.lines - len(head) - 4, 3)
-    if popup is not None and room < len(body) < size.lines - 5:      # the question whole, before all of the text
+    space = max(size.lines - len(head) - 4, 3)                       # the lines the rows have
+    if popup is not None and space < len(body) < size.lines - 5:     # the question whole, before all of the text
         keep = size.lines - 3 - len(body) - 3
         head = [*head[:named], *head[named:named + max(keep - named + 1, 0)], _paint("    ...", "keys"), ""]
-        room = len(body)
+        space = len(body)
     drawn = 0
 
     def erase() -> str:
@@ -707,6 +725,9 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
 
     def draw() -> None:
         nonlocal drawn
+        below = [ln for part in _Mode.status.split("\n") for ln in _fold(part, wide)][:STATUS_LINES] \
+            if _Mode.status and not inline else []
+        room = max(space - len(below) - 1, 3) if below else space     # below the keys, so that nothing above moves
         at = next((n for n, (_t, i) in enumerate(body) if i == cur), 0)
         top = min(max(at - room // 2, 0), max(len(body) - room, 0))
         lines = list(head)
@@ -726,6 +747,8 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
                         pieces.append([said, kind])
                 lines.append("".join(_paint(said, kind) for said, kind in pieces))
         lines += ["", *(_paint(ln, "keys") for ln in _fold(hint(), wide)[:2])]
+        if below:
+            lines += ["", *(_paint(ln, "status") for ln in below)]
         sys.stdout.write(erase() + "\n".join(MARGIN + ln if ln else ln for ln in lines) + "\n")
         sys.stdout.flush()
         drawn = len(lines)
@@ -745,6 +768,7 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
                 keys.drop(POPUP_WAIT)
                 fresh = False
             key = keys.read()
+            _Mode.status = ""                # read: the next drawing is without it
             if key in ("up", "down") and can:
                 cur = can[(can.index(cur) + (1 if key == "down" else -1)) % len(can)]
                 continue
@@ -884,32 +908,41 @@ def confirmed(reason: Optional[str]) -> bool:
 
 
 def apply(key: str, old: Any, new: Any, args: Sequence[str], what: str = "") -> None:
-    """Make one change for the current folder: ask when it weakens the wall, show the command, run it.
+    """Make one change for the current folder: ask when it weakens the wall, make it, say what was written.
 
     With the arrow keys a change that weakens is asked for on a screen of
-    its own, before anything is printed; with numbers it is shown in full
-    and takes the word ``yes``.
+    its own; with numbers it is said in full and takes the word ``yes``.
+    *args* is the ``walls`` command that makes the change; it is not shown.
     """
-    command = "walls " + " ".join(shlex.quote(a) for a in args)
     place = f"For boxes started in this folder ({_safe(_here())})."
     reason = S.loosens(key, old, new)
-    if reason and _Mode.arrows:
-        s = S.SETTINGS[key]
-        text = [f"{s.label} ({key}): now {_shown(old)}, afterwards {_shown(new)}."]
-        text += [what] if what else []
-        text += ["", (reason if reason == S.UNKNOWN else f"This weakens the wall: {reason}") + ".",
-                 s.help, "", place + " It counts from their next start.", f"The command: {command}"]
-        if not _asked("Weaken the wall of this folder?", text,
-                      "Yes, I know what this lets a box do and that it is in my best interest.",
-                      "No, leave it as it is"):
+    s = S.SETTINGS[key]
+    change = f"{s.label} ({key}): now {_shown(old)}, afterwards {_shown(new)}."
+    if _Mode.arrows:
+        text = [change, *([what] if what else []), "",
+                (reason if reason == S.UNKNOWN else f"This weakens the wall: {reason}") + ".",
+                s.help, "", place + " It counts from their next start."]
+        if reason and not _asked("Weaken the wall of this folder?", text,
+                                 "Yes, I know what this lets a box do and that it is in my best interest.",
+                                 "No, leave it as it is"):
             return
-        reason = None
-    _say("  $ " + command)
-    _say("  " + place)
-    if what:
-        _say("  " + what)
-    if confirmed(reason) and run(args, quiet=True):
-        _say(FROM_NOW_ON)
+    else:
+        _say("  " + change)
+        _say("  " + place)
+        if what:
+            _say("  " + what)
+        if not confirmed(reason):
+            return
+    if not done(args):
+        return
+    if isinstance(old, list) and isinstance(new, list):
+        more = [str(v) for v in new if v not in old]
+        fewer = [str(v) for v in old if v not in new]
+        said = " and ".join(filter(None, [f"Added {_safe(', '.join(more))} to {key}" if more else "",
+                                          f"removed {_safe(', '.join(fewer))} from {key}" if fewer else ""]))
+        changed(said[:1].upper() + said[1:] + ";" if said else f"New value {key} = {_shown(new)}")
+    else:
+        changed(f"New value {key} = {_shown(new)}")
 
 
 def _so_already() -> None:
@@ -1188,10 +1221,8 @@ def _allow(names: Sequence[str]) -> bool:
         return True
     if _Mode.arrows:
         if _allow_asked(wanted, hosts, new, mode, allow):
-            _say("  $ walls net allow " + " ".join(shlex.quote(n) for n in names))
             _allowed(names)
         return True
-    _say("  $ walls net allow " + " ".join(shlex.quote(n) for n in names))
     for name in wanted:
         _say(f"  {name}: {PR.PRESETS[name].danger}")
     for host in hosts:
@@ -1206,12 +1237,34 @@ def _allow(names: Sequence[str]) -> bool:
     return True
 
 
+def _net_changed(said: str, word: str) -> bool:
+    """Say what ``walls net allow`` or ``walls net remove`` wrote, from what it printed (*said*); False when nothing.
+
+    *word* is how the command's own line starts: ``added to`` or
+    ``removed from``.
+    """
+    lines = [line for line in said.splitlines() if line.startswith(word + " network.allow")]
+    if not lines:
+        for line in said.rstrip("\n").split("\n") if said.strip() else ["  It was not changed."]:
+            _say(line if line.startswith(" ") or not line else MARGIN + line)
+        return False
+    hosts = ", ".join(_host(h.strip()) for h in lines[0].rpartition(": ")[2].split(","))
+    mode = _network_now()[0]
+    changed(f"{word.split()[0].capitalize()} {_safe(hosts)} {word.split()[1]} network.allow;",
+            START_AGAIN if mode == "relay" else
+            "No effect yet: a box has " + ("the same network as this machine." if mode == "host" else
+                                           "no network at all."))
+    return True
+
+
 def _allowed(names: Sequence[str]) -> None:
     """Run ``walls net allow`` for what was agreed to, and say what it changed."""
-    said = captured(["net", "allow", "--yes", "--", *names])
-    for line in said.splitlines():           # the preset's own text was shown above the question
-        if line.startswith(("added to", "This applies")):
-            _say("  " + line)
+    _net_changed(captured(["net", "allow", "--yes", "--", *names]), "added to")
+
+
+def _taken_off(names: Sequence[str]) -> bool:
+    """Take presets or hosts off the list of the current folder (``walls net remove``); whether it was done."""
+    return _net_changed(captured(["net", "remove", "--", *names]), "removed from")
 
 
 def _allow_asked(wanted: Sequence[str], hosts: Sequence[str], new: Sequence[str], mode: str,
@@ -1325,7 +1378,7 @@ def hosts() -> None:
     gone: List[str] = []
 
     def take_off(entry: str) -> None:
-        if run(["net", "remove", "--", entry]) and entry not in gone:
+        if _taken_off([entry]) and entry not in gone:
             gone.append(entry)
 
     def screen() -> Any:
@@ -1353,7 +1406,7 @@ def hosts() -> None:
                             note=ALL_FOLDERS if all(e in for_all for e in preset.entries) else note,
                             quiet=state != "all",
                             act=None if all(e in for_all for e in preset.entries)
-                            else (lambda name=name: run(["net", "remove", name])) if state == "all"
+                            else (lambda name=name: _taken_off([name])) if state == "all"
                             else (lambda name=name: _allow([name]))))
             if state != "some":
                 continue
@@ -1362,7 +1415,7 @@ def hosts() -> None:
                     rows.append(Row("check", _host(entry), on=True, indent=4, note=ALL_FOLDERS))
                 elif entry in held:
                     rows.append(Row("check", _host(entry), on=True, indent=4,
-                                    act=lambda entry=entry: run(["net", "remove", "--", entry])))
+                                    act=lambda entry=entry: _taken_off([entry])))
                 else:
                     rows.append(Row("check", _host(entry), on=False, indent=4, quiet=True,
                                     note="a box asked for it" if entry in asked_of_presets else "",
@@ -1391,7 +1444,7 @@ def hosts() -> None:
         if any(not r.chosen_by for r in rows):
             text.append(ALL_FOLDERS_TEXT)
         rows += [action("Add another host", _allow_host),
-                 action("Show the list in full (walls net list)", lambda: shown(["net", "list"]))]
+                 action("Show the list in full", lambda: shown(["net", "list"]))]
         return choose("Hosts on the list", text, rows)
 
     loop(screen)
@@ -1466,16 +1519,15 @@ def allowed_now() -> None:
     start = out.find("This is a walls box.")
     told = out[start if start >= 0 else 0:].split("# command:")[0].rstrip()
     _paged("\n".join(["", "What Claude is told in a box started here:" if start >= 0 else "", "",
-                      told if told else "  walls could not work out a box for this folder.", "",
-                      "  (the same, with the command of the box: walls --dry-run)"]))
+                      told if told else "  walls could not work out a box for this folder."]))
 
 
 def refused() -> None:
     """What boxes asked for and did not get: hosts, and Slurm requests."""
-    shown(["net", "log", "--here", "--summary"])
+    shown(["net", "log", "--here", "--summary"], "Hosts that boxes of this folder asked for:")
     _say("  In the menu: Network, then the list of hosts. The hosts a box asked for are there to tick.")
     _say()
-    shown(["slurm", "log", "--refused"])
+    shown(["slurm", "log", "--refused"], "Slurm requests of boxes that were refused:")
 
 
 def _no_box_here() -> Optional[str]:
@@ -1558,6 +1610,7 @@ def main(numbers: bool = False) -> None:
         ], back="Quit")
 
     _Mode.own_screen = _Mode.said = False
+    _Mode.status = ""
     before = sys.stdout
     if _Mode.arrows:
         _Mode.record = sys.stdout = _Record(before)      # what is said on the menu's screen, for the ordinary one
