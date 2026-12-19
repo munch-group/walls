@@ -123,7 +123,7 @@ def test_moving_ticking_and_leaving(at) -> None:
     assert "  ( ) Only the hosts on the list   (nothing yet: Claude needs the preset claude)   → edit the list" in net
     assert net.startswith("Network\n") and "Show what was refused" not in net     # only this screen
     said = m.send(DOWN, DOWN, ENTER, then=PAUSE)                                       # narrower: no question
-    assert "$ walls config set apptainer.network -- relay" in said and "Network\n" not in said
+    assert said.startswith("  $ walls config set apptainer.network -- relay\n") and "Network\n" not in said   # a page of its own
     assert cfg()["apptainer"]["network"] == "relay"
     net = m.send(ENTER, then="> (x) Only the hosts")                                   # read; the menu again
     assert net.startswith("Network\n") and "$ walls" not in net
@@ -146,7 +146,8 @@ def test_moving_ticking_and_leaving(at) -> None:
     assert cfg()["network"]["allow"] == [] and "No, do not allow them" in m.screen()
     said = m.send(UP, ENTER, then=PAUSE)                                               # Yes, chosen in sight
     assert "$ walls net allow python" in said and "added to network.allow" in said
-    assert "$ walls config set apptainer.network" in said                     # what was done stays in sight
+    assert said.startswith("  $ walls net allow python\n")                    # a cleared page: only this change
+    assert "$ walls config set apptainer.network" not in said and "Allow the hosts" not in said
     assert set(cfg()["network"]["allow"]) == {"pypi.org:443", "files.pythonhosted.org:443"}
     m.send(UP, DOWN, b"x")                                                             # only Enter goes on
     assert PAUSE in m.screen()
@@ -166,7 +167,9 @@ def test_moving_ticking_and_leaving(at) -> None:
     for line in ("$ walls config set apptainer.network -- relay", "$ walls net allow python",
                  "$ walls net remove python"):
         assert line in last, line
-    assert "Hosts on the list" not in last and m.out.endswith(b"\x1b[?1049l")
+    assert "Hosts on the list" not in last and PAUSE not in last
+    assert last.index("$ walls config set") < last.index("$ walls net allow") < last.index("$ walls net remove")
+    assert m.out.count(b"\x1b[?1049h") == m.out.count(b"\x1b[?1049l") == 1          # the menu's screen is left once: at the end
 
 
 def test_a_change_that_weakens_is_asked_on_a_screen_of_its_own(at) -> None:

@@ -219,16 +219,58 @@ class _Mode:
     cursor: Dict[str, Tuple[str, int]] = {}
     #: Whether the terminal shows the menu's own screen (its alternate screen) now.
     own_screen = False
-    #: Whether something was said on the ordinary screen since the menu was last shown.
+    #: Whether something was said since the menu was last shown.
     said = False
+    #: What stands in for stdout while the menu runs with the arrow keys.
+    record: Optional["_Record"] = None
+
+
+class _Record:
+    """Stands in for stdout while the menu has the screen: it passes everything on and keeps what was said.
+
+    What a change or a command says is shown on a cleared page of the
+    menu's screen, which is gone when the menu ends.  It is kept here and
+    written to the ordinary screen then.
+    """
+
+    def __init__(self, stream: Any) -> None:
+        self.stream = stream
+        self.kept: List[str] = []
+        #: Set while a question is typed at: its line is not kept.
+        self.hold = False
+
+    def write(self, text: str) -> int:
+        written = self.stream.write(text)       # first: what the stream refuses (bytes, as click tries) is not kept
+        if _Mode.said and _Mode.own_screen and not self.hold:
+            self.kept.append(text)
+        return written
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.stream, name)
+
+
+def _aside(text: str) -> None:
+    """Write *text* to the terminal itself, where nothing is kept: a line of keys, or a cleared screen."""
+    out = _Mode.record.stream if _Mode.record is not None else sys.stdout
+    out.write(text)
+    out.flush()
 
 
 def _own_screen(on: bool) -> None:
-    """Give the menu the terminal's other screen, or give the ordinary one back with what commands printed."""
+    """Give the menu the terminal's other screen, or give the ordinary one back and write there what was said."""
     if on != _Mode.own_screen:
-        sys.stdout.write("\x1b[?1049h\x1b[H\x1b[2J" if on else "\x1b[?1049l")
-        sys.stdout.flush()
+        _aside("\x1b[?1049h\x1b[H\x1b[2J" if on else "\x1b[?1049l")
         _Mode.own_screen = on
+        if not on and _Mode.record is not None and _Mode.record.kept:
+            _aside("".join(_Mode.record.kept))
+            _Mode.record.kept.clear()
+
+
+def _page() -> None:
+    """Before something is said: on the menu's screen it gets a cleared page, as every screen of the menu has."""
+    if _Mode.own_screen and not _Mode.said:
+        _aside("\x1b[H\x1b[2J")
+    _Mode.said = True
 
 
 def _use_arrows(numbers: bool) -> bool:
@@ -296,13 +338,12 @@ def _fold(text: str, width: int, hang: int = 0, whole_words: bool = False) -> Li
 
 
 def _say(text: str = "", hang: Optional[int] = None) -> None:
-    """Say *text* on the ordinary screen, where it stays, folded to the width of the terminal.
+    """Say *text*, folded to the width of the terminal: on a cleared page of the menu's screen, or with numbers below.
 
     Lines that go on are set in like the line they belong to, or by *hang*.
     A command (``$ walls ...``) is left as it is, to copy.
     """
-    _own_screen(False)
-    _Mode.said = True
+    _page()
     width = _width()
     for line in text.split("\n"):
         if len(line) <= width or line.lstrip().startswith("$ "):
@@ -326,20 +367,17 @@ def _paged(text: str) -> None:
     if not _Mode.arrows or _Mode.keys is None or len(lines) <= room:
         _say("\n".join(lines))
         return
-    _own_screen(False)
-    _Mode.said = True
+    _page()
     for at in range(0, len(lines), room):
         click.echo("\n".join(lines[at:at + room]))
         if at + room >= len(lines):
             break
-        sys.stdout.write(_paint(f"Enter: more ({len(lines) - at - room} lines)   q: enough", dim=True))
-        sys.stdout.flush()
+        _aside(_paint(f"Enter: more ({len(lines) - at - room} lines)   q: enough", dim=True))
         with _cbreak(_Mode.keys.fd):
             key = ""
             while key not in ("enter", "down", "leave", "left", "end"):
                 key = _Mode.keys.read()
-        sys.stdout.write("\r\x1b[J")
-        sys.stdout.flush()
+        _aside("\r\x1b[J")
         if key != "enter" and key != "down":
             break
 
@@ -363,7 +401,7 @@ def run(args: Sequence[str], quiet: bool = False) -> bool:
 
     if not quiet:
         _say("  $ walls " + " ".join(shlex.quote(a) for a in args))
-        _Mode.said = True
+    _page()
     try:
         walls.main(args=list(args), prog_name="walls", standalone_mode=False)
     except click.ClickException as exc:
@@ -378,6 +416,12 @@ def run(args: Sequence[str], quiet: bool = False) -> bool:
     if list(args[:1]) == ["config"] or list(args[:2]) in (["net", "allow"], ["net", "remove"]):
         _record_here()       # a permission of this folder was changed: it is a folder boxes are started in
     return True
+
+
+def shown(args: Sequence[str]) -> None:
+    """Run ``walls ARGS`` after showing it, and say what it prints a screen at a time."""
+    _say("  $ walls " + " ".join(shlex.quote(a) for a in args))
+    _paged(captured(args).rstrip("\n"))
 
 
 def captured(args: Sequence[str]) -> str:
@@ -429,9 +473,11 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
     """One screen; the arrow keys move, Enter chooses.
 
     The menu has a screen of the terminal to itself, so only what can be
-    chosen now is in sight.  A row that does something gives the ordinary
-    screen back first: what it prints stays there, and is read until Enter
-    before the menu is shown again.  With *inline* the screen is drawn
+    chosen now is in sight.  What a row that does something says is on a
+    cleared page of that screen, and is read until Enter before the menu
+    is shown again; a row that says nothing gives the menu back at once.
+    What was said is written to the ordinary screen when the menu ends.
+    With *inline* the screen is drawn
     below what was just printed instead, for a question in the middle of a
     change.  With *popup* the rows are a question that stands out: between
     two lines of ``=``, long rows on several lines, and the cursor starts
@@ -506,12 +552,10 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
 
     with _cbreak(keys.fd):
         if not inline:
-            if _Mode.said and not _Mode.own_screen:
-                sys.stdout.write(_paint("\nEnter: back to the menu", dim=True))
-                sys.stdout.flush()
+            if _Mode.said and _Mode.own_screen:
+                _aside(_paint("\nEnter: back to the menu", dim=True))
                 while keys.read() not in ("enter", "end"):
                     pass
-                sys.stdout.write("\r\x1b[J")       # the line is taken away: what was printed stays, without it
             _Mode.said = False
             _own_screen(True)
         fresh = popup is not None
@@ -537,7 +581,7 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
                     sys.stdout.write(erase())
                     sys.stdout.flush()
                 elif can and picked is rows[cur].act and not rows[cur].quiet:
-                    _own_screen(False)       # it may print: on the ordinary screen, where it stays
+                    _aside("\x1b[H\x1b[2J")       # it may ask or print: on a page of its own
                 if key == "end":
                     _own_screen(False)
                     raise EOFError
@@ -704,7 +748,17 @@ def change(key: str, new_of: Callable[[Any], Any], args_of: Callable[[Any], List
 
 
 def _ask(text: str) -> str:
-    return click.prompt("  " + text, default="", show_default=False).strip()
+    """A typed answer to *text*; with the menu's screen the question is on a cleared page and is not kept."""
+    if _Mode.own_screen and not _Mode.said:
+        _aside("\x1b[H\x1b[2J")
+    record = _Mode.record
+    if record is not None:
+        record.hold = True
+    try:
+        return click.prompt("  " + text, default="", show_default=False).strip()
+    finally:
+        if record is not None:
+            record.hold = False
 
 
 def _checked(key: str, value: Any) -> bool:
@@ -1144,7 +1198,7 @@ def hosts() -> None:
         if any(not r.chosen_by for r in rows):
             text.append(ALL_FOLDERS_TEXT)
         rows += [action("Add another host", _allow_host),
-                 action("Show the list in full (walls net list)", lambda: run(["net", "list"]))]
+                 action("Show the list in full (walls net list)", lambda: shown(["net", "list"]))]
         return choose("Hosts on the list", text, rows)
 
     loop(screen)
@@ -1224,10 +1278,10 @@ def allowed_now() -> None:
 
 def refused() -> None:
     """What boxes asked for and did not get: hosts, and Slurm requests."""
-    run(["net", "log", "--here", "--summary"])
+    shown(["net", "log", "--here", "--summary"])
     _say("  In the menu: Network, then the list of hosts. The hosts a box asked for are there to tick.")
     _say()
-    run(["slurm", "log", "--refused"])
+    shown(["slurm", "log", "--refused"])
 
 
 def _no_box_here() -> Optional[str]:
@@ -1306,6 +1360,9 @@ def main(numbers: bool = False) -> None:
         ], back="Quit")
 
     _Mode.own_screen = _Mode.said = False
+    before = sys.stdout
+    if _Mode.arrows:
+        _Mode.record = sys.stdout = _Record(before)      # what is said on the menu's screen, for the ordinary one
     try:
         loop(screen)
     except (click.Abort, EOFError, KeyboardInterrupt):
@@ -1313,3 +1370,4 @@ def main(numbers: bool = False) -> None:
         _say()
     finally:
         _own_screen(False)
+        sys.stdout, _Mode.record = before, None

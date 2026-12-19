@@ -2,6 +2,11 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## Unreleased
+
+- **`walls permissions` shows the result of a change on a cleared page.** Before, a choice that ran a command gave the ordinary screen back, so the result stood below whatever the terminal held already, earlier results included. Now the command and what it printed are alone on the menu's screen until Enter. A choice that prints nothing, such as No at a question, returns to the menu at once. When the menu ends, the commands that were run and what they printed are written to the terminal, as before.
+- "Show the list in full" and "Show what was refused" are shown a screen at a time when they are longer than the terminal.
+
 ## 0.4.16 (2026-12-18)
 
 - **The `pathways` preset holds more databases.** Besides STRING and INDRA it now opens Reactome, GTEx, ENCODE, the Human Protein Atlas, Expression Atlas and ChEMBL (at EMBL-EBI, with its download server), PubChem and Open Targets. If you allowed `pathways` before, `walls permissions` shows it as allowed in part; ticking it allows the rest. Not reached: the data files of ENCODE and the bulk files of GTEx, which are on cloud storage, and KEGG, whose interface is free for academic use only. Every host answered a query from a box under the relay on the cluster.
