@@ -115,7 +115,7 @@ def test_moving_ticking_and_leaving(at) -> None:
     m = at()
     first = m.until("Show what was refused")
     assert first.startswith("Permissions for box in proj:\n")                                                 # alone on its screen
-    assert "> Network      same network as this machine" in first and "\x1b[1m" in m.out.decode() and "36m" not in m.out.decode()
+    assert "> Network      same network as this machine" in first and "\x1b[1;96m" in m.out.decode()
     assert "↑↓ move   Enter choose   → open   q quit" in first
     assert "  * Show what was refused" in first and "Type a number" not in first
     net = m.send(RIGHT, then="Network\n")
@@ -268,9 +268,40 @@ def test_numbers_where_keys_cannot_be_used_and_when_asked_for(at) -> None:
 def test_no_colour_when_asked(at, monkeypatch: pytest.MonkeyPatch) -> None:
     m = at(env={"NO_COLOR": "1"})
     screen = m.until("Show what was refused")
-    assert "> Network" in screen and b"\x1b[1m" not in m.out and b"\x1b[0m" not in m.out
+    assert "> Network" in screen and b"\x1b[1" not in m.out and b"\x1b[0m" not in m.out
     m.send(LEFT)
     assert m.close() == 0
+
+
+def test_the_colours_follow_the_background_of_the_terminal(at, monkeypatch: pytest.MonkeyPatch) -> None:
+    def colours(env: dict, answer: bytes = b"") -> bytes:
+        m = at(env=env)
+        if answer:
+            time.sleep(0.1)                                              # typed ahead of the question or after it
+            os.write(m.fd, answer)
+        m.until("Show what was refused")
+        m.send(b"q")
+        assert m.close() == 0 and m.restored()
+        return m.out
+
+    title, cursor = b"m" + b"Permissions for box in proj:", b"m" + b"> Network"
+    dark = colours({})                                                   # COLORFGBG of the tests: dark
+    assert b"\x1b[1;96" + title in dark and b"\x1b[1;96" + cursor in dark and b"\x1b]11;?" not in dark
+    light = colours({"COLORFGBG": "0;default;15"})
+    assert b"\x1b[1;34" + title in light and b"\x1b[1;34" + cursor in light
+    asked = colours({"COLORFGBG": ""}, b"\x1b]11;rgb:ffff/ffff/e0e0\x1b\\\x1b[?62;22c")       # the terminal says it
+    assert b"\x1b]11;?\x07\x1b[c" in asked and b"\x1b[1;34" + title in asked
+    asked = colours({"COLORFGBG": ""}, b"\x1b]11;rgb:1e/1e/2e\x07\x1b[?1;2c")
+    assert b"\x1b[1;96" + title in asked
+    unknown = colours({"COLORFGBG": ""}, b"\x1b[?1;2c")                  # a terminal that does not know the question
+    assert b"\x1b[1;36" + title in unknown
+    assert b"\x1b[1;36" + title in colours({"COLORFGBG": ""})           # and one that answers nothing
+    monkeypatch.setitem(M.COLORS, "title", M.Color(dark="38;5;208", light="35", unknown="1"))
+    assert M._paint("x", "title") == "x"                                # not styled: as it is
+    monkeypatch.setattr(M._Mode, "styled", True)
+    monkeypatch.setattr(M._Mode, "background", "dark")
+    assert M._paint("x", "title") == "\x1b[38;5;208mx\x1b[0m" and M._paint("x") == "x"
+    assert M._shade(1, 1, 0.9) == "light" and M._shade(0.1, 0.1, 0.2) == "dark"
 
 
 def test_the_cursor_stays_on_its_row_and_what_holds_already_does_nothing(at) -> None:

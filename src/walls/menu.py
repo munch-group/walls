@@ -52,6 +52,40 @@ BACK = object()
 #: Said after a change of a setting.
 FROM_NOW_ON = "  This applies to boxes started from now on."
 
+
+
+@dataclass(frozen=True)
+class Color:
+    """How one kind of text of the menu is drawn, by the background of the terminal.
+
+    Each value holds SGR parameters, the part between ``ESC [`` and ``m``:
+    ``"1;34"`` is bold blue, ``"38;5;208"`` a colour of the 256, ``""`` the
+    terminal's own text colour.
+    """
+
+    #: On a dark background.
+    dark: str
+    #: On a light background.
+    light: str
+    #: Where the background could not be found out: a colour that can be read on both.
+    unknown: str
+
+
+#: The colours of the menu, by what is drawn. Change them here. The defaults are of the 16 colours every
+#: terminal has and draws from its own theme.
+COLORS: Dict[str, Color] = {
+    "title": Color(dark="1;96", light="1;34", unknown="1;36"),      # the heading of a screen
+    "text": Color(dark="", light="", unknown=""),                    # the paragraphs under it
+    "row": Color(dark="", light="", unknown=""),                     # a row that can be chosen
+    "cursor": Color(dark="1;96", light="1;34", unknown="1;36"),     # the row the cursor is on
+    "off": Color(dark="2", light="2", unknown="2"),                  # a row that cannot be chosen
+    "keys": Color(dark="2", light="2", unknown="2"),                 # the line that says what the keys do
+    "rule": Color(dark="93", light="31", unknown="33"),              # the lines around a question that stands out
+}
+
+#: How long the terminal is given to say what its background is, in seconds.
+BACKGROUND_WAIT = 0.3
+
 #: How long the rest of an escape sequence is waited for, in seconds.
 ESC_WAIT = 0.15
 #: Seconds after a question that stands out is shown in which keys are dropped:
@@ -213,8 +247,10 @@ class _Mode:
     """How the screens are shown in this run."""
 
     arrows = False
-    #: Whether the row the cursor is on is bold and rows that cannot be chosen are dim (the text's own colour).
+    #: Whether the menu is drawn in the colours of `COLORS` (not with ``NO_COLOR``).
     styled = False
+    #: The terminal's background: ``dark``, ``light`` or ``unknown``; it chooses the column of `COLORS`.
+    background = "unknown"
     keys: Optional[Keys] = None
     cursor: Dict[str, Tuple[str, int]] = {}
     #: Whether the terminal shows the menu's own screen (its alternate screen) now.
@@ -372,7 +408,7 @@ def _paged(text: str) -> None:
         click.echo("\n".join(lines[at:at + room]))
         if at + room >= len(lines):
             break
-        _aside(_paint(f"Enter: more ({len(lines) - at - room} lines)   q: enough", dim=True))
+        _aside(_paint(f"Enter: more ({len(lines) - at - room} lines)   q: enough", "keys"))
         with _cbreak(_Mode.keys.fd):
             key = ""
             while key not in ("enter", "down", "leave", "left", "end"):
@@ -432,11 +468,50 @@ def captured(args: Sequence[str]) -> str:
     return out.getvalue()
 
 
-def _paint(text: str, bold: bool = False, dim: bool = False) -> str:
-    """*text* in the terminal's own colour: bold, dim or as it is."""
-    if not _Mode.styled or not (bold or dim):
-        return text
-    return f"\x1b[{'1' if bold else '2'}m{text}\x1b[0m"
+def _paint(text: str, kind: str = "text") -> str:
+    """*text* in the colour `COLORS` has for its *kind*, on the background the terminal has."""
+    code = getattr(COLORS[kind], _Mode.background) if _Mode.styled else ""
+    return f"\x1b[{code}m{text}\x1b[0m" if code else text
+
+
+def _shade(red: float, green: float, blue: float) -> str:
+    """``light`` or ``dark`` for a colour given as parts between 0 and 1, by how bright the eye finds it."""
+    return "light" if 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.5 else "dark"
+
+
+def _background(keys: Keys) -> str:
+    """Whether the terminal's background is ``dark`` or ``light``; ``unknown`` when it cannot be found out.
+
+    ``COLORFGBG`` says it where the terminal sets it.  Otherwise the
+    terminal is asked for its background colour, and right after for what
+    kind of terminal it is: every terminal answers the second, so one that
+    does not know the first question is not waited for.  Keys typed
+    meanwhile are kept.
+    """
+    import re
+    import time
+
+    last = os.environ.get("COLORFGBG", "").rpartition(";")[2]
+    if last.isascii() and last.isdigit():
+        return "light" if int(last) in (7, 9, 10, 11, 12, 13, 14, 15) else "dark"
+    answer = re.compile(rb"\x1b\]11;rgba?:([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})[^\x07\x1b]*(?:\x07|\x1b\\)")
+    kind = re.compile(rb"\x1b\[\?[0-9;]*c")
+    got = keys.buf
+    with _cbreak(keys.fd):
+        sys.stdout.write("\x1b]11;?\x07\x1b[c")
+        sys.stdout.flush()
+        end = time.monotonic() + BACKGROUND_WAIT
+        while not kind.search(got):
+            ready, _, _ = select.select([keys.fd], [], [], max(end - time.monotonic(), 0))
+            data = os.read(keys.fd, 256) if ready else b""
+            if not data:
+                break
+            got += data
+    found = answer.search(got)
+    keys.buf = kind.sub(b"", answer.sub(b"", got))
+    if not found:
+        return "unknown"
+    return _shade(*(int(part, 16) / (16 ** len(part) - 1) for part in found.groups()))
 
 
 def _body(rows: Sequence[Row]) -> List[Tuple[str, Optional[int], int]]:
@@ -488,7 +563,7 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
     size = shutil.get_terminal_size()
     wide = _width()
     utf = "utf" in (sys.stdout.encoding or "").lower()
-    head = ["", _paint(title[:wide], bold=True)] if inline else [_paint(title[:wide], bold=True)]
+    head = ["", _paint(title[:wide], "title")] if inline else [_paint(title[:wide], "title")]
     if popup is not None:
         head.append("")
     for paragraph in text:
@@ -523,7 +598,7 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
     room = max(size.lines - len(head) - 4, 3)
     if popup is not None and room < len(body) < size.lines - 5:      # the question whole, before all of the text
         keep = size.lines - 3 - len(body) - 3
-        head = [head[0], *head[1:1 + keep], _paint("    ...", dim=True), ""]
+        head = [head[0], *head[1:1 + keep], _paint("    ...", "keys"), ""]
         room = len(body)
     drawn = 0
 
@@ -539,13 +614,13 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
         lines = list(head)
         for n, (said, i) in enumerate(body[top:top + room], top):
             if (n == top and top > 0) or (n == top + room - 1 and n < len(body) - 1):
-                lines.append(_paint("    ...", dim=True))
+                lines.append(_paint("    ...", "keys"))
             elif i is None:
-                lines.append(_paint(said) if said else "")
+                lines.append(_paint(said, "rule" if popup is not None else "text") if said else "")
             else:
-                lines.append(_paint((("> " if i == cur and n not in more else "  ") + said)[:wide], bold=i == cur,
-                                    dim=not rows[i].chosen_by))
-        lines += ["", *(_paint(ln, dim=True) for ln in _fold(hint(), wide)[:2])]
+                lines.append(_paint((("> " if i == cur and n not in more else "  ") + said)[:wide],
+                                    "cursor" if i == cur else "row" if rows[i].chosen_by else "off"))
+        lines += ["", *(_paint(ln, "keys") for ln in _fold(hint(), wide)[:2])]
         sys.stdout.write(erase() + "\n".join(lines) + "\n")
         sys.stdout.flush()
         drawn = len(lines)
@@ -553,7 +628,7 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
     with _cbreak(keys.fd):
         if not inline:
             if _Mode.said and _Mode.own_screen:
-                _aside(_paint("\nEnter: back to the menu", dim=True))
+                _aside(_paint("\nEnter: back to the menu", "keys"))
                 while keys.read() not in ("enter", "end"):
                     pass
             _Mode.said = False
@@ -1334,6 +1409,7 @@ def main(numbers: bool = False) -> None:
     _Mode.arrows = _use_arrows(numbers)
     _Mode.styled = _Mode.arrows and not os.environ.get("NO_COLOR")
     _Mode.keys = Keys(sys.stdin.fileno()) if _Mode.arrows else None
+    _Mode.background = _background(_Mode.keys) if _Mode.styled and _Mode.keys is not None else "unknown"
     _Mode.cursor = {}
 
     def screen() -> Any:

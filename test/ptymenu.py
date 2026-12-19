@@ -173,7 +173,7 @@ def local(walls_home: str, cwd: str, *args: str, home: Optional[str] = None, ter
     src = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
     more = env or {}
     env = dict(os.environ, WALLS_HOME=walls_home, PYTHONPATH=src, TERM=term, LANG="C.UTF-8", LC_ALL="C.UTF-8",
-               PYTHONIOENCODING="utf-8")
+               PYTHONIOENCODING="utf-8", COLORFGBG="15;0")      # a dark background, said without a question
     if home:
         env["HOME"] = home
     env.pop("NO_COLOR", None)
