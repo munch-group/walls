@@ -370,3 +370,25 @@ def test_a_text_longer_than_the_screen_is_shown_a_screen_at_a_time(at) -> None:
     m.send(ENTER, then="> Show what a box started here is allowed")
     m.send(b"q")
     assert m.close(nudge=False) == 0 and m.restored()
+
+
+def test_a_long_host_name_does_not_push_the_columns_apart(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rows with a value make the column of labels; a row with a note alone has it right after its own label."""
+    monkeypatch.setattr(M._Mode, "arrows", True)
+    all_folders = "set for all folders"
+    rows = [M.Row("check", "claude", on=True, value="Claude Code itself", note=all_folders),
+            M.Row("check", "python", on=True, value="Python packages (PyPI)", note=all_folders),
+            M.Row("check", "conda", on=True, value="conda packages (conda-forge, bioconda, Anaconda's own)", note=all_folders),
+            M.Row("check", "github", value="GitHub: download, and upload", note="a box asked for it", act=lambda: None),
+            M.Row("check", "literature", value="Papers: PubMed, Europe PMC, preprints, citations", act=lambda: None),
+            M.Row("check", "http-intake.logs.us5.datadoghq.com", note="a box asked for it; not known to walls",
+                  act=lambda: None)]
+    lines = ["".join(text for text, _kind in parts) for parts, _i, _hang in M._body(rows, 95)]
+    assert all(len(parts) > 1 for parts, _i, _hang in M._body(rows, 95))                  # no row is folded
+    assert len({line.index(word) for line, word in zip(lines, ("Claude Code", "Python pack", "conda pack", "GitHub:",
+                                                               "Papers:"))}) == 1          # the values in one column
+    assert len({line.index(word) for line, word in zip(lines[:4], (all_folders,) * 3 + ("a box asked",))}) == 1
+    assert lines[5] == "[ ] http-intake.logs.us5.datadoghq.com   a box asked for it; not known to walls"
+    assert max(len(line) for line in lines) <= 95
+    narrow = M._body(rows, 70)                    # too narrow for all: the two longest rows are folded,
+    assert [len(parts) for parts, _i, _hang in narrow] == [3, 3, 1, 3, 2, 1]             # the others stay in columns

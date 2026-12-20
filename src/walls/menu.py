@@ -586,7 +586,10 @@ def _body(rows: Sequence[Row], width: Optional[int] = None) -> List[Line]:
     empty line.  With *width* (the arrow keys) what a row says after its
     label, its value and its note, starts in one column for all rows of
     the screen, and so do the arrows; a row that is too long for that is
-    one piece, to be folded.  Without (numbers) every row is one piece.
+    one piece, to be folded.  Where rows have values, their labels make
+    the column: a row with a note alone and a longer label (a long host
+    name) has its note right after the label and widens nothing.
+    Without (numbers) every row is one piece.
     """
     marked = any(r.mark for r in rows)
     arrow = "\u2192" if "utf" in (getattr(sys.stdout, "encoding", "") or "").lower() else "->"
@@ -602,24 +605,34 @@ def _body(rows: Sequence[Row], width: Optional[int] = None) -> List[Line]:
     loose = set(range(len(rows))) if width is None else set(range(len(rows))) - set(state)
     label_end = values_end = arrows_at = 0
 
+    def label_width(i: int) -> int:
+        """How wide the label of an aligned row is drawn: to the column, or its own length when that is more."""
+        return max(label_end, len(left[i]))
+
     def end(i: int) -> int:
         """Where the words of an aligned row end."""
         if i not in second:
             return len(left[i])
-        at = label_end + 3
+        at = label_width(i) + 3
         if value[i] and note[i]:
             return at + values_end + 3 + len(note[i])
         return at + len(value[i] or note[i])
 
+    def own(i: int) -> int:
+        """How long a row is by itself: the longest one is taken out first."""
+        return len(left[i]) + len(value[i]) + len(note[i])
+
     for _again in range(len(rows) + 1):     # a row that does not fit is taken out, and the columns are laid again
-        label_end = max((len(left[i]) for i in second if i not in loose), default=0)
-        values_end = max((len(value[i]) for i in second if i not in loose and note[i]), default=0)
+        aligned = [i for i in second if i not in loose]
+        column = [i for i in aligned if value[i]] or aligned      # the labels of rows with a value make the column
+        label_end = max((len(left[i]) for i in column), default=0)
+        values_end = max((len(value[i]) for i in aligned if note[i]), default=0)
         arrows_at = max((end(i) for i in state if i not in loose and rows[i].open), default=0) + 3
         over = [i for i in state if i not in loose
                 and (arrows_at + len(arrow) if rows[i].open else end(i)) > (width or 0)]
         if not over:
             break
-        loose.add(max(over, key=end))
+        loose.add(max(over, key=own))
     out: List[Line] = []
     before: Optional[bool] = None
     for i, r in enumerate(rows):
@@ -634,7 +647,7 @@ def _body(rows: Sequence[Row], width: Optional[int] = None) -> List[Line]:
                 said += f"   {arrow}".replace(" ", "\xa0")
             out.append(([(said, "main")], i, hang[i]))
             continue
-        parts = [(left[i].ljust(label_end + 3) if i in second else left[i], "main")]
+        parts = [(left[i].ljust(label_width(i) + 3) if i in second else left[i], "main")]
         if value[i]:
             parts.append((value[i].ljust(values_end + 3) if note[i] else value[i], "main"))
         if note[i]:
