@@ -148,7 +148,7 @@ walls push --setup git@github.com:you/project.git
 walls push main
 ```
 
-The repository has to be empty. One made with a README, a licence or a `.gitignore` already has a commit that your branch does not build on, and the push is refused until you merge that commit in the box (or delete the repository and make it empty). If you run `walls push --setup` before the repository exists, walls says that it could not fetch, what git said, and the `gh repo create` line for that address; make the repository and run the same command again. it arrives as a new branch.
+The repository has to be empty. One made with a README, a licence or a `.gitignore` already has a commit that your branch does not build on, and the push is refused until you merge that commit in the box (or delete the repository and make it empty). If you run `walls push --setup` before the repository exists, walls says that it could not fetch, what git said, and the `gh repo create` line for that address; make the repository and run the same command again. The first push arrives as a new branch.
 
 To push somewhere else from then on, run `walls push --setup NEW-URL` again. walls names the address the folder pushes to now and asks before it changes it. The next push is compared with the new repository alone. The same goes for a submodule (`--setup NEW-URL --submodule PATH`).
 
