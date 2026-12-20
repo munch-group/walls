@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import signal
@@ -392,3 +393,31 @@ def test_a_long_host_name_does_not_push_the_columns_apart(monkeypatch: pytest.Mo
     assert max(len(line) for line in lines) <= 95
     narrow = M._body(rows, 70)                    # too narrow for all: the two longest rows are folded,
     assert [len(parts) for parts, _i, _hang in narrow] == [3, 3, 1, 3, 2, 1]             # the others stay in columns
+
+
+def test_hosts_a_box_asked_for_are_a_list_of_their_own_below_the_others(at) -> None:
+    from walls import relay as R
+
+    proj = Path(os.environ["WALLS_HOME"]).parents[1] / "shared" / "proj"
+    log = R.log_path()
+    log.parent.mkdir(parents=True)
+    long = "a-very-long-name-of-a-host-that-a-box-asked-for.logs.us5.example.com"
+    log.write_text("".join(json.dumps({"time": "t", "folder": C.folder_key(proj), "target": t + ":443", "status": 403,
+                                       "reason": R.NOT_LISTED}) + "\n" for t in (long, "zenodo.org")))
+    m = at()
+    m.until("Show what was refused")
+    hosts = m.send(RIGHT, DOWN, DOWN, RIGHT, then="Add another host")
+    block = f"\n\n    {M.ASKED_HEADING}\n    [ ] {long}\n    [ ] zenodo.org\n\n    Add another host\n"
+    assert block in hosts and "not known to walls" not in hosts            # the names alone, as long as they are
+    assert hosts.index("[ ] pathways") < hosts.index(M.ASKED_HEADING)
+    assert b"\x1b[1m  " + M.ASKED_HEADING.encode() in m.out                 # the heading stands out
+    for _ in range(8):
+        m.send(DOWN)
+    asked = m.send(ENTER, then="No, do not allow zenodo.org")              # the heading is passed over by the cursor
+    time.sleep(0.7)
+    after = m.send(UP, ENTER, then="Added zenodo.org to network.allow")
+    assert after.index("[x] zenodo.org") < after.index(M.ASKED_HEADING)    # allowed: in the list above
+    assert "zenodo.org" not in after.split(M.ASKED_HEADING)[1].split("Add another host")[0]
+    assert "added by hand" in after
+    m.send(LEFT, LEFT, b"q")
+    assert m.close() == 0

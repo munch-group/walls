@@ -15,6 +15,7 @@ from walls import presets as PR
 from walls import relay as R
 from walls import settings as S
 from walls import walled as W
+from walls import menu as menu_module
 from walls.cli import walls
 
 
@@ -204,7 +205,7 @@ def test_a_host_is_typed_checked_and_takes_the_word(env: dict) -> None:
 
 def test_hosts_a_box_asked_for_are_rows_to_tick_and_take_the_word(env: dict) -> None:
     CliRunner().invoke(walls, ["config", "set", "apptainer.network", "relay", "--global"])
-    assert "a box asked for it" not in hosts().output
+    assert "a box asked for it" not in hosts().output and menu_module.ASKED_HEADING not in hosts().output
     log = R.log_path()
     log.parent.mkdir(parents=True)
     rows = ["pypi.org:443", "api.anthropic.com.evil.example:443", "\x1b]0;title\x07.example:443", "127.0.0.1:8888",
@@ -219,9 +220,13 @@ def test_hosts_a_box_asked_for_are_rows_to_tick_and_take_the_word(env: dict) -> 
     out = hosts().output
     assert "elsewhere.example" not in out                               # what a box of another folder asked for
     assert "\x1b" not in out and "\x07" not in out
-    asked = [ln for ln in chosen(out) if "a box asked for it; not known to walls" in ln]
-    assert [ln.split("] ")[1].split()[0] for ln in asked] == ["api.anthropic.com.evil.example", "zenodo.org"]
-    assert all("[ ]" in ln for ln in asked)
+    # a list of its own, under a heading and below the others; the rows are the names alone
+    assert re.search(r"\n\n +" + re.escape(menu_module.ASKED_HEADING) + r"\n", out)       # an empty line above it
+    main, _, below = out.partition(menu_module.ASKED_HEADING + "\n")
+    asked = chosen(below.split("\n\n")[0])
+    assert [ln.split("] ")[1] for ln in asked] == ["api.anthropic.com.evil.example", "zenodo.org"]
+    assert all("[ ]" in ln for ln in asked) and "not known to walls" not in out
+    assert "pathways" in main and "zenodo.org" not in main and "Add another host" in below
     # only what 'walls net allow' takes, and only what was refused for not being on the list
     for never in ("127.0.0.1", "8080", "login1", "other.example"):
         assert never not in out, never
@@ -234,12 +239,15 @@ def test_hosts_a_box_asked_for_are_rows_to_tick_and_take_the_word(env: dict) -> 
     assert allow() == []
     out = hosts(row, "yes")
     assert allow() == ["zenodo.org:443"] and "[x] zenodo.org   added by hand" in out.output
+    after = hosts().output                                              # allowed: in the list above, no longer below
+    assert after.index("[x] zenodo.org   added by hand") < after.index(menu_module.ASKED_HEADING)
+    assert "zenodo.org" not in after.split(menu_module.ASKED_HEADING)[1]
     assert "Added zenodo.org to network.allow; written to" in out.output
     # many names do not push the rest off the screen
     log.write_text("".join(json.dumps({"time": "t", "folder": here, "target": f"h{i:03}.example:443", "status": 403,
                                        "reason": R.NOT_LISTED}) + "\n" for i in range(40)))
     out = hosts().output
-    assert out.count("a box asked for it; not known") == 15 and "25 more hosts were asked for" in out
+    assert len(re.findall(r"\[ \] h\d\d\d\.example\n", out)) == 15 and "25 more hosts were asked for" in out
     # the first screen's action shows the same as the command, and says where to tick
     out = menu(MAIN["refused"], "0").output
     assert "Hosts that boxes of this folder asked for:" in out and "the list of hosts" in out and "Slurm requests of boxes that were refused:" in out and "$ walls" not in out

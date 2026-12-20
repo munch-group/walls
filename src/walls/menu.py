@@ -53,6 +53,8 @@ FROM_NOW_ON = "Counts for boxes started from now on."
 #: Said with it after a change of the hosts a box reaches, when boxes are limited to them.
 START_AGAIN = ("Quit Claude (/exit) and close its box, then start it the way you did before with --continue "
                "added (claude --continue).")
+#: Above the hosts that boxes asked for and that are in no preset, on the list of hosts.
+ASKED_HEADING = "A box asked for these; walls does not know them:"
 #: The most lines the line below the menu takes when it is folded.
 STATUS_LINES = 4
 
@@ -83,6 +85,7 @@ COLORS: Dict[str, Color] = {
     "row": Color(dark="", light="", unknown=""),                     # a row that can be chosen
     "cursor": Color(dark="1;96", light="1;34", unknown="1;36"),     # the row the cursor is on
     "off": Color(dark="2", light="2", unknown="2"),                  # a row that cannot be chosen
+    "heading": Color(dark="1", light="1", unknown="1"),              # the words above a list of its own among the rows
     "note": Color(dark="2", light="2", unknown="2"),                 # what a row says beside its label and value
     "keys": Color(dark="2", light="2", unknown="2"),                 # the line that says what the keys do
     "status": Color(dark="92", light="32", unknown="32"),            # below the menu: what a change wrote
@@ -134,7 +137,9 @@ class Row:
         ``radio`` (one of several counts), ``check`` (an entry of a list,
         ticked or not), ``switch`` (a setting that is on or off, said as
         its value), ``nav`` (leads to another screen), ``action`` (does
-        something else) or ``text`` (cannot be chosen).
+        something else), ``heading`` (the words above a list of its own
+        among the rows; it has an empty line above it and cannot be
+        chosen) or ``text`` (cannot be chosen).
     label
         What it says.
     act
@@ -595,7 +600,8 @@ def _body(rows: Sequence[Row], width: Optional[int] = None) -> List[Line]:
     arrow = "\u2192" if "utf" in (getattr(sys.stdout, "encoding", "") or "").lower() else "->"
     state = [i for i, r in enumerate(rows) if r.kind != "action"]
     # with numbers a row that does something has a star; with the arrow keys the empty line above sets it apart
-    left = {i: (("* " if width is None else "") if r.kind == "action" else " " * r.indent + ((r.mark or "   ") + " " if marked else ""))
+    left = {i: (("* " if width is None else "") if r.kind == "action" else "" if r.kind == "heading"
+                else " " * r.indent + ((r.mark or "   ") + " " if marked else ""))
             for i, r in enumerate(rows)}
     hang = {i: len(text) for i, text in left.items()}
     left = {i: text + _safe(rows[i].label) for i, text in left.items()}
@@ -637,7 +643,7 @@ def _body(rows: Sequence[Row], width: Optional[int] = None) -> List[Line]:
     before: Optional[bool] = None
     for i, r in enumerate(rows):
         apart = r.kind == "action"
-        if before is not None and apart != before:
+        if before is not None and (apart != before or r.kind == "heading"):
             out.append(([], None, 0))
         before = apart
         if i in loose:
@@ -750,7 +756,8 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
             elif i is None:
                 lines.append("".join(_paint(said, kind) for said, kind in parts))
             else:
-                main = "cursor" if i == cur else "row" if rows[i].chosen_by else "off"
+                main = ("cursor" if i == cur else "heading" if rows[i].kind == "heading"
+                        else "row" if rows[i].chosen_by else "off")
                 pieces = [["> " if i == cur and n not in more else "  ", main]]
                 for said, kind in parts:             # pieces of one colour are painted as one
                     kind = main if kind == "main" or main == "off" else kind
@@ -1444,12 +1451,13 @@ def hosts() -> None:
                 rows.append(Row("check", _host(entry), on=False, note="removed just now", quiet=True,
                                 act=lambda entry=entry: _allow([entry])))
         new = [entry for entry in asked if entry not in gone]
+        if new:                              # a list of its own below the others: once ticked, a host is in the one above
+            rows.append(Row("heading", ASKED_HEADING))
         for entry in new[:ASKED_MAX]:
-            rows.append(Row("check", _host(entry), on=False, note="a box asked for it; not known to walls", quiet=True,
-                            act=lambda entry=entry: _allow([entry])))
+            rows.append(Row("check", _host(entry), on=False, quiet=True, act=lambda entry=entry: _allow([entry])))
         if new:
-            text.append("Hosts a box of this folder asked for are listed without a tick. Claude can be misled "
-                        "by text it reads "
+            text.append("Hosts a box of this folder asked for that walls does not know are in a list of their own, "
+                        "below the others. Claude can be misled by text it reads "
                         "(a web page, a README, a package): before you tick one, check that you know the site, "
                         "that it is spelled right and why the work needs it.")
         if len(new) > ASKED_MAX:

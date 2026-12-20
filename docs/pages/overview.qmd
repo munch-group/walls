@@ -215,7 +215,9 @@ The arrow keys move, Enter chooses, the right arrow opens what a row leads to, t
     [x] python       Python packages (PyPI)
     [x] conda        conda packages (conda-forge, bioconda, Anaconda's own)
     [ ] github       GitHub: download, and upload
-    [ ] zenodo.org   a box asked for it; not known to walls
+
+    A box asked for these; walls does not know them:
+    [ ] zenodo.org
 
     Add another host
     Show the list in full
@@ -269,7 +271,7 @@ Before a host or a preset is allowed, the menu asks on a screen of its own. It s
   ============================================================================
 ```
 
-A host that a box asked for and did not get is listed there without a tick, so you do not have to copy its name. Claude chose that name, and Claude can be misled by text it reads: tick it only when you know the site, it is spelled right and the work needs it.
+A host that a box asked for and did not get, and that is in no preset, is in a list of its own below the others, without a tick, so you do not have to copy its name. Once you tick it, it is in the list above, marked "added by hand". Claude chose that name, and Claude can be misled by text it reads: tick it only when you know the site, it is spelled right and the work needs it.
 
 Where the menu asks you to type something (a folder, a host, a number) and walls does not take what you typed, it says why and asks again; Enter alone cancels. Text is folded to the width of your terminal (at most 100 characters), and a text longer than the screen is shown a screen at a time: Enter for the next part, `q` for enough.
 
