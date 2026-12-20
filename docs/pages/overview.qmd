@@ -150,6 +150,20 @@ walls push main
 
 The repository has to be empty. One made with a README, a licence or a `.gitignore` already has a commit that your branch does not build on, and the push is refused until you merge that commit in the box (or delete the repository and make it empty). If you run `walls push --setup` before the repository exists, walls says that it could not fetch, what git said, and the `gh repo create` line for that address; make the repository and run the same command again. The first push arrives as a new branch.
 
+To get what others pushed, do not run `git fetch` or `git pull` in the walled folder on the host either. Use `walls pull`:
+
+```bash
+walls pull main          # on the host, in the top folder of the repository; without a name: the default branch
+```
+
+The push clone fetches from the repository with your own keys and login, and walls writes the commits your branch lacks to the file `walls-pull.bundle` in the folder. It then prints the line to run in the box, for example:
+
+```bash
+git fetch walls-pull.bundle +refs/remotes/origin/main:refs/remotes/origin/main && git merge origin/main && rm walls-pull.bundle
+```
+
+The box needs neither the network nor a login for this, so it also works for a private repository. `walls pull` needs the push clone, so run `walls push --setup URL` once first. It does not bring the commits of submodules, and it does not merge for you: the merge is made in the box, where a conflict can be solved.
+
 To push somewhere else from then on, run `walls push --setup NEW-URL` again. walls names the address the folder pushes to now and asks before it changes it. The next push is compared with the new repository alone. The same goes for a submodule (`--setup NEW-URL --submodule PATH`).
 
 ### Submodules

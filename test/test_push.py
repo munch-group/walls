@@ -782,3 +782,54 @@ def test_the_hint_for_github_names_the_command_and_only_when_the_repository_is_n
     assert U.not_there_hint("git@github.com:me/x.git", "ssh: connect to host github.com port 22: timed out") == ""
     assert U.not_there_hint("git@github.com:me/x.git", "Permission denied (publickey).") == ""
     assert "gh repo create" not in U.not_there_hint("git@gitlab.com:me/x.git", gone)
+
+
+def test_pull_hands_the_remote_s_commits_to_the_folder_as_a_file(env: dict) -> None:
+    walled, remote, tmp = env["walled"], env["remote"], env["tmp"]
+    with pytest.raises(U.PushError, match="no push clone for this folder yet"):
+        U.pull(walled)
+    U.setup(walled, str(remote))
+    nothing = U.pull(walled)                                          # the default branch; the folder has all of it
+    assert nothing.branch == "main" and nothing.path is None and not (walled / U.BUNDLE).exists()
+    other = tmp / "other"                                             # somebody else pushes two commits
+    git(tmp, "clone", "--quiet", str(remote), str(other))
+    commit(other, "theirs", "1")
+    tip = commit(other, "theirs2", "2")
+    git(other, "push", "--quiet", "origin", "main")
+    mine = commit(walled, "mine", "3")                                # and the box went on meanwhile
+    (walled / U.BUNDLE).symlink_to(tmp / "outside")                   # a link a box made is not written through
+    (walled / ".git" / "hooks" / "post-merge").write_text("#!/bin/sh\ntouch " + str(tmp / "hook-ran") + "\n")
+    (walled / ".git" / "hooks" / "post-merge").chmod(0o755)
+    got = U.pull(walled, "main")
+    assert got.remote_tip == tip and got.have == mine and got.commits == 2
+    assert got.path == walled / U.BUNDLE and not got.path.is_symlink() and not (tmp / "outside").exists()
+    assert not (tmp / "hook-ran").exists()                            # git was not run in the folder
+    assert not list((env["tmp"] / "wallshome" / "push").glob("*.bundle"))      # no file left beside the clones
+    # in the box: the file holds only what the folder lacks, and fetching from it brings the branch
+    assert got.path.stat().st_size < 2000
+    git(walled, "fetch", "--quiet", U.BUNDLE, "+refs/remotes/origin/main:refs/remotes/origin/main")
+    git(walled, "merge", "--quiet", "-m", "merge", "origin/main")
+    assert (walled / "theirs2").read_text() == "2" and (walled / "mine").is_file()
+    with pytest.raises(U.PushError, match="has no branch nosuch"):
+        U.pull(walled, "nosuch")
+
+
+def test_pull_of_a_branch_the_folder_does_not_have_is_its_whole_history(env: dict) -> None:
+    walled, remote, tmp = env["walled"], env["remote"], env["tmp"]
+    other = tmp / "other"
+    git(tmp, "clone", "--quiet", str(remote), str(other))
+    git(other, "checkout", "--quiet", "-b", "feature")
+    tip = commit(other, "new", "n")
+    git(other, "push", "--quiet", "origin", "feature")
+    U.setup(walled, str(remote))
+    got = U.pull(walled, "feature")
+    assert got.have is None and got.commits == 2 and got.remote_tip == tip
+    out = CliRunner().invoke(walls, ["pull", "feature", "--folder", str(walled)])
+    assert out.exit_code == 0, out.output
+    assert f"Written: {walled / U.BUNDLE}" in out.output and "so all of its history" in out.output
+    assert ("    git fetch walls-pull.bundle +refs/remotes/origin/feature:refs/remotes/origin/feature && "
+            "git checkout -b feature origin/feature && rm walls-pull.bundle") in out.output
+    git(walled, "fetch", "--quiet", U.BUNDLE, "+refs/remotes/origin/feature:refs/remotes/origin/feature")
+    assert git(walled, "rev-parse", "origin/feature") == tip
+    out = CliRunner().invoke(walls, ["pull", "--folder", str(walled)])
+    assert out.exit_code == 0 and "the folder's main has all of it. Nothing was written." in out.output

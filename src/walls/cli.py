@@ -960,6 +960,48 @@ def push_command(branch: Optional[str], commit: Optional[str], setup_url: Option
         _fail(str(exc))
 
 
+@walls.command("pull")
+@click.argument("branch", required=False)
+@click.option("--folder", metavar="DIR", default=".", help="The walled folder (default: the current folder).")
+def pull_command(branch: Optional[str], folder: str) -> None:
+    """Bring what the remote has of BRANCH to a walled repository without running git in it.
+
+    A box can write .git/config and .git/hooks of the repository in the
+    walled folder, and 'git fetch' or 'git pull' on the host would run what
+    they name. This command never runs git there. The push clone of the
+    folder (under ~/.walls/push, see 'walls push --setup') fetches from the
+    repository with your own keys and login, and the commits the folder's
+    BRANCH lacks are written to the file walls-pull.bundle in the top of
+    the folder. git in the box then fetches from that file: the box needs
+    neither the network nor a login, also for a private repository.
+
+    Without BRANCH it is the default branch of the repository. The command
+    prints the line to run in the box. Submodules are not brought along.
+    """
+    from . import push as U
+
+    try:
+        U.check_git(_cfg()["push"]["allow_old_git"])
+        got = U.pull(folder, branch)
+    except U.PushError as exc:
+        _fail(str(exc))
+    where = f"{got.branch} of {U.printable(got.url)} is at {got.remote_tip[:12]}"
+    if got.path is None:
+        click.echo(f"{where}: the folder's {got.branch} has all of it. Nothing was written.")
+        return
+    ref = f"refs/remotes/origin/{got.branch}"
+    click.echo(f"{where}: {got.commits} commit(s) "
+               + (f"the folder's {got.branch} does not have." if got.have else
+                  f"(the folder has no branch {got.branch}, so all of its history).")
+               + f"\nWritten: {got.path}\n"
+               "In the box, in the top folder of the repository:\n"
+               f"    git fetch {U.BUNDLE} +{ref}:{ref} && "
+               + (f"git merge origin/{got.branch}" if got.have else f"git checkout -b {got.branch} origin/{got.branch}")
+               + f" && rm {U.BUNDLE}\n"
+               f"(The first part brings the commits in as origin/{got.branch}; merge, or rebase, as you would "
+               "after a fetch.)")
+
+
 def _push_setup(make: Callable[[bool], Path], yes: bool) -> Path:
     """Set up a push clone with *make*; if it pushes elsewhere already, ask and change it.
 

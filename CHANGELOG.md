@@ -2,6 +2,10 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## 0.4.20 (not released)
+
+- **New: `walls pull [BRANCH]` brings what the remote has to a walled repository without running git in it.** `git fetch` and `git pull` on the host in a walled folder would run what the box wrote in `.git/config` and `.git/hooks`. `walls pull` fetches into the push clone of the folder (the one `walls push --setup` made) with your own keys and login, and writes the commits the folder's branch lacks to the file `walls-pull.bundle` in the top of the folder. It then prints the line to run in the box, which fetches from that file and merges. The box needs neither the network nor a login for it, also for a private repository. Without BRANCH it is the default branch of the repository. Submodules are not brought along.
+
 ## 0.4.19 (2026-12-20)
 
 - **In `walls permissions`, the hosts a box asked for that walls does not know are a list of their own.** They stand below the presets and the hosts you added, under the heading "A box asked for these; walls does not know them:", as the names alone: the words "a box asked for it; not known to walls" beside each are gone, so a long name has the line to itself. A host you tick there is then in the list above, marked "added by hand". With numbers too. The colour of the heading is the entry `heading` of `COLORS`.

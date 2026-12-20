@@ -54,6 +54,7 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 | [`walls moved`](#walls-moved) | Tell walls that a walled folder was moved or renamed: OLD is where it was, NEW where it... |
 | [`walls net`](#walls-net) | Choose which hosts boxes reach, and see what they were refused. |
 | [`walls permissions`](#walls-permissions) | Change what a box is permitted, in lists to move in and tick. |
+| [`walls pull`](#walls-pull) | Bring what the remote has of BRANCH to a walled repository without running git in it. |
 | [`walls push`](#walls-push) | Push BRANCH of a walled repository without running git in it. |
 | [`walls run`](#walls-run) | Start a box in the current folder: `walls [DIRS...] [-- CMD...]`. |
 | [`walls setup`](#walls-setup) | One-time setup: folders, config file, network, default image and Claude Code. |
@@ -628,6 +629,32 @@ change that weakens the wall is asked for first.
 | Option | |
 |---|---|
 | `--numbers` | Numbered questions instead of arrow keys (used by itself where there is no terminal). |
+
+### `walls pull` {#walls-pull}
+
+```console
+walls pull [OPTIONS] [BRANCH]
+```
+
+Bring what the remote has of BRANCH to a walled repository without running git in it.
+
+A box can write .git/config and .git/hooks of the repository in the
+walled folder, and 'git fetch' or 'git pull' on the host would run what
+they name. This command never runs git there. The push clone of the
+folder (under \~/.walls/push, see 'walls push --setup') fetches from the
+repository with your own keys and login, and the commits the folder's
+BRANCH lacks are written to the file walls-pull.bundle in the top of
+the folder. git in the box then fetches from that file: the box needs
+neither the network nor a login, also for a private repository.
+
+Without BRANCH it is the default branch of the repository. The command
+prints the line to run in the box. Submodules are not brought along.
+
+Takes `[BRANCH]`.
+
+| Option | |
+|---|---|
+| `--folder DIR` | The walled folder (default: the current folder). |
 
 ### `walls push` {#walls-push}
 

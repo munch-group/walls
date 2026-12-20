@@ -914,3 +914,115 @@ def status(folder: os.PathLike | str) -> Dict[str, str]:
     if not is_set_up(key):
         return {}
     return {"clone": str(clone), "url": remote_url(clone)}
+
+
+# --------------------------------------------------------------------------
+# The other way: what the remote has, handed to the walled folder
+# --------------------------------------------------------------------------
+
+#: The file `pull` writes into the top of the walled folder.
+BUNDLE = "walls-pull.bundle"
+
+
+@dataclass
+class Pulled:
+    """What `pull` found and wrote."""
+
+    branch: str
+    url: str
+    #: The commit the remote's branch is at.
+    remote_tip: str
+    #: The commit the folder's branch of that name is at, or None when it has none.
+    have: Optional[str]
+    #: How many commits of the remote's branch the folder's branch lacks.
+    commits: int
+    #: The bundle in the walled folder, or None when the folder lacks nothing.
+    path: Optional[Path]
+
+
+def _write_into(folder: str, name: str, source: Path) -> Path:
+    """Copy the file *source* to *name* in the top of the walled *folder*, never through a link.
+
+    A box can write the folder: where *name* is a link it made, the link is
+    removed and a new file is made in its place, so nothing outside the
+    folder is written.
+    """
+    top = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        try:
+            os.unlink(name, dir_fd=top)
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            raise PushError(f"{os.path.join(folder, name)} is in the way and cannot be removed: "
+                            f"{exc.strerror or exc}") from None
+        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=top)
+        with os.fdopen(fd, "wb") as out, open(source, "rb") as data:
+            while True:
+                block = data.read(1 << 20)
+                if not block:
+                    break
+                out.write(block)
+    finally:
+        os.close(top)
+    return Path(folder) / name
+
+
+def pull(folder: os.PathLike | str, branch: Optional[str] = None) -> Pulled:
+    """Fetch what the remote has of *branch* and hand it to the walled folder as a bundle file.
+
+    git is never run in the walled folder.  The push clone, which no box can
+    write, fetches from the address it was set up with, using your own keys
+    and login.  The commits the folder's branch lacks are written to the
+    file `BUNDLE` in the top of the folder, for git in the box to fetch
+    from: a box needs neither the network nor a login for it.
+
+    Args:
+        folder: The walled folder, the top of its repository.
+        branch: The branch of the remote (default: its default branch).
+
+    Raises:
+        PushError: If the folder has no push clone, the remote cannot be
+            fetched from or has no such branch, or the file cannot be written.
+    """
+    import tempfile
+
+    key = check_folder(folder)
+    clone = clone_path(key)
+    if not (clone / "HEAD").exists():
+        raise PushError("no push clone for this folder yet; run 'walls push --setup URL' with the address of "
+                        "the repository")
+    fetch_remote(clone)
+    if branch is None:
+        _git(clone, "remote", "set-head", "origin", "--auto", check=False, quiet=True)
+        proc = _git(clone, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD", check=False, quiet=True)
+        if proc.returncode != 0 or not proc.stdout.strip().startswith("origin/"):
+            raise PushError("the remote has no default branch (is it empty?); name the branch: walls pull BRANCH")
+        branch = proc.stdout.strip()[len("origin/"):]
+    check_branch(clone, branch)
+    url = remote_url(clone)
+    remote_tip = _resolve(clone, f"refs/remotes/origin/{branch}")
+    if remote_tip is None:
+        raise PushError(f"{printable(url)} has no branch {branch}")
+    try:
+        have: Optional[str] = fetch_branch(clone, key, branch)       # what the folder has: left out of the file
+    except PushError:
+        have = None
+    if have and _git(clone, "merge-base", "--is-ancestor", remote_tip, have, check=False, quiet=True).returncode == 0:
+        return Pulled(branch, url, remote_tip, have, 0, None)
+    count = _git(clone, "rev-list", "--count", remote_tip, *([f"^{have}"] if have else []), quiet=True).stdout.strip()
+    fd, name = tempfile.mkstemp(dir=str(push_root()), suffix=".bundle")
+    os.close(fd)
+    try:
+        _git(clone, "bundle", "create", "--quiet", name, f"refs/remotes/origin/{branch}",
+             *([f"^{have}"] if have else []), quiet=True)
+        try:
+            path = _write_into(key, BUNDLE, Path(name))
+        except OSError as exc:
+            raise PushError(f"could not write {os.path.join(key, BUNDLE)}: {exc.strerror or exc}") from None
+    finally:
+        try:
+            os.unlink(name)
+        except OSError:
+            pass
+    return Pulled(branch, url, remote_tip, have, int(count or 0), path)
