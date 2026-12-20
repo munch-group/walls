@@ -2,7 +2,7 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## 0.4.19 (not released)
+## 0.4.19 (2026-12-20)
 
 - **In `walls permissions`, the hosts a box asked for that walls does not know are a list of their own.** They stand below the presets and the hosts you added, under the heading "A box asked for these; walls does not know them:", as the names alone: the words "a box asked for it; not known to walls" beside each are gone, so a long name has the line to itself. A host you tick there is then in the list above, marked "added by hand". With numbers too. The colour of the heading is the entry `heading` of `COLORS`.
 - In `walls permissions`, a long host name on the list of hosts no longer pushes the columns apart. Before, one long name (a host a box asked for) made the column of names so wide that the rows of `claude`, `python` and `conda` no longer fitted and were drawn without columns. Now the names of rows that have a description make the column, and a row with a longer name has its note right after the name. When rows still do not fit, the longest is folded first.
