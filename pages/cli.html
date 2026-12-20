@@ -136,6 +136,7 @@ ul.task-list li input[type="checkbox"] {
   <li><a href="#walls-home" id="toc-walls-home" class="nav-link" data-scroll-target="#walls-home"><code>walls home</code></a></li>
   <li><a href="#walls-image" id="toc-walls-image" class="nav-link" data-scroll-target="#walls-image"><code>walls image</code></a></li>
   <li><a href="#walls-job-run" id="toc-walls-job-run" class="nav-link" data-scroll-target="#walls-job-run"><code>walls job-run</code></a></li>
+  <li><a href="#walls-moved" id="toc-walls-moved" class="nav-link" data-scroll-target="#walls-moved"><code>walls moved</code></a></li>
   <li><a href="#walls-net" id="toc-walls-net" class="nav-link" data-scroll-target="#walls-net"><code>walls net</code></a></li>
   <li><a href="#walls-permissions" id="toc-walls-permissions" class="nav-link" data-scroll-target="#walls-permissions"><code>walls permissions</code></a></li>
   <li><a href="#walls-push" id="toc-walls-push" class="nav-link" data-scroll-target="#walls-push"><code>walls push</code></a></li>
@@ -242,26 +243,30 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <td>Run a job submitted from a box (called by the job itself, not by hand).</td>
 </tr>
 <tr class="odd">
+<td><a href="#walls-moved"><code>walls moved</code></a></td>
+<td>Tell walls that a walled folder was moved or renamed: OLD is where it was, NEW where it...</td>
+</tr>
+<tr class="even">
 <td><a href="#walls-net"><code>walls net</code></a></td>
 <td>Choose which hosts boxes reach, and see what they were refused.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><a href="#walls-permissions"><code>walls permissions</code></a></td>
 <td>Change what a box is permitted, in lists to move in and tick.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><a href="#walls-push"><code>walls push</code></a></td>
 <td>Push BRANCH of a walled repository without running git in it.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><a href="#walls-run"><code>walls run</code></a></td>
 <td>Start a box in the current folder: <code>walls [DIRS...] [-- CMD...]</code>.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><a href="#walls-setup"><code>walls setup</code></a></td>
 <td>One-time setup: folders, config file, network, default image and Claude Code.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><a href="#walls-slurm"><code>walls slurm</code></a></td>
 <td>Look at the jobs that boxes have submitted to Slurm.</td>
 </tr>
@@ -891,6 +896,37 @@ Checks of walls, and where it keeps its files:
 <pre class="console"><code>walls job-run [OPTIONS] SPEC_DIR</code></pre>
 <p>Run a job submitted from a box (called by the job itself, not by hand).</p>
 <p>Takes <code>SPEC_DIR</code>.</p>
+</section>
+<section id="walls-moved" class="level3">
+<h3 class="anchored" data-anchor-id="walls-moved"><code>walls moved</code></h3>
+<pre class="console"><code>walls moved [OPTIONS] [OLD] [NEW]</code></pre>
+<p>Tell walls that a walled folder was moved or renamed: OLD is where it was, NEW where it is now.</p>
+<p>walls keeps what belongs to a folder by the folder's path: its permissions (walls permissions, walls config, walls net), its box home with Claude Code, its login and its conversations, and its push clone (walls push). After a move the folder is a new one to walls, with none of these. This gives them to the folder at NEW (default: the current folder). Walled folders inside OLD are carried over with it.</p>
+<p>Move the folder yourself first, with no box running in it. Without OLD, the folders walls keeps something for that are gone are listed.</p>
+<p>If a box was started in NEW already, walls has made a box home for it and refuses; --replace puts that one aside under another name (walls home list shows it, walls home remove deletes it).</p>
+<p>Takes <code>[OLD]</code> and <code>[NEW]</code>.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Option</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>--replace</code></td>
+<td>Put aside what walls keeps for NEW already (a box home, a push clone, scratch: under another name, nothing is deleted) and replace its settings.</td>
+</tr>
+<tr class="even">
+<td><code>-y, --yes</code></td>
+<td>Do not ask.</td>
+</tr>
+</tbody>
+</table>
 </section>
 <section id="walls-net" class="level3">
 <h3 class="anchored" data-anchor-id="walls-net"><code>walls net</code></h3>
