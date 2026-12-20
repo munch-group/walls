@@ -1,4 +1,8 @@
-"""The ``claude`` function that ``walls setup`` offers to put into ``~/.bashrc``.
+"""The shell functions that ``walls setup`` offers to put into ``~/.bashrc``: ``claude`` and ``git``.
+
+The second one, ``git``, is a guard for the host: in a repository that a
+box can write it refuses the git commands that would run what the box
+wrote in ``.git/config`` and ``.git/hooks``.  See `git_block`.  The first:
 
 With it, ``claude`` typed on a cluster front end starts Claude Code in a
 walls box as an interactive Slurm job.  It is a shell function and not an
@@ -32,8 +36,19 @@ _TIME = re.compile(r"\d+(-\d+)?(:\d+){0,2}\Z")
 _MEMORY = re.compile(r"\d+[KMGT]?\Z", re.IGNORECASE)
 _ACCOUNT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\Z")
 
-_BLOCK = re.compile(re.escape(BEGIN) + r"\n.*?" + re.escape(END) + r"\n?", re.DOTALL)
-_ALIAS = re.compile(r"^[ \t]*alias[ \t]+(?:-[a-zA-Z]+[ \t]+)*claude=", re.MULTILINE)
+#: The lines the function ``git`` stands between.
+GIT_BEGIN = "# >>> walls: git in a walled folder >>>"
+GIT_END = "# <<< walls: git in a walled folder <<<"
+
+
+def _block_of(begin: str, end: str) -> "re.Pattern[str]":
+    """The pattern of the lines between the markers *begin* and *end*, the markers included."""
+    return re.compile(re.escape(begin) + r"\n.*?" + re.escape(end) + r"\n?", re.DOTALL)
+
+
+def _alias_of(name: str) -> "re.Pattern[str]":
+    """The pattern of a line that makes an alias *name*."""
+    return re.compile(r"^[ \t]*alias[ \t]+(?:-[a-zA-Z]+[ \t]+)*" + re.escape(name) + "=", re.MULTILINE)
 
 
 class AliasError(ValueError):
@@ -43,6 +58,11 @@ class AliasError(ValueError):
 def available() -> bool:
     """Whether the function is of use here: on a host with Slurm, outside a box."""
     return bool(shutil.which("srun")) and not os.environ.get("WALLS_BOX")
+
+
+def guard_available() -> bool:
+    """Whether the function ``git`` is of use here: outside a box, where there is git."""
+    return bool(shutil.which("git")) and not os.environ.get("WALLS_BOX")
 
 
 def rcfile() -> Optional[Path]:
@@ -93,17 +113,121 @@ def block(time: str = TIME, memory: str = MEMORY, account: str = "") -> str:
     ]) + "\n"
 
 
-def state(path: Path, wanted: str) -> str:
+#: The git commands the guard lets through in a walled repository; they only read.
+GIT_READ = ("status", "log", "diff", "show", "blame", "shortlog", "describe", "grep", "ls-files", "ls-tree",
+            "rev-parse", "rev-list", "for-each-ref", "merge-base", "name-rev", "whatchanged")
+
+
+def git_block() -> str:
+    """The marked lines of the function ``git``, a guard for walled repositories on the host.
+
+    A box can write ``.git/config`` and ``.git/hooks`` of a repository in a
+    place it can write, and git on the host runs what they name.  The
+    function looks up the repository the command is for; when that lies in
+    a place on walls' record of what boxes can write, then
+
+    - a command that only reads (`GIT_READ`; ``branch``, ``tag`` and
+      ``remote`` as plain listings; ``config`` and ``symbolic-ref`` when
+      they read) is run with hooks, the file-system monitor, a pager or
+      editor from the repository's settings, external diff programs and
+      signature checks switched off;
+    - every other command is refused, with a line on ``walls push`` and
+      ``walls pull``.
+
+    It is a convenience and no wall: ``command git`` goes past it, it is
+    there in interactive bash only, and a filter that ``.gitattributes``
+    names is still run by ``git status`` and ``git diff``.
+    """
+    read = "|".join(GIT_READ)
+    return "\n".join([
+        GIT_BEGIN,
+        "# Written by 'walls setup'. 'walls setup --git-guard' writes it anew; delete these lines to be rid of it.",
+        "# In a repository that a walls box can write, git on this host would run what the box wrote in",
+        "# .git/config and .git/hooks. This refuses such commands there. 'command git ...' goes past it.",
+        "__walls_walled() {      # prints the place a box can write that the repository of folder $1 lies in",
+        '    local d h r="${WALLS_HOME:-$HOME/.walls}/walled"',
+        '    [ -d "$r" ] || return 1',
+        '    d=$(cd "$1" 2>/dev/null && pwd -P) || return 1',
+        '    while [ ! -e "$d/.git" ]; do                 # up to the top of the repository',
+        '        if [ "$d" = / ]; then return 1; fi',
+        '        d="${d%/*}"; [ -n "$d" ] || d=/',
+        "    done",
+        "    while :; do                                  # and on up: is it in a place on walls' record?",
+        '        h=$(printf %s "$d" | sha1sum 2>/dev/null); h="${h:0:20}"',
+        '        [ "${#h}" -eq 20 ] || return 1',
+        '        if [ -e "$r/$h" ]; then printf \'%s\\n\' "$d"; return 0; fi',
+        '        if [ "$d" = / ]; then return 1; fi',
+        '        d="${d%/*}"; [ -n "$d" ] || d=/',
+        "    done",
+        "}",
+        "git() {",
+        '    local walls_dir="$PWD" walls_cmd="" walls_i=1 walls_a walls_at walls_pos=0 walls_bad="" walls_ok=""',
+        '    if [ -n "$WALLS_BOX" ]; then command git "$@"; return; fi',
+        "    while [ $walls_i -le $# ]; do                # the options before the command",
+        '        walls_a="${!walls_i}"',
+        '        case "$walls_a" in',
+        "            -C) walls_i=$((walls_i + 1))",
+        '                case "${!walls_i}" in /*) walls_dir="${!walls_i}" ;; *) walls_dir="$walls_dir/${!walls_i}" ;; esac ;;',
+        '            --git-dir) walls_i=$((walls_i + 1)); walls_dir="${!walls_i}" ;;',
+        '            --git-dir=*) walls_dir="${walls_a#--git-dir=}" ;;',
+        "            -c|--work-tree|--namespace|--config-env|--attr-source) walls_i=$((walls_i + 1)) ;;",
+        "            -*) ;;",
+        '            *) walls_cmd="$walls_a"; break ;;',
+        "        esac",
+        "        walls_i=$((walls_i + 1))",
+        "    done",
+        '    if [ -z "$walls_cmd" ] || ! walls_at=$(__walls_walled "$walls_dir"); then command git "$@"; return; fi',
+        '    for walls_a in "${@:walls_i+1}"; do',
+        '        case "$walls_a" in',
+        "            -e|--edit|--edit-description|--unset|--unset-all|--add|--replace-all|--remove-section|--rename-section) walls_bad=1 ;;",
+        "            -d|-D|-m|-M|-f|--delete|--move|--copy|--force) walls_bad=1 ;;",
+        "            -*) ;;",
+        "            *) walls_pos=$((walls_pos + 1)) ;;",
+        "        esac",
+        "    done",
+        '    case "$walls_cmd" in',
+        f"        {read}) walls_ok=1 ;;",
+        '        branch|tag|remote) [ $walls_pos -eq 0 ] && [ -z "$walls_bad" ] && walls_ok=1 ;;',
+        '        config|symbolic-ref) [ $walls_pos -le 1 ] && [ -z "$walls_bad" ] && walls_ok=1 ;;',
+        "    esac",
+        '    if [ -n "$walls_ok" ]; then                  # it only reads: run without what the box may have set',
+        '        case "$walls_cmd" in',
+        '            diff|show|log|whatchanged) set -- "${@:1:walls_i}" --no-ext-diff --no-textconv "${@:walls_i+1}" ;;',
+        '            blame) set -- "${@:1:walls_i}" --no-textconv "${@:walls_i+1}" ;;',
+        "        esac",
+        '        GIT_PAGER="${GIT_PAGER:-${PAGER:-less}}" command git -c core.hooksPath=/dev/null -c core.fsmonitor=false \\',
+        "            -c core.editor=true -c log.showSignature=false -c gpg.program=gpg -c gpg.ssh.program=ssh-keygen \\",
+        '            -c gpg.x509.program=gpgsm "$@"',
+        "        return",
+        "    fi",
+        '    {',
+        '        echo "git $walls_cmd was not run: a walls box can write $walls_at, and git here would run what"',
+        '        echo "the box wrote in .git/config and .git/hooks."',
+        '        echo "  to push a branch:              walls push BRANCH"',
+        '        echo "  to get what the remote has:    walls pull [BRANCH]"',
+        '        echo "  still run here:                git status, log, diff, show, blame, branch"',
+        '        echo "  to run it all the same:        command git $walls_cmd ..."',
+        "    } >&2",
+        "    return 1",
+        "}",
+        GIT_END,
+    ]) + "\n"
+
+
+def state(path: Path, wanted: str, name: str = "claude") -> str:
     """What *path* holds now: ``same`` (the lines of *wanted*), ``other`` (marked lines that differ),
-    ``alias`` (an alias ``claude`` of the person's own, which would be used before the function) or ``none``."""
+    ``alias`` (an alias *name* of the person's own, which would be used before the function) or ``none``.
+
+    The markers are those *wanted* begins and ends with."""
+    marked = _block_of(wanted.split("\n", 1)[0], wanted.rstrip("\n").rsplit("\n", 1)[-1])
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except FileNotFoundError:
         return "none"
     except OSError as exc:
         raise AliasError(f"{path} cannot be read: {exc.strerror or exc}") from exc
-    found = _BLOCK.search(text)
-    if _ALIAS.search(_BLOCK.sub("", text)):
+    found = marked.search(text)
+    if _alias_of(name).search(marked.sub("", text)):
         return "alias"
     if not found:
         return "none"
@@ -116,10 +240,11 @@ def write(path: Path, wanted: str) -> None:
     The file is written in place and not replaced, so that a ``~/.bashrc``
     that is a link into a folder of dotfiles stays one.
     """
+    marked = _block_of(wanted.split("\n", 1)[0], wanted.rstrip("\n").rsplit("\n", 1)[-1])
     try:
         text = path.read_text(encoding="utf-8", errors="surrogateescape") if path.exists() else ""
-        if _BLOCK.search(text):
-            new = _BLOCK.sub(lambda _m: wanted, text, count=1)
+        if marked.search(text):
+            new = marked.sub(lambda _m: wanted, text, count=1)
         else:
             new = text + ("" if not text or text.endswith("\n") else "\n") + ("\n" if text else "") + wanted
         with open(path, "w", encoding="utf-8", errors="surrogateescape") as out:

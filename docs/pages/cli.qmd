@@ -749,6 +749,17 @@ then for the job's time, memory and account; with --yes or --alias it
 is added without a question, with 7 days and 8G; --no-alias leaves
 the file alone.
 
+Setup also offers a shell function 'git' for \~/.bashrc. A box can
+write .git/config and .git/hooks of a repository in its folder, and
+git on the host runs what they name. In such a repository the
+function refuses the commands that would (pull, fetch, push, commit,
+checkout and the like) and names 'walls push' and 'walls pull';
+status, log, diff, show, blame and branch are run with hooks and the
+like switched off. 'command git' goes past it. It is a help against
+a slip and no wall: it is there in interactive bash only. Asked at a
+terminal (Enter: no), added without a question with --yes or
+--git-guard; --no-git-guard leaves the file alone.
+
 | Option | |
 |---|---|
 | `-y, --yes` | Do not ask before moving old files, pulling the image or installing Claude Code (also not before its installer reaches hosts the list lacks), and add the shell function 'claude' to \~/.bashrc without asking. |
@@ -757,6 +768,7 @@ the file alone.
 | <code>--network [own&#124;packages&#124;all]</code> | How much of the network boxes may use, without being asked: own (Claude's own service only), packages (also download Python and conda packages) or all (no limits). |
 | `--own-home / --shared-home` | A box home of its own for each folder, or one home shared by all boxes, without being asked. |
 | `--alias / --no-alias` | Add the shell function 'claude' to \~/.bashrc (it starts Claude Code in a box as a Slurm job), or leave the file alone, without being asked. --alias also writes it anew. |
+| `--git-guard / --no-git-guard` | Add the shell function 'git' to \~/.bashrc (in a repository a box can write it refuses the git commands that would run the box's settings and hooks), or leave the file alone, without being asked. --git-guard also writes it anew. |
 | `--private-pid / --no-private-pid` | Override apptainer.private_pid for the box this command runs in. |
 
 ### `walls slurm` {#walls-slurm}

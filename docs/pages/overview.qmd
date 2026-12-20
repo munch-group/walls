@@ -164,6 +164,20 @@ git fetch walls-pull.bundle +refs/remotes/origin/main:refs/remotes/origin/main &
 
 The box needs neither the network nor a login for this, so it also works for a private repository. `walls pull` needs the push clone, so run `walls push --setup URL` once first. It does not bring the commits of submodules, and it does not merge for you: the merge is made in the box, where a conflict can be solved.
 
+So that you do not run git in a walled repository by habit, `walls setup` offers to add a shell function `git` to `~/.bashrc` (`walls setup --git-guard` adds it later, `--no-git-guard` never). In a repository that lies in a place a box can write, it refuses the commands that would run the box's settings and hooks, and names the walls command to use:
+
+```
+$ git pull
+git pull was not run: a walls box can write /home/you/project, and git here would run what
+the box wrote in .git/config and .git/hooks.
+  to push a branch:              walls push BRANCH
+  to get what the remote has:    walls pull [BRANCH]
+  still run here:                git status, log, diff, show, blame, branch
+  to run it all the same:        command git pull ...
+```
+
+`git status`, `log`, `diff`, `show`, `blame` and plain `branch`, `tag` and `remote` still work there; they are run with hooks, the file-system monitor, the repository's own pager and editor, external diff programs and signature checks switched off. In every other folder git is as before. This is a help against a slip and not a wall: the function is there only in interactive bash (not in scripts, editors or other shells), `command git` goes past it, and a filter that `.gitattributes` names is still run by `git status` and `git diff`.
+
 To push somewhere else from then on, run `walls push --setup NEW-URL` again. walls names the address the folder pushes to now and asks before it changes it. The next push is compared with the new repository alone. The same goes for a submodule (`--setup NEW-URL --submodule PATH`).
 
 ### Submodules

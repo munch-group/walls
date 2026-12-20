@@ -1238,6 +1238,61 @@ def _setup_alias(flag: Optional[bool], yes: bool) -> bool:
     return True
 
 
+def _setup_git_guard(flag: Optional[bool], yes: bool) -> bool:
+    """Offer the shell function ``git``, which guards walled repositories on the host; whether it is there.
+
+    As with the function ``claude``: into ``~/.bashrc`` after a yes at a
+    terminal (the default is no), without a question with ``--yes`` or
+    ``--git-guard``.  Lines of walls' own that differ are replaced only
+    after a yes or with ``--git-guard``; an alias ``git`` of the person's
+    own is never touched.
+    """
+    from . import shellalias as A
+
+    if flag is False or not A.guard_available():
+        return False
+    asked = flag is None and not yes and _at_terminal()
+    if flag is None and not yes and not asked:
+        return False                       # nobody to ask, and nothing said: the shell's file is left alone
+    wanted = A.git_block()
+    path = A.rcfile()
+    if path is None:
+        click.echo("\nTo have git refuse what would run a box's settings and hooks in a walled repository, put the "
+                   "lines that 'walls setup --git-guard' writes for bash into the file your shell reads (walls "
+                   "writes them itself only for bash).")
+        return False
+    try:
+        now = A.state(path, wanted, "git")
+        if now == "alias":
+            click.echo(f"\n{path} has an alias 'git' of your own, which is used before a function: left as it is.")
+            return False
+        if now == "same":
+            return True
+        if now == "other" and not flag and not asked:
+            click.echo(f"\n{path} has walls' function 'git' with other lines than this version writes: left "
+                       "as it is. 'walls setup --git-guard' writes it anew.")
+            return True
+        if asked:
+            click.echo("\nA box can write .git/config and .git/hooks of a repository in its folder, and git on this "
+                       "host runs what they\nname. walls can add a function 'git' to your shell that, in such a "
+                       "repository, refuses the commands that\nwould do so (pull, fetch, push, commit, checkout "
+                       "and the like) and names 'walls push' and 'walls pull'.\nstatus, log, diff, show, blame and "
+                       "branch still work there. Elsewhere git is as before; 'command git'\ngoes past it. "
+                       "It is a help against a slip, not a wall."
+                       + (" The lines in the file now differ from this version's." if now == "other" else ""))
+            if not click.confirm(f"Replace the lines in {path}?" if now == "other" else f"Add it to {path}?",
+                                 default=False):
+                click.echo("Not added. To add it later: walls setup --git-guard")
+                return now == "other"
+        A.write(path, wanted)
+    except A.AliasError as exc:
+        click.echo(f"\nThe function 'git' was not added: {exc}")
+        return False
+    click.echo(f"added the function 'git' to {path}: in a new shell (or after 'source {path}') git refuses, in a "
+               "repository a box can write, what would run the box's settings and hooks.")
+    return True
+
+
 def _claude_for_this_folder(cfg: C.Config, command: Sequence[str], private_pid: Optional[bool]) -> None:
     """Before `claude` is started in a box whose home has no Claude Code: offer to install it there.
 
@@ -1364,9 +1419,13 @@ def _setup_network(new: bool, flag: Optional[str], yes: bool, ask: bool = True) 
 @click.option("--alias/--no-alias", "alias", default=None,
               help="Add the shell function 'claude' to ~/.bashrc (it starts Claude Code in a box as a Slurm job), "
                    "or leave the file alone, without being asked. --alias also writes it anew.")
+@click.option("--git-guard/--no-git-guard", "git_guard", default=None,
+              help="Add the shell function 'git' to ~/.bashrc (in a repository a box can write it refuses the git "
+                   "commands that would run the box's settings and hooks), or leave the file alone, without "
+                   "being asked. --git-guard also writes it anew.")
 @_PRIVATE_PID_OPTION
 def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], own_home: Optional[bool],
-          alias: Optional[bool], private_pid: Optional[bool]) -> None:
+          alias: Optional[bool], git_guard: Optional[bool], private_pid: Optional[bool]) -> None:
     """One-time setup: folders, config file, network, default image and Claude Code.
 
     Everything is kept in ~/.walls (or $WALLS_HOME).  If an earlier walls
@@ -1388,6 +1447,17 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], ow
     then for the job's time, memory and account; with --yes or --alias it
     is added without a question, with 7 days and 8G; --no-alias leaves
     the file alone.
+
+    Setup also offers a shell function 'git' for ~/.bashrc. A box can
+    write .git/config and .git/hooks of a repository in its folder, and
+    git on the host runs what they name. In such a repository the
+    function refuses the commands that would (pull, fetch, push, commit,
+    checkout and the like) and names 'walls push' and 'walls pull';
+    status, log, diff, show, blame and branch are run with hooks and the
+    like switched off. 'command git' goes past it. It is a help against
+    a slip and no wall: it is there in interactive bash only. Asked at a
+    terminal (Enter: no), added without a question with --yes or
+    --git-guard; --no-git-guard leaves the file alone.
     """
     _setup_migrate(yes)
     raw = _load_raw()
@@ -1416,6 +1486,7 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], ow
         click.echo(f"created {C.config_path()}")
     cfg = C.effective(_load_raw())
     typed = _setup_alias(alias, yes)
+    _setup_git_guard(git_guard, yes)
 
     if not no_image and not I.image_path(cfg, None).exists():
         _setup_pull(cfg, yes)
