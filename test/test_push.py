@@ -756,3 +756,29 @@ def test_command_line_names_a_submodule_it_leaves(sub: dict) -> None:
     out = CliRunner().invoke(walls, ["push", "main", "--folder", str(sub["walled"])], input="n\n").output
     assert f"Submodule lib is moved to {inner[:12]}" in out and "walls push --setup URL --submodule lib" in out
     assert "Push main?" in out
+
+
+def test_setup_for_a_repository_that_is_not_there_says_how_to_make_it(env: dict) -> None:
+    missing = env["tmp"] / "not-made-yet.git"
+    with pytest.raises(U.PushError) as failed:
+        U.setup(env["walled"], str(missing))
+    said = str(failed.value)
+    assert f"could not fetch from {missing}; git said: " in said
+    assert "If the repository does not exist yet, create it on the host first, empty, and run this again." in said
+    assert "gh repo create" not in said                               # no GitHub address: no command of GitHub's
+    git(env["tmp"], "init", "--quiet", "--bare", str(missing))         # made, empty: the same command goes through
+    assert U.setup(env["walled"], str(missing)) == U.clone_path(env["walled"])
+
+
+def test_the_hint_for_github_names_the_command_and_only_when_the_repository_is_not_there() -> None:
+    gone = "ERROR: Repository not found. fatal: Could not read from remote repository."
+    for url in ("git@github.com:my-org/my-project.git", "https://github.com/my-org/my-project",
+                "ssh://git@github.com/my-org/my-project.git", "https://github.com/my-org/my-project.git/"):
+        hint = U.not_there_hint(url, gone)
+        assert "    gh repo create my-org/my-project --private      (or --public)\n" in hint, url
+        assert "Leave out --add-readme, --license and --gitignore." in hint and "outside the box" in hint
+        assert "no access" in hint                                    # GitHub says the same for a repository you may not see
+    assert "gh repo create" in U.not_there_hint("git@github.com:me/x.git", "remote: Repository not found.")
+    assert U.not_there_hint("git@github.com:me/x.git", "ssh: connect to host github.com port 22: timed out") == ""
+    assert U.not_there_hint("git@github.com:me/x.git", "Permission denied (publickey).") == ""
+    assert "gh repo create" not in U.not_there_hint("git@gitlab.com:me/x.git", gone)

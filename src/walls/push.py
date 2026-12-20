@@ -622,12 +622,48 @@ def submodules(folder: os.PathLike | str) -> List[Dict[str, str]]:
     return found
 
 
+#: What git or the host says when the repository asked for is not there (or may not be seen).
+_NOT_THERE = ("repository not found", "does not appear to be a git repository", "not found", "does not exist",
+              "could not be found")
+_GITHUB = re.compile(r"(?:https://|ssh://git@|git@)github\.com[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?\Z")
+
+
+def not_there_hint(url: str, said: str) -> str:
+    """What to do when the fetch from *url* failed because the repository is not there; empty for another failure.
+
+    *said* is what git printed.  For a repository on GitHub the command of
+    GitHub's own client that creates it is named.
+    """
+    if not any(words in said.lower() for words in _NOT_THERE):
+        return ""
+    empty = ("It has to be empty: a repository made with a README, a licence or a .gitignore has a commit "
+             "that your branch does not build on.")
+    at_github = _GITHUB.match(url)
+    if not at_github:
+        return ("\nIf the repository does not exist yet, create it on the host first, empty, and run this again. "
+                + empty)
+    name = f"{at_github.group(1)}/{at_github.group(2)}"
+    return ("\nIf the repository does not exist yet, create it first, outside the box, and run this again:\n"
+            f"    gh repo create {name} --private      (or --public)\n"
+            "Leave out --add-readme, --license and --gitignore. " + empty + "\n"
+            "If it does exist, GitHub says the same when your key or login has no access to it.")
+
+
 def fetch_remote(clone: Path) -> None:
-    """Bring the push clone's view of the remote up to date."""
-    try:
-        _git(clone, "fetch", "--quiet", "--prune", "--no-tags", "origin")
-    except PushError:
-        raise PushError(f"could not fetch from {printable(remote_url(clone))}") from None
+    """Bring the push clone's view of the remote up to date.
+
+    Raises
+    ------
+    PushError
+        If the remote cannot be fetched from; with git's own words, and
+        with what to do when the repository is not there.
+    """
+    proc = _git(clone, "fetch", "--quiet", "--prune", "--no-tags", "origin", check=False, quiet=True)
+    if proc.returncode != 0:
+        url = remote_url(clone)
+        said = printable(" ".join((proc.stderr or "").split()))
+        raise PushError(f"could not fetch from {printable(url)}"
+                        + (f"; git said: {said[:REASON_SHOWN]}" if said else "") + not_there_hint(url, said))
 
 
 def fetch_branch(clone: Path, folder: str, branch: str) -> str:
