@@ -273,7 +273,11 @@ The menu changes the permissions of the folder you run it in, and of no other: e
 
 ## A folder that was moved or renamed
 
-walls keeps what belongs to a folder by the folder's path: its permissions, its box home with Claude Code, its login and its conversations, and its push clone. A folder you move or rename is a new folder to walls, with none of these. Move it yourself, with no box running in it, and then tell walls:
+walls keeps what belongs to a folder by the folder's real path. A folder you move or rename is therefore a new folder to walls: boxes started in it have the permissions that hold for all folders and nothing more, Claude Code asks for a login again and shows none of its conversations, and `walls push` says the folder is not set up. Nothing is lost: it is all still in `~/.walls`, under the old path. `walls moved` gives it to the folder at its new path.
+
+### How to use it
+
+Move the folder yourself, with no box running in it and no job of it waiting. Then say where it was, from where it is now:
 
 ```bash
 mv ~/projects/old-name ~/projects/new-name
@@ -281,9 +285,59 @@ cd ~/projects/new-name
 walls moved ~/projects/old-name
 ```
 
-walls shows what it will carry over and asks. The folder then has the old one's settings and permissions, its box home (so `claude --continue` finds the conversations again), its push clone and its scratch folder. `walls moved` alone lists the folders walls keeps something for that are gone.
+or name both places from anywhere: `walls moved OLD NEW`. walls shows what it will carry over and asks; Enter means no, and `--yes` skips the question:
 
-If you already started a box in the new place, walls has made a new box home for it and refuses; `walls moved OLD NEW --replace` puts that one aside under another name (`walls home list` shows it, `walls home remove` deletes it). Slurm jobs submitted from the old place that have not started will not find the folder.
+```
+/home/you/projects/old-name
+  is now
+/home/you/projects/new-name
+Boxes started in the new place get what the old one had:
+  its settings and permissions
+  its box home
+  its scratch folder
+  its push clone
+  Claude's conversations of the folder
+Boxes on other machines and waiting jobs of the folder are not seen from here: make sure there are none.
+Go on? [y/N]:
+```
+
+If you do not remember the old path, `walls moved` alone lists the folders walls keeps something for that are no longer there:
+
+```
+/home/you/projects/old-name   gone; walls keeps settings, a box home, a push clone
+```
+
+### What is carried over
+
+- **Settings and permissions** written for the folder: everything set in `walls permissions`, and with `walls config` and `walls net` without `--global`. This includes the hosts a box reaches, Slurm access and its limits, and extra folders a box reads or writes.
+- **The box home** of the folder (`~/.walls/homes`), with Claude Code as installed there, its login, and whatever else boxes wrote into their home.
+- **Claude's conversations of the folder.** Claude Code keeps them in the box home under a name made from the folder's path; walls gives that folder the name of the new path, so that `claude --continue` and `claude --resume` find them. Where the folder uses the home shared by all boxes, the same is done there.
+- **The push clone** of `walls push`, with the address it pushes to and what it knows of the remote, and the push clones of the submodules you set up.
+- **The scratch folder** of the folder's boxes.
+- **Walled folders inside the moved one**, each to the same place inside the new one.
+
+The new path is put on walls' record of places a box could write (`walls config walled`).
+
+### When walls refuses
+
+Nothing is changed in any of these cases.
+
+- **The old folder is still there.** `walls moved` is for a folder that was moved; a copy is a new folder and starts without the old one's permissions. A link left at the old place that points to the new one is fine.
+- **A box of the folder runs on the same machine.** End it first.
+- **walls starts no box in the new place**, such as your home folder or a folder inside `~/.walls`.
+- **walls keeps something for the new place already.** The usual reason: you started a box there after the move, and walls made a new, empty box home for it. walls names what is in the way. `walls moved OLD NEW --replace` puts such a box home, push clone or scratch folder aside under a name ending in `.before-move-` and the time, and replaces settings written for the new path by those of the old one. Nothing is deleted: `walls home list` shows a box home that was put aside, and `walls home remove NAME` deletes it once you know it holds nothing you want.
+- **walls keeps nothing for the old path.** Check the spelling against the list of `walls moved`. walls records real paths: if the folder was reached through a link, the path walls knows is the one the link led to.
+
+### Limitations
+
+- **Boxes on other machines and waiting jobs are not seen.** walls looks for a running box on the machine you run `walls moved` on. A box of the folder on another node loses its home under it, so make sure there is none.
+- **Slurm jobs do not follow.** A job that boxes of the folder submitted and that has not started will not find the folder when it starts, and a running one loses it. Today's count of submissions stays with the old path, so the limit per folder starts anew at the new one for the rest of the day; the limits for all your folders together still count them.
+- **Paths inside settings are not rewritten.** If `mounts.ro`, `mounts.rw` or another setting names a path inside the moved folder, change it with `walls config` or in `walls permissions`. Settings for all folders that name the old path are not touched either.
+- **Claude Code's own notes about the folder stay with the old path.** Besides conversations, Claude Code keeps a few things per folder in its own file in the box home, such as whether you trusted the folder; it may ask that again. Whether it finds the conversations rests on how it names their folder, which walls follows but does not decide: for a very long path the name may differ, and then the conversations are still in the box home, under `.claude/projects`, with the old name.
+- **The old path stays on the record of places a box could write.** That is the safe side: should something else be put at the old path later, walls treats it as something a box may have prepared. `walls moved` prints the command that takes it out (`walls config walled --drop OLD`).
+- **What was refused before is logged under the old path.** `walls net log --here` and "Show what was refused" in `walls permissions` start empty at the new place.
+- **If a step fails half way** (a full disk, a file system that is not answering), what was done stays done and walls says what was. Run the command again for the rest.
+- **It does not move the folder itself,** and it cannot join two folders or split one.
 
 ## Network
 
