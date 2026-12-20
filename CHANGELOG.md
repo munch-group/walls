@@ -2,6 +2,10 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## 0.4.19 (not released)
+
+- **`walls moved OLD [NEW]`: tell walls that a walled folder was moved or renamed.** walls keeps what belongs to a folder by the folder's path, so a moved folder was a new one to it: no permissions, a new box home without Claude's login and conversations, no push clone. Move the folder yourself, then run `walls moved OLD NEW` (NEW is the current folder by default). The folder at NEW gets the old one's settings and permissions, its box home (the conversations Claude kept for the folder are found again), its push clone with its submodules, and its scratch folder; walled folders inside it go along. It shows what it will do and asks first (`--yes`). `walls moved` alone lists the folders walls keeps something for that are gone. If a box was started at the new place already, walls refuses, and `--replace` puts the box home made there aside under another name; nothing is deleted. Refused while a box of the folder runs on the same machine, and when OLD still exists. The old path stays on the record of places a box could write. Not carried over: today's count of Slurm submissions, and jobs submitted from the old place that have not started.
+
 ## 0.4.18 (2026-12-19)
 
 - **`walls setup` offers a shell function `claude`.** On a host with Slurm it can add a few marked lines to `~/.bashrc`, after which typing `claude` on the front end starts Claude Code in a box as a Slurm job of its own (`srun … --pty walls -- claude`); in a job it starts the box without a second job, and in a box it is the box's own `claude`. At a terminal setup shows the lines and asks (Enter means no), then asks for the job's time, memory and account. `walls setup --yes` adds it without asking, with 7 days and 8G; `--alias` adds it or writes it anew, `--no-alias` leaves the file alone. Not touched: a file with an alias `claude` of your own, lines of walls' own that you changed (unless you say yes or `--alias`), and the file of another shell than bash, for which the lines are shown.

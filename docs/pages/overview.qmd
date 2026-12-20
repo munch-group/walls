@@ -271,6 +271,20 @@ Run it in a terminal outside the box. The menu does not show `walls` commands: e
 
 The menu changes the permissions of the folder you run it in, and of no other: every change is written for that folder. What is set for all folders (by `walls setup`, or with `--global`) and what is built in is shown dim, marked "set for all folders" or "built in", and cannot be chosen; `walls config` and `walls net` with `--global` change it. Choosing what holds already does nothing. The first change you make in a folder also puts the folder on walls' record of walled folders (`walls config walled`), as starting a box in it would; opening the menu and looking records nothing. In a folder walls starts no box in, such as your home folder, the menu says so and ends. The sections below say what each setting means; [Settings](settings.html) lists them all.
 
+## A folder that was moved or renamed
+
+walls keeps what belongs to a folder by the folder's path: its permissions, its box home with Claude Code, its login and its conversations, and its push clone. A folder you move or rename is a new folder to walls, with none of these. Move it yourself, with no box running in it, and then tell walls:
+
+```bash
+mv ~/projects/old-name ~/projects/new-name
+cd ~/projects/new-name
+walls moved ~/projects/old-name
+```
+
+walls shows what it will carry over and asks. The folder then has the old one's settings and permissions, its box home (so `claude --continue` finds the conversations again), its push clone and its scratch folder. `walls moved` alone lists the folders walls keeps something for that are gone.
+
+If you already started a box in the new place, walls has made a new box home for it and refuses; `walls moved OLD NEW --replace` puts that one aside under another name (`walls home list` shows it, `walls home remove` deletes it). Slurm jobs submitted from the old place that have not started will not find the folder.
+
 ## Network
 
 `walls setup` asks how much of the network Claude may use in a box, and limits it for a new setup:

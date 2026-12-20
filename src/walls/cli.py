@@ -2052,7 +2052,8 @@ def home_list() -> None:
         click.echo("no folder has a box home of its own yet")
     for name, path, folder in homes:
         click.echo(f"{_mb(_size(path)):>9}  {W.printable(name)}  "
-                   + (W.printable(folder) + ("" if os.path.isdir(folder) else "  (the folder is gone)")
+                   + (W.printable(folder) + ("" if os.path.isdir(folder) else "  (the folder is gone; if it was "
+                                                                               "moved: walls moved OLD NEW)")
                       if folder else "(its folder is not known: moved, deleted or dropped from the record)"))
     shared = C.expand(_cfg()["paths"]["home"])
     if C.shared_home_in_use(shared):
@@ -2100,6 +2101,98 @@ def home_remove(which: Optional[str], yes: bool) -> None:
     except OSError:
         pass
     click.echo(f"deleted {path}")
+
+
+@walls.command("moved")
+@click.argument("old", required=False, metavar="[OLD]")
+@click.argument("new", required=False, metavar="[NEW]")
+@click.option("--replace", is_flag=True,
+              help="Put aside what walls keeps for NEW already (a box home, a push clone, scratch: under another "
+                   "name, nothing is deleted) and replace its settings.")
+@click.option("--yes", "-y", is_flag=True, help="Do not ask.")
+def moved(old: Optional[str], new: Optional[str], replace: bool, yes: bool) -> None:
+    """Tell walls that a walled folder was moved or renamed: OLD is where it was, NEW where it is now.
+
+    walls keeps what belongs to a folder by the folder's path: its
+    permissions (walls permissions, walls config, walls net), its box home
+    with Claude Code, its login and its conversations, and its push clone
+    (walls push). After a move the folder is a new one to walls, with none
+    of these. This gives them to the folder at NEW (default: the current
+    folder). Walled folders inside OLD are carried over with it.
+
+    Move the folder yourself first, with no box running in it. Without
+    OLD, the folders walls keeps something for that are gone are listed.
+
+    If a box was started in NEW already, walls has made a box home for it
+    and refuses; --replace puts that one aside under another name (walls
+    home list shows it, walls home remove deletes it).
+    """
+    from . import moved as M
+    from .push import PushError
+
+    seed_record()
+    raw = _load_raw()
+    if old is None:
+        gone = [(key, M.kept(key, raw)) for key in M.known(raw) if not os.path.isdir(key)]
+        gone = [(key, has) for key, has in gone if has]
+        if not gone:
+            click.echo("every folder walls keeps something for is where it was")
+        for key, has in gone:
+            click.echo(f"{W.printable(key)}   gone; walls keeps {', '.join(has)}")
+        if gone:
+            click.echo("\nIf one was moved: walls moved OLD NEW")
+        return
+    key = M.old_key(old, raw)
+    if key is None:
+        _fail(f"walls keeps nothing for a folder at {old}. 'walls moved' alone lists the folders that are gone.")
+    to = os.path.realpath(os.path.expanduser(new or os.getcwd()))
+    if not os.path.isdir(to):
+        _fail(f"{to} is not a folder that exists: move the folder first, then say where it is now")
+    if os.path.lexists(key) and os.path.realpath(key) != to:
+        _fail(f"{key} is still there. This is for a folder that was moved; a copy starts as a new folder.")
+    if to == key or to.startswith(key + os.sep) or key.startswith(to + os.sep):
+        _fail(f"{to} and {key} are the same folder, or one is inside the other")
+    cfg = C.effective(raw, to)
+    try:
+        check_writable(Path(to), cfg, Path(os.path.realpath(os.path.expanduser("~"))), "walled folder")
+        problem = mount_problem(to, cfg)
+    except LaunchError as exc:
+        problem = str(exc)
+    if problem:
+        _fail(f"walls starts no box in {to}: {problem}")
+    made = M.plan(key, to, raw)
+    if not made.settings and not made.moves:
+        _fail(f"walls keeps nothing for {key} that could be carried over")
+    for move in made.moves:
+        running = _uses_here(move.src) if move.kind == "home" else []
+        if running:
+            _fail(f"a box of the folder is running on this machine (process {running[0]}); nothing was changed")
+    if made.in_the_way and not replace:
+        _fail("walls keeps something for the new place already:\n  " + "\n  ".join(made.in_the_way)
+              + "\nNothing was changed. 'walls moved OLD NEW --replace' puts the folders among these aside under "
+                "another name and replaces the settings; nothing is deleted.")
+    click.echo(f"{W.printable(key)}\n  is now\n{W.printable(to)}"
+               + (f"\n(and {len(made.keys) - 1} walled folder(s) inside it)" if len(made.keys) > 1 else ""))
+    click.echo("Boxes started in the new place get what the old one had:")
+    for folder in made.settings:
+        click.echo(f"  its settings and permissions" + (f" ({W.printable(folder)})" if folder != key else ""))
+    for move in made.moves:
+        click.echo(f"  its {move.what}" if move.kind != "projects" else f"  {move.what}")
+    for line in made.in_the_way if replace else []:
+        click.echo(f"  in the way, put aside or replaced: {line}")
+    click.echo("Boxes on other machines and waiting jobs of the folder are not seen from here: make sure there "
+               "are none.")
+    if not (yes or click.confirm("Go on?", default=False)):
+        _fail("nothing was changed")
+    try:
+        for line in M.carry_out(made, raw, replace):
+            click.echo(line)
+    except (OSError, C.ConfigError, PushError) as exc:
+        _fail(f"stopped: {exc}. What is listed above was done; the rest was not.")
+    click.echo(f"\nDone. {W.printable(key)} stays on the record of places a box could write "
+               f"(walls config walled); to take it out: walls config walled --drop {shlex.quote(key)}\n"
+               "Slurm jobs submitted from the old place that have not started will not find the folder, and "
+               "today's count of submissions stays with the old place.")
 
 
 @config.command("walled")

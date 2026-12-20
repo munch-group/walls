@@ -51,6 +51,7 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 | [`walls home`](#walls-home) | The box homes of your folders: list them, or remove one. |
 | [`walls image`](#walls-image) | Download, build, list and select .sif images. |
 | [`walls job-run`](#walls-job-run) | Run a job submitted from a box (called by the job itself, not by hand). |
+| [`walls moved`](#walls-moved) | Tell walls that a walled folder was moved or renamed: OLD is where it was, NEW where it... |
 | [`walls net`](#walls-net) | Choose which hosts boxes reach, and see what they were refused. |
 | [`walls permissions`](#walls-permissions) | Change what a box is permitted, in lists to move in and tick. |
 | [`walls push`](#walls-push) | Push BRANCH of a walled repository without running git in it. |
@@ -475,6 +476,35 @@ walls job-run [OPTIONS] SPEC_DIR
 Run a job submitted from a box (called by the job itself, not by hand).
 
 Takes `SPEC_DIR`.
+
+### `walls moved` {#walls-moved}
+
+```console
+walls moved [OPTIONS] [OLD] [NEW]
+```
+
+Tell walls that a walled folder was moved or renamed: OLD is where it was, NEW where it is now.
+
+walls keeps what belongs to a folder by the folder's path: its
+permissions (walls permissions, walls config, walls net), its box home
+with Claude Code, its login and its conversations, and its push clone
+(walls push). After a move the folder is a new one to walls, with none
+of these. This gives them to the folder at NEW (default: the current
+folder). Walled folders inside OLD are carried over with it.
+
+Move the folder yourself first, with no box running in it. Without
+OLD, the folders walls keeps something for that are gone are listed.
+
+If a box was started in NEW already, walls has made a box home for it
+and refuses; --replace puts that one aside under another name (walls
+home list shows it, walls home remove deletes it).
+
+Takes `[OLD]` and `[NEW]`.
+
+| Option | |
+|---|---|
+| `--replace` | Put aside what walls keeps for NEW already (a box home, a push clone, scratch: under another name, nothing is deleted) and replace its settings. |
+| `-y, --yes` | Do not ask. |
 
 ### `walls net` {#walls-net}
 

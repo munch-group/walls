@@ -127,20 +127,38 @@ def push_root() -> Path:
     return C.walls_home() / "push"
 
 
-def clone_path(folder: os.PathLike | str) -> Path:
-    """Return where the push clone of the repository in *folder* is kept."""
-    key = C.folder_key(folder)
+def clone_path_of(key: str) -> Path:
+    """Return where the push clone of the walled folder with the key *key* is kept (also when the folder is gone)."""
     digest = hashlib.sha1(key.encode()).hexdigest()[:8]
     name = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(key)) or "repo"
     return push_root() / f"{name}-{digest}.git"
 
 
-def submodule_clone_path(folder: os.PathLike | str, path: str) -> Path:
-    """Return where the push clone of the submodule at *path* of the repository in *folder* is kept."""
-    key = C.folder_key(folder)
+def clone_path(folder: os.PathLike | str) -> Path:
+    """Return where the push clone of the repository in *folder* is kept."""
+    return clone_path_of(C.folder_key(folder))
+
+
+def submodule_clone_path_of(key: str, path: str) -> Path:
+    """Return where the push clone of the submodule at *path* is kept, for the walled folder with the key *key*."""
     digest = hashlib.sha1(f"{key}\0{path}".encode("utf-8", "surrogateescape")).hexdigest()[:8]
     name = re.sub(r"[^A-Za-z0-9._-]", "_", f"{os.path.basename(key)}-{path}") or "repo"
     return push_root() / f"{name[:80]}-{digest}.git"
+
+
+def submodule_clone_path(folder: os.PathLike | str, path: str) -> Path:
+    """Return where the push clone of the submodule at *path* of the repository in *folder* is kept."""
+    return submodule_clone_path_of(C.folder_key(folder), path)
+
+
+def submodules_set_up(clone: Path) -> List[str]:
+    """The paths of the submodules that the main push clone *clone* has push clones for."""
+    return list(dict.fromkeys(_setting(clone, "walls.submodule", every=True)))
+
+
+def set_source(clone: Path, key: str) -> None:
+    """Write into the push clone *clone* that it belongs to the walled folder with the key *key*."""
+    _git(clone, "config", "walls.source", key)
 
 
 def _within(path: str, parent: str) -> bool:
