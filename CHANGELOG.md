@@ -2,8 +2,9 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## 0.4.20 (not released)
+## 0.4.20 (2026-12-20)
 
+- **New: `walls setup` offers a shell function `git` that guards walled repositories on the host.** A box can write `.git/config` and `.git/hooks` of a repository in its folder, and git on the host runs what they name. With the function in `~/.bashrc`, git in a repository that lies in a place a box can write (walls' own record says which) refuses the commands that would do so, such as `pull`, `fetch`, `push`, `commit` and `checkout`, and names `walls push` and `walls pull`. `status`, `log`, `diff`, `show`, `blame` and plain `branch`, `tag` and `remote` are still run, with hooks, the file-system monitor, the repository's pager and editor, external diff programs and signature checks switched off. Everywhere else git is as before, and `command git …` goes past the function. Setup asks at a terminal (Enter: no), adds it without a question with `--yes` or `--git-guard`, and `--no-git-guard` leaves the file alone. It is a help against a slip and no wall: it is there in interactive bash only (not in scripts, editors or other shells), and a filter that `.gitattributes` names is still run by `git status` and `git diff`.
 - **New: `walls pull [BRANCH]` brings what the remote has to a walled repository without running git in it.** `git fetch` and `git pull` on the host in a walled folder would run what the box wrote in `.git/config` and `.git/hooks`. `walls pull` fetches into the push clone of the folder (the one `walls push --setup` made) with your own keys and login, and writes the commits the folder's branch lacks to the file `walls-pull.bundle` in the top of the folder. It then prints the line to run in the box, which fetches from that file and merges. The box needs neither the network nor a login for it, also for a private repository. Without BRANCH it is the default branch of the repository. Submodules are not brought along.
 
 ## 0.4.19 (2026-12-20)
