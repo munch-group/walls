@@ -137,7 +137,7 @@ args = [
   { "arg" = "kind", "default" = "patch" },  # can be patch, minor, major
   { "arg" = "flag", "default" = "" },     # can be --pre, --release
 ]
-cmd = "walls push && ./scripts/github-release.sh"
+cmd = "git push && ./scripts/github-release.sh"
 description = "push tag to build/upload conda/pypi packages"
 
 [tool.pixi.tasks.version]
