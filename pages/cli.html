@@ -133,13 +133,13 @@ ul.task-list li input[type="checkbox"] {
   <li><a href="#walls-claude" id="toc-walls-claude" class="nav-link" data-scroll-target="#walls-claude"><code>walls claude</code></a></li>
   <li><a href="#walls-config" id="toc-walls-config" class="nav-link" data-scroll-target="#walls-config"><code>walls config</code></a></li>
   <li><a href="#walls-doctor" id="toc-walls-doctor" class="nav-link" data-scroll-target="#walls-doctor"><code>walls doctor</code></a></li>
+  <li><a href="#walls-fetch" id="toc-walls-fetch" class="nav-link" data-scroll-target="#walls-fetch"><code>walls fetch</code></a></li>
   <li><a href="#walls-home" id="toc-walls-home" class="nav-link" data-scroll-target="#walls-home"><code>walls home</code></a></li>
   <li><a href="#walls-image" id="toc-walls-image" class="nav-link" data-scroll-target="#walls-image"><code>walls image</code></a></li>
   <li><a href="#walls-job-run" id="toc-walls-job-run" class="nav-link" data-scroll-target="#walls-job-run"><code>walls job-run</code></a></li>
   <li><a href="#walls-moved" id="toc-walls-moved" class="nav-link" data-scroll-target="#walls-moved"><code>walls moved</code></a></li>
   <li><a href="#walls-net" id="toc-walls-net" class="nav-link" data-scroll-target="#walls-net"><code>walls net</code></a></li>
   <li><a href="#walls-permissions" id="toc-walls-permissions" class="nav-link" data-scroll-target="#walls-permissions"><code>walls permissions</code></a></li>
-  <li><a href="#walls-pull" id="toc-walls-pull" class="nav-link" data-scroll-target="#walls-pull"><code>walls pull</code></a></li>
   <li><a href="#walls-push" id="toc-walls-push" class="nav-link" data-scroll-target="#walls-push"><code>walls push</code></a></li>
   <li><a href="#walls-run" id="toc-walls-run" class="nav-link" data-scroll-target="#walls-run"><code>walls run</code></a></li>
   <li><a href="#walls-setup" id="toc-walls-setup" class="nav-link" data-scroll-target="#walls-setup"><code>walls setup</code></a></li>
@@ -232,32 +232,32 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <td>Check the runtime, image, box home folder and the current folder.</td>
 </tr>
 <tr class="even">
+<td><a href="#walls-fetch"><code>walls fetch</code></a></td>
+<td>Bring what the remote has of BRANCH to a walled repository without running git in it.</td>
+</tr>
+<tr class="odd">
 <td><a href="#walls-home"><code>walls home</code></a></td>
 <td>The box homes of your folders: list them, or remove one.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><a href="#walls-image"><code>walls image</code></a></td>
 <td>Download, build, list and select .sif images.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><a href="#walls-job-run"><code>walls job-run</code></a></td>
 <td>Run a job submitted from a box (called by the job itself, not by hand).</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><a href="#walls-moved"><code>walls moved</code></a></td>
 <td>Tell walls that a walled folder was moved or renamed: OLD is where it was, NEW where it...</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><a href="#walls-net"><code>walls net</code></a></td>
 <td>Choose which hosts boxes reach, and see what they were refused.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><a href="#walls-permissions"><code>walls permissions</code></a></td>
 <td>Change what a box is permitted, in lists to move in and tick.</td>
-</tr>
-<tr class="even">
-<td><a href="#walls-pull"><code>walls pull</code></a></td>
-<td>Bring what the remote has of BRANCH to a walled repository without running git in it.</td>
 </tr>
 <tr class="odd">
 <td><a href="#walls-push"><code>walls push</code></a></td>
@@ -687,6 +687,37 @@ Checks of walls, and where it keeps its files:
 <pre class="console"><code>walls doctor [OPTIONS]</code></pre>
 <p>Check the runtime, image, box home folder and the current folder.</p>
 </section>
+<section id="walls-fetch" class="level3">
+<h3 class="anchored" data-anchor-id="walls-fetch"><code>walls fetch</code></h3>
+<pre class="console"><code>walls fetch [OPTIONS] [BRANCH]</code></pre>
+<p>Bring what the remote has of BRANCH to a walled repository without running git in it.</p>
+<p>A box can write .git/config and .git/hooks of the repository in the walled folder, and 'git fetch' or 'git pull' on the host would run what they name. This command never runs git there. The push clone of the folder (under ~/.walls/push, see 'walls push --setup') fetches from the repository with your own keys and login, and the commits the folder's BRANCH lacks are written to the file walls-fetch.bundle in the top of the folder. git in the box then fetches from that file: the box needs neither the network nor a login, also for a private repository.</p>
+<p>Without BRANCH it is the default branch of the repository. The command prints the line to run in the box. Submodules are not brought along.</p>
+<p>With --all, every branch of the repository that is at a commit the folder does not have goes into the file, and the line for the box brings them all in as origin/NAME. Tags are not brought along.</p>
+<p>Takes <code>[BRANCH]</code>.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Option</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>--all</code></td>
+<td>Every branch of the repository instead of one: those that are at a commit the folder lacks.</td>
+</tr>
+<tr class="even">
+<td><code>--folder DIR</code></td>
+<td>The walled folder (default: the current folder).</td>
+</tr>
+</tbody>
+</table>
+</section>
 <section id="walls-home" class="level3">
 <h3 class="anchored" data-anchor-id="walls-home"><code>walls home</code></h3>
 <pre class="console"><code>walls home [OPTIONS] COMMAND [ARGS]...</code></pre>
@@ -1104,28 +1135,6 @@ Checks of walls, and where it keeps its files:
 </tbody>
 </table>
 </section>
-<section id="walls-pull" class="level3">
-<h3 class="anchored" data-anchor-id="walls-pull"><code>walls pull</code></h3>
-<pre class="console"><code>walls pull [OPTIONS] [BRANCH]</code></pre>
-<p>Bring what the remote has of BRANCH to a walled repository without running git in it.</p>
-<p>A box can write .git/config and .git/hooks of the repository in the walled folder, and 'git fetch' or 'git pull' on the host would run what they name. This command never runs git there. The push clone of the folder (under ~/.walls/push, see 'walls push --setup') fetches from the repository with your own keys and login, and the commits the folder's BRANCH lacks are written to the file walls-pull.bundle in the top of the folder. git in the box then fetches from that file: the box needs neither the network nor a login, also for a private repository.</p>
-<p>Without BRANCH it is the default branch of the repository. The command prints the line to run in the box. Submodules are not brought along.</p>
-<p>Takes <code>[BRANCH]</code>.</p>
-<table class="caption-top table">
-<thead>
-<tr class="header">
-<th>Option</th>
-<th></th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td><code>--folder DIR</code></td>
-<td>The walled folder (default: the current folder).</td>
-</tr>
-</tbody>
-</table>
-</section>
 <section id="walls-push" class="level3">
 <h3 class="anchored" data-anchor-id="walls-push"><code>walls push</code></h3>
 <pre class="console"><code>walls push [OPTIONS] [BRANCH] [COMMIT]</code></pre>
@@ -1235,7 +1244,7 @@ Checks of walls, and where it keeps its files:
 <p>Setup asks how much of the network Claude may use, when that was never chosen. Without a terminal or with --yes, a new setup gets 'packages' and an earlier one is left as it is; --network says it outright. Change it later with 'walls net allow' and 'walls net remove'.</p>
 <p>The boxes of each folder have a home folder of their own, and Claude Code is installed and logged in for each folder at its first start there. A setup of an earlier version, where all boxes share one home, is asked whether to change to that (--own-home, --shared-home).</p>
 <p>On a host with Slurm, setup offers to add a shell function 'claude' to ~/.bashrc: typing 'claude' then starts Claude Code in a box, as a Slurm job of its own. At a terminal it asks first (Enter: no), and then for the job's time, memory and account; with --yes or --alias it is added without a question, with 7 days and 8G; --no-alias leaves the file alone.</p>
-<p>Setup also offers a shell function 'git' for ~/.bashrc. A box can write .git/config and .git/hooks of a repository in its folder, and git on the host runs what they name. In such a repository the function refuses the commands that would (pull, fetch, push, commit, checkout and the like) and names 'walls push' and 'walls pull'; status, log, diff, show, blame and branch are run with hooks and the like switched off. 'command git' goes past it. It is a help against a slip and no wall: it is there in interactive bash only. Asked at a terminal (Enter: no), added without a question with --yes or --git-guard; --no-git-guard leaves the file alone.</p>
+<p>Setup also offers a shell function 'git' for ~/.bashrc. A box can write .git/config and .git/hooks of a repository in its folder, and git on the host runs what they name. In such a repository the function refuses the commands that would (pull, fetch, push, commit, checkout and the like) and names 'walls push' and 'walls fetch'; status, log, diff, show, blame and branch are run with hooks and the like switched off. 'command git' goes past it. It is a help against a slip and no wall: it is there in interactive bash only. Asked at a terminal (Enter: no), added without a question with --yes or --git-guard; --no-git-guard leaves the file alone.</p>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 50%">
