@@ -48,13 +48,13 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 | [`walls claude`](#walls-claude) | Install or update Claude Code in the shared box home. |
 | [`walls config`](#walls-config) | Show and change settings in \~/.walls/config.toml. |
 | [`walls doctor`](#walls-doctor) | Check the runtime, image, box home folder and the current folder. |
+| [`walls fetch`](#walls-fetch) | Bring what the remote has of BRANCH to a walled repository without running git in it. |
 | [`walls home`](#walls-home) | The box homes of your folders: list them, or remove one. |
 | [`walls image`](#walls-image) | Download, build, list and select .sif images. |
 | [`walls job-run`](#walls-job-run) | Run a job submitted from a box (called by the job itself, not by hand). |
 | [`walls moved`](#walls-moved) | Tell walls that a walled folder was moved or renamed: OLD is where it was, NEW where it... |
 | [`walls net`](#walls-net) | Choose which hosts boxes reach, and see what they were refused. |
 | [`walls permissions`](#walls-permissions) | Change what a box is permitted, in lists to move in and tick. |
-| [`walls pull`](#walls-pull) | Bring what the remote has of BRANCH to a walled repository without running git in it. |
 | [`walls push`](#walls-push) | Push BRANCH of a walled repository without running git in it. |
 | [`walls run`](#walls-run) | Start a box in the current folder: `walls [DIRS...] [-- CMD...]`. |
 | [`walls setup`](#walls-setup) | One-time setup: folders, config file, network, default image and Claude Code. |
@@ -323,6 +323,37 @@ walls doctor [OPTIONS]
 ```
 
 Check the runtime, image, box home folder and the current folder.
+
+### `walls fetch` {#walls-fetch}
+
+```console
+walls fetch [OPTIONS] [BRANCH]
+```
+
+Bring what the remote has of BRANCH to a walled repository without running git in it.
+
+A box can write .git/config and .git/hooks of the repository in the
+walled folder, and 'git fetch' or 'git pull' on the host would run what
+they name. This command never runs git there. The push clone of the
+folder (under \~/.walls/push, see 'walls push --setup') fetches from the
+repository with your own keys and login, and the commits the folder's
+BRANCH lacks are written to the file walls-fetch.bundle in the top of
+the folder. git in the box then fetches from that file: the box needs
+neither the network nor a login, also for a private repository.
+
+Without BRANCH it is the default branch of the repository. The command
+prints the line to run in the box. Submodules are not brought along.
+
+With --all, every branch of the repository that is at a commit the
+folder does not have goes into the file, and the line for the box
+brings them all in as origin/NAME. Tags are not brought along.
+
+Takes `[BRANCH]`.
+
+| Option | |
+|---|---|
+| `--all` | Every branch of the repository instead of one: those that are at a commit the folder lacks. |
+| `--folder DIR` | The walled folder (default: the current folder). |
 
 ### `walls home` {#walls-home}
 
@@ -630,32 +661,6 @@ change that weakens the wall is asked for first.
 |---|---|
 | `--numbers` | Numbered questions instead of arrow keys (used by itself where there is no terminal). |
 
-### `walls pull` {#walls-pull}
-
-```console
-walls pull [OPTIONS] [BRANCH]
-```
-
-Bring what the remote has of BRANCH to a walled repository without running git in it.
-
-A box can write .git/config and .git/hooks of the repository in the
-walled folder, and 'git fetch' or 'git pull' on the host would run what
-they name. This command never runs git there. The push clone of the
-folder (under \~/.walls/push, see 'walls push --setup') fetches from the
-repository with your own keys and login, and the commits the folder's
-BRANCH lacks are written to the file walls-pull.bundle in the top of
-the folder. git in the box then fetches from that file: the box needs
-neither the network nor a login, also for a private repository.
-
-Without BRANCH it is the default branch of the repository. The command
-prints the line to run in the box. Submodules are not brought along.
-
-Takes `[BRANCH]`.
-
-| Option | |
-|---|---|
-| `--folder DIR` | The walled folder (default: the current folder). |
-
 ### `walls push` {#walls-push}
 
 ```console
@@ -753,7 +758,7 @@ Setup also offers a shell function 'git' for \~/.bashrc. A box can
 write .git/config and .git/hooks of a repository in its folder, and
 git on the host runs what they name. In such a repository the
 function refuses the commands that would (pull, fetch, push, commit,
-checkout and the like) and names 'walls push' and 'walls pull';
+checkout and the like) and names 'walls push' and 'walls fetch';
 status, log, diff, show, blame and branch are run with hooks and the
 like switched off. 'command git' goes past it. It is a help against
 a slip and no wall: it is there in interactive bash only. Asked at a

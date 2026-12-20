@@ -2,6 +2,11 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## 0.4.22 (not released)
+
+- **`walls pull` is now `walls fetch`.** The command only fetches: it hands the remote's commits to the walled folder, and the merge is made in the box. The file it writes is now `walls-fetch.bundle`. `walls pull` still works, says the new name and does the same. The shell function `git` names `walls fetch` too; if you added it with 0.4.20 or 0.4.21, `walls setup --git-guard` writes it anew.
+- **New: `walls fetch --all` brings every branch at once.** Each branch of the repository that is at a commit the folder does not have goes into the one file, with the commits the folder lacks, and the line for the box brings them all in as `origin/NAME`. What an earlier file already brought is not handed again. Tags are not brought along.
+
 ## 0.4.20 (2026-12-20)
 
 - **New: `walls setup` offers a shell function `git` that guards walled repositories on the host.** A box can write `.git/config` and `.git/hooks` of a repository in its folder, and git on the host runs what they name. With the function in `~/.bashrc`, git in a repository that lies in a place a box can write (walls' own record says which) refuses the commands that would do so, such as `pull`, `fetch`, `push`, `commit` and `checkout`, and names `walls push` and `walls pull`. `status`, `log`, `diff`, `show`, `blame` and plain `branch`, `tag` and `remote` are still run, with hooks, the file-system monitor, the repository's pager and editor, external diff programs and signature checks switched off. Everywhere else git is as before, and `command git …` goes past the function. Setup asks at a terminal (Enter: no), adds it without a question with `--yes` or `--git-guard`, and `--no-git-guard` leaves the file alone. It is a help against a slip and no wall: it is there in interactive bash only (not in scripts, editors or other shells), and a filter that `.gitattributes` names is still run by `git status` and `git diff`.

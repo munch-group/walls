@@ -960,10 +960,23 @@ def push_command(branch: Optional[str], commit: Optional[str], setup_url: Option
         _fail(str(exc))
 
 
-@walls.command("pull")
+@walls.command("pull", hidden=True)
 @click.argument("branch", required=False)
+@click.option("--all", "every", is_flag=True, help="Every branch of the repository.")
 @click.option("--folder", metavar="DIR", default=".", help="The walled folder (default: the current folder).")
-def pull_command(branch: Optional[str], folder: str) -> None:
+@click.pass_context
+def pull_command(ctx: click.Context, branch: Optional[str], every: bool, folder: str) -> None:
+    """The earlier name of 'walls fetch' (versions 0.4.20 and 0.4.21): it does the same."""
+    click.echo("'walls pull' is called 'walls fetch' now: it fetches, and the merge is made in the box.", err=True)
+    ctx.invoke(fetch_command, branch=branch, every=every, folder=folder)
+
+
+@walls.command("fetch")
+@click.argument("branch", required=False)
+@click.option("--all", "every", is_flag=True,
+              help="Every branch of the repository instead of one: those that are at a commit the folder lacks.")
+@click.option("--folder", metavar="DIR", default=".", help="The walled folder (default: the current folder).")
+def fetch_command(branch: Optional[str], every: bool, folder: str) -> None:
     """Bring what the remote has of BRANCH to a walled repository without running git in it.
 
     A box can write .git/config and .git/hooks of the repository in the
@@ -971,20 +984,39 @@ def pull_command(branch: Optional[str], folder: str) -> None:
     they name. This command never runs git there. The push clone of the
     folder (under ~/.walls/push, see 'walls push --setup') fetches from the
     repository with your own keys and login, and the commits the folder's
-    BRANCH lacks are written to the file walls-pull.bundle in the top of
+    BRANCH lacks are written to the file walls-fetch.bundle in the top of
     the folder. git in the box then fetches from that file: the box needs
     neither the network nor a login, also for a private repository.
 
     Without BRANCH it is the default branch of the repository. The command
     prints the line to run in the box. Submodules are not brought along.
+
+    With --all, every branch of the repository that is at a commit the
+    folder does not have goes into the file, and the line for the box
+    brings them all in as origin/NAME. Tags are not brought along.
     """
     from . import push as U
 
+    if every and branch:
+        _fail("--all is every branch: leave out BRANCH, or leave out --all")
     try:
         U.check_git(_cfg()["push"]["allow_old_git"])
-        got = U.pull(folder, branch)
+        got = U.fetch_all(folder) if every else U.fetch(folder, branch)
     except U.PushError as exc:
         _fail(str(exc))
+    if every:
+        if got.path is None:
+            click.echo(f"The folder has all the branches of {U.printable(got.url)}. Nothing was written.")
+            return
+        names = ", ".join(U.printable(name) for name in got.branches[:20]) + (
+            f" and {len(got.branches) - 20} more" if len(got.branches) > 20 else "")
+        click.echo(f"{len(got.branches)} branch(es) of {U.printable(got.url)} with {got.commits} commit(s) the "
+                   f"folder does not have: {names}\nWritten: {got.path}\n"
+                   "In the box, in the top folder of the repository:\n"
+                   f"    git fetch {U.BUNDLE} '+refs/remotes/origin/*:refs/remotes/origin/*' && rm {U.BUNDLE}\n"
+                   "(That brings them in as origin/NAME; then merge what you need, for example: "
+                   "git merge origin/main)")
+        return
     where = f"{got.branch} of {U.printable(got.url)} is at {got.remote_tip[:12]}"
     if got.path is None:
         click.echo(f"{where}: the folder's {got.branch} has all of it. Nothing was written.")
@@ -1276,7 +1308,7 @@ def _setup_git_guard(flag: Optional[bool], yes: bool) -> bool:
             click.echo("\nA box can write .git/config and .git/hooks of a repository in its folder, and git on this "
                        "host runs what they\nname. walls can add a function 'git' to your shell that, in such a "
                        "repository, refuses the commands that\nwould do so (pull, fetch, push, commit, checkout "
-                       "and the like) and names 'walls push' and 'walls pull'.\nstatus, log, diff, show, blame and "
+                       "and the like) and names 'walls push' and 'walls fetch'.\nstatus, log, diff, show, blame and "
                        "branch still work there. Elsewhere git is as before; 'command git'\ngoes past it. "
                        "It is a help against a slip, not a wall."
                        + (" The lines in the file now differ from this version's." if now == "other" else ""))
@@ -1452,7 +1484,7 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], ow
     write .git/config and .git/hooks of a repository in its folder, and
     git on the host runs what they name. In such a repository the
     function refuses the commands that would (pull, fetch, push, commit,
-    checkout and the like) and names 'walls push' and 'walls pull';
+    checkout and the like) and names 'walls push' and 'walls fetch';
     status, log, diff, show, blame and branch are run with hooks and the
     like switched off. 'command git' goes past it. It is a help against
     a slip and no wall: it is there in interactive bash only. Asked at a

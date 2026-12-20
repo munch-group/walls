@@ -784,12 +784,12 @@ def test_the_hint_for_github_names_the_command_and_only_when_the_repository_is_n
     assert "gh repo create" not in U.not_there_hint("git@gitlab.com:me/x.git", gone)
 
 
-def test_pull_hands_the_remote_s_commits_to_the_folder_as_a_file(env: dict) -> None:
+def test_fetch_hands_the_remote_s_commits_to_the_folder_as_a_file(env: dict) -> None:
     walled, remote, tmp = env["walled"], env["remote"], env["tmp"]
     with pytest.raises(U.PushError, match="no push clone for this folder yet"):
-        U.pull(walled)
+        U.fetch(walled)
     U.setup(walled, str(remote))
-    nothing = U.pull(walled)                                          # the default branch; the folder has all of it
+    nothing = U.fetch(walled)                                          # the default branch; the folder has all of it
     assert nothing.branch == "main" and nothing.path is None and not (walled / U.BUNDLE).exists()
     other = tmp / "other"                                             # somebody else pushes two commits
     git(tmp, "clone", "--quiet", str(remote), str(other))
@@ -800,7 +800,7 @@ def test_pull_hands_the_remote_s_commits_to_the_folder_as_a_file(env: dict) -> N
     (walled / U.BUNDLE).symlink_to(tmp / "outside")                   # a link a box made is not written through
     (walled / ".git" / "hooks" / "post-merge").write_text("#!/bin/sh\ntouch " + str(tmp / "hook-ran") + "\n")
     (walled / ".git" / "hooks" / "post-merge").chmod(0o755)
-    got = U.pull(walled, "main")
+    got = U.fetch(walled, "main")
     assert got.remote_tip == tip and got.have == mine and got.commits == 2
     assert got.path == walled / U.BUNDLE and not got.path.is_symlink() and not (tmp / "outside").exists()
     assert not (tmp / "hook-ran").exists()                            # git was not run in the folder
@@ -811,10 +811,10 @@ def test_pull_hands_the_remote_s_commits_to_the_folder_as_a_file(env: dict) -> N
     git(walled, "merge", "--quiet", "-m", "merge", "origin/main")
     assert (walled / "theirs2").read_text() == "2" and (walled / "mine").is_file()
     with pytest.raises(U.PushError, match="has no branch nosuch"):
-        U.pull(walled, "nosuch")
+        U.fetch(walled, "nosuch")
 
 
-def test_pull_of_a_branch_the_folder_does_not_have_is_its_whole_history(env: dict) -> None:
+def test_fetch_of_a_branch_the_folder_does_not_have_is_its_whole_history(env: dict) -> None:
     walled, remote, tmp = env["walled"], env["remote"], env["tmp"]
     other = tmp / "other"
     git(tmp, "clone", "--quiet", str(remote), str(other))
@@ -822,14 +822,55 @@ def test_pull_of_a_branch_the_folder_does_not_have_is_its_whole_history(env: dic
     tip = commit(other, "new", "n")
     git(other, "push", "--quiet", "origin", "feature")
     U.setup(walled, str(remote))
-    got = U.pull(walled, "feature")
+    got = U.fetch(walled, "feature")
     assert got.have is None and got.commits == 2 and got.remote_tip == tip
-    out = CliRunner().invoke(walls, ["pull", "feature", "--folder", str(walled)])
+    out = CliRunner().invoke(walls, ["fetch", "feature", "--folder", str(walled)])
     assert out.exit_code == 0, out.output
     assert f"Written: {walled / U.BUNDLE}" in out.output and "so all of its history" in out.output
-    assert ("    git fetch walls-pull.bundle +refs/remotes/origin/feature:refs/remotes/origin/feature && "
-            "git checkout -b feature origin/feature && rm walls-pull.bundle") in out.output
+    assert ("    git fetch walls-fetch.bundle +refs/remotes/origin/feature:refs/remotes/origin/feature && "
+            "git checkout -b feature origin/feature && rm walls-fetch.bundle") in out.output
     git(walled, "fetch", "--quiet", U.BUNDLE, "+refs/remotes/origin/feature:refs/remotes/origin/feature")
     assert git(walled, "rev-parse", "origin/feature") == tip
     out = CliRunner().invoke(walls, ["pull", "--folder", str(walled)])
     assert out.exit_code == 0 and "the folder's main has all of it. Nothing was written." in out.output
+    assert "'walls pull' is called 'walls fetch' now" in out.output           # the earlier name still works
+    assert "pull " not in CliRunner().invoke(walls, ["--help"]).output.split("Commands:")[1].replace("image pull", "")
+
+
+def test_fetch_all_hands_every_branch_the_folder_lacks(env: dict) -> None:
+    walled, remote, tmp = env["walled"], env["remote"], env["tmp"]
+    U.setup(walled, str(remote))
+    out = CliRunner().invoke(walls, ["fetch", "--all", "--folder", str(walled)])
+    assert out.exit_code == 0 and "The folder has all the branches of" in out.output and "Nothing was written" in out.output
+    assert not (walled / U.BUNDLE).exists()
+    other = tmp / "other"
+    git(tmp, "clone", "--quiet", str(remote), str(other))
+    on_main = commit(other, "theirs", "1")
+    git(other, "checkout", "--quiet", "-b", "feature")
+    on_feature = commit(other, "new", "n")
+    git(other, "checkout", "--quiet", "-b", "same", env["first"])        # a branch at a commit the folder has
+    git(other, "push", "--quiet", "origin", "main", "feature", "same")
+    commit(walled, "mine", "3")
+    got = U.fetch_all(walled)
+    assert got.branches == ["feature", "main"] and got.commits == 2 and got.path == walled / U.BUNDLE
+    out = CliRunner().invoke(walls, ["fetch", "--all", "--folder", str(walled)])
+    assert out.exit_code == 0, out.output
+    assert "2 branch(es) of" in out.output and "2 commit(s) the folder does not have: feature, main" in out.output
+    assert "    git fetch walls-fetch.bundle '+refs/remotes/origin/*:refs/remotes/origin/*' && rm walls-fetch.bundle" in out.output
+    git(walled, "fetch", "--quiet", U.BUNDLE, "+refs/remotes/origin/*:refs/remotes/origin/*")
+    assert git(walled, "rev-parse", "origin/main") == on_main and git(walled, "rev-parse", "origin/feature") == on_feature
+    assert "origin/HEAD" not in git(walled, "branch", "-r")
+    assert U.fetch_all(walled).path is None                           # brought in as origin/NAME: not handed again
+    # a branch that is gone from the folder is not counted as had: the next file can still be fetched from
+    git(walled, "checkout", "--quiet", "-b", "tmp-branch")
+    commit(walled, "gone", "g")
+    U.fetch_all(walled)
+    git(walled, "checkout", "--quiet", "main")
+    git(walled, "branch", "--quiet", "-D", "tmp-branch")
+    git(other, "checkout", "--quiet", "main")
+    commit(other, "more", "m")
+    git(other, "push", "--quiet", "origin", "main")
+    assert U.fetch_all(walled).branches == ["main"]
+    git(walled, "bundle", "verify", "--quiet", U.BUNDLE)
+    out = CliRunner().invoke(walls, ["fetch", "--all", "main", "--folder", str(walled)])
+    assert out.exit_code != 0 and "--all is every branch" in out.output

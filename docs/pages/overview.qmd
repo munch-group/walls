@@ -150,19 +150,21 @@ walls push main
 
 The repository has to be empty. One made with a README, a licence or a `.gitignore` already has a commit that your branch does not build on, and the push is refused until you merge that commit in the box (or delete the repository and make it empty). If you run `walls push --setup` before the repository exists, walls says that it could not fetch, what git said, and the `gh repo create` line for that address; make the repository and run the same command again. The first push arrives as a new branch.
 
-To get what others pushed, do not run `git fetch` or `git pull` in the walled folder on the host either. Use `walls pull`:
+To get what others pushed, do not run `git fetch` or `git pull` in the walled folder on the host either. Use `walls fetch`:
 
 ```bash
-walls pull main          # on the host, in the top folder of the repository; without a name: the default branch
+walls fetch main         # on the host, in the top folder of the repository; without a name: the default branch
 ```
 
-The push clone fetches from the repository with your own keys and login, and walls writes the commits your branch lacks to the file `walls-pull.bundle` in the folder. It then prints the line to run in the box, for example:
+The push clone fetches from the repository with your own keys and login, and walls writes the commits your branch lacks to the file `walls-fetch.bundle` in the folder. It then prints the line to run in the box, for example:
 
 ```bash
-git fetch walls-pull.bundle +refs/remotes/origin/main:refs/remotes/origin/main && git merge origin/main && rm walls-pull.bundle
+git fetch walls-fetch.bundle +refs/remotes/origin/main:refs/remotes/origin/main && git merge origin/main && rm walls-fetch.bundle
 ```
 
-The box needs neither the network nor a login for this, so it also works for a private repository. `walls pull` needs the push clone, so run `walls push --setup URL` once first. It does not bring the commits of submodules, and it does not merge for you: the merge is made in the box, where a conflict can be solved.
+`walls fetch --all` does the same for every branch of the repository at once: the branches that are at a commit the folder does not have go into the one file, and the printed line brings them all in as `origin/NAME`, for you to merge what you need. Tags are not brought along.
+
+The box needs neither the network nor a login for this, so it also works for a private repository. `walls fetch` needs the push clone, so run `walls push --setup URL` once first. It does not bring the commits of submodules, and it does not merge for you: the merge is made in the box, where a conflict can be solved.
 
 So that you do not run git in a walled repository by habit, `walls setup` offers to add a shell function `git` to `~/.bashrc` (`walls setup --git-guard` adds it later, `--no-git-guard` never). In a repository that lies in a place a box can write, it refuses the commands that would run the box's settings and hooks, and names the walls command to use:
 
@@ -171,7 +173,7 @@ $ git pull
 git pull was not run: a walls box can write /home/you/project, and git here would run what
 the box wrote in .git/config and .git/hooks.
   to push a branch:              walls push BRANCH
-  to get what the remote has:    walls pull [BRANCH]
+  to get what the remote has:    walls fetch [BRANCH]
   still run here:                git status, log, diff, show, blame, branch
   to run it all the same:        command git pull ...
 ```

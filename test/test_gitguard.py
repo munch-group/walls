@@ -73,7 +73,7 @@ def test_in_a_walled_repository_what_would_run_the_box_s_programs_is_refused(hom
                  f"cd / && git --git-dir={tmp_path}/walled/.git gc"):
         out = bash(tmp_path, line)
         assert out.returncode == 1 and "was not run: a walls box can write " + str(tmp_path / "walled") in out.stderr, line
-        assert "walls push BRANCH" in out.stderr and "walls pull [BRANCH]" in out.stderr and out.stdout == ""
+        assert "walls push BRANCH" in out.stderr and "walls fetch [BRANCH]" in out.stderr and out.stdout == ""
     assert "git pull was not run" in bash(tmp_path, "git pull").stderr
     assert "command git pull ..." in bash(tmp_path, "git pull").stderr
     assert ran(tmp_path) == ""                                         # nothing of the box's was run

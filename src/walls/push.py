@@ -920,13 +920,13 @@ def status(folder: os.PathLike | str) -> Dict[str, str]:
 # The other way: what the remote has, handed to the walled folder
 # --------------------------------------------------------------------------
 
-#: The file `pull` writes into the top of the walled folder.
-BUNDLE = "walls-pull.bundle"
+#: The file `fetch` writes into the top of the walled folder.
+BUNDLE = "walls-fetch.bundle"
 
 
 @dataclass
-class Pulled:
-    """What `pull` found and wrote."""
+class Fetched:
+    """What `fetch` found and wrote."""
 
     branch: str
     url: str
@@ -938,6 +938,12 @@ class Pulled:
     commits: int
     #: The bundle in the walled folder, or None when the folder lacks nothing.
     path: Optional[Path]
+    #: With all branches: the names of those the bundle holds. Empty for one branch.
+    branches: List[str] = field(default_factory=list)
+
+
+#: Where `fetch_all` keeps, in the push clone, what the branches of the walled folder are at.
+FETCHED_ALL = "refs/walled-all/"
 
 
 def _write_into(folder: str, name: str, source: Path) -> Path:
@@ -968,7 +974,7 @@ def _write_into(folder: str, name: str, source: Path) -> Path:
     return Path(folder) / name
 
 
-def pull(folder: os.PathLike | str, branch: Optional[str] = None) -> Pulled:
+def fetch(folder: os.PathLike | str, branch: Optional[str] = None) -> Fetched:
     """Fetch what the remote has of *branch* and hand it to the walled folder as a bundle file.
 
     git is never run in the walled folder.  The push clone, which no box can
@@ -985,8 +991,6 @@ def pull(folder: os.PathLike | str, branch: Optional[str] = None) -> Pulled:
         PushError: If the folder has no push clone, the remote cannot be
             fetched from or has no such branch, or the file cannot be written.
     """
-    import tempfile
-
     key = check_folder(folder)
     clone = clone_path(key)
     if not (clone / "HEAD").exists():
@@ -997,7 +1001,7 @@ def pull(folder: os.PathLike | str, branch: Optional[str] = None) -> Pulled:
         _git(clone, "remote", "set-head", "origin", "--auto", check=False, quiet=True)
         proc = _git(clone, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD", check=False, quiet=True)
         if proc.returncode != 0 or not proc.stdout.strip().startswith("origin/"):
-            raise PushError("the remote has no default branch (is it empty?); name the branch: walls pull BRANCH")
+            raise PushError("the remote has no default branch (is it empty?); name the branch: walls fetch BRANCH")
         branch = proc.stdout.strip()[len("origin/"):]
     check_branch(clone, branch)
     url = remote_url(clone)
@@ -1009,15 +1013,22 @@ def pull(folder: os.PathLike | str, branch: Optional[str] = None) -> Pulled:
     except PushError:
         have = None
     if have and _git(clone, "merge-base", "--is-ancestor", remote_tip, have, check=False, quiet=True).returncode == 0:
-        return Pulled(branch, url, remote_tip, have, 0, None)
+        return Fetched(branch, url, remote_tip, have, 0, None)
     count = _git(clone, "rev-list", "--count", remote_tip, *([f"^{have}"] if have else []), quiet=True).stdout.strip()
+    path = _bundle_into(clone, key, [f"refs/remotes/origin/{branch}", *([f"^{have}"] if have else [])])
+    return Fetched(branch, url, remote_tip, have, int(count or 0), path)
+
+
+def _bundle_into(clone: Path, key: str, what: Sequence[str]) -> Path:
+    """Write a bundle of the revisions *what* of the push clone to `BUNDLE` in the walled folder *key*."""
+    import tempfile
+
     fd, name = tempfile.mkstemp(dir=str(push_root()), suffix=".bundle")
     os.close(fd)
     try:
-        _git(clone, "bundle", "create", "--quiet", name, f"refs/remotes/origin/{branch}",
-             *([f"^{have}"] if have else []), quiet=True)
+        _git(clone, "bundle", "create", "--quiet", name, *what, quiet=True)
         try:
-            path = _write_into(key, BUNDLE, Path(name))
+            return _write_into(key, BUNDLE, Path(name))
         except OSError as exc:
             raise PushError(f"could not write {os.path.join(key, BUNDLE)}: {exc.strerror or exc}") from None
     finally:
@@ -1025,4 +1036,44 @@ def pull(folder: os.PathLike | str, branch: Optional[str] = None) -> Pulled:
             os.unlink(name)
         except OSError:
             pass
-    return Pulled(branch, url, remote_tip, have, int(count or 0), path)
+
+
+def fetch_all(folder: os.PathLike | str) -> Fetched:
+    """Fetch every branch of the remote and hand them to the walled folder as one bundle file.
+
+    As `fetch`, for all branches at once: the bundle holds each branch of
+    the remote that is at a commit the folder does not have (on a branch,
+    or as origin/NAME from an earlier file), with the commits the folder
+    lacks.  Tags are not brought along.
+
+    Raises:
+        PushError: As `fetch`.
+    """
+    key = check_folder(folder)
+    clone = clone_path(key)
+    if not (clone / "HEAD").exists():
+        raise PushError("no push clone for this folder yet; run 'walls push --setup URL' with the address of "
+                        "the repository")
+    fetch_remote(clone)
+    url = remote_url(clone)
+    # what the folder has (its branches, and what an earlier file brought it as origin/NAME), checked as it
+    # arrives and under names of its own: left out of the file
+    proc = _git(clone, "-c", "protocol.file.allow=always", "-c", "fetch.fsckObjects=true", "fetch", "--quiet",
+                "--no-tags", "--prune", "--no-recurse-submodules", "--no-write-fetch-head", "file://" + key,
+                f"+refs/heads/*:{FETCHED_ALL}heads/*", f"+refs/remotes/origin/*:{FETCHED_ALL}origin/*",
+                check=False, quiet=True)
+    if proc.returncode != 0:
+        said = printable(" ".join((proc.stderr or "").split()))[:REASON_SHOWN]
+        raise PushError(f"could not read the branches of {key}" + (f"; git said: {said}" if said else ""))
+    lacking = ["--exclude=refs/remotes/origin/HEAD", "--remotes=origin", "--not", f"--glob={FETCHED_ALL}"]
+    tips = _git(clone, "for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/origin/",
+                quiet=True).stdout.split("\n")
+    have = set(_git(clone, "rev-list", f"--glob={FETCHED_ALL}", quiet=True).stdout.split()) \
+        if _git(clone, "for-each-ref", "--count=1", FETCHED_ALL, quiet=True).stdout.strip() else set()
+    branches = sorted(ref[len("refs/remotes/origin/"):] for tip, _, ref in (line.partition(" ") for line in tips)
+                      if ref and ref != "refs/remotes/origin/HEAD" and tip not in have)
+    if not branches:
+        return Fetched("", url, "", None, 0, None)
+    count = _git(clone, "rev-list", "--count", *lacking, quiet=True).stdout.strip()
+    path = _bundle_into(clone, key, lacking)
+    return Fetched("", url, "", None, int(count or 0), path, branches)

@@ -132,7 +132,7 @@ def git_block() -> str:
       editor from the repository's settings, external diff programs and
       signature checks switched off;
     - every other command is refused, with a line on ``walls push`` and
-      ``walls pull``.
+      ``walls fetch``.
 
     It is a convenience and no wall: ``command git`` goes past it, it is
     there in interactive bash only, and a filter that ``.gitattributes``
@@ -204,7 +204,7 @@ def git_block() -> str:
         '        echo "git $walls_cmd was not run: a walls box can write $walls_at, and git here would run what"',
         '        echo "the box wrote in .git/config and .git/hooks."',
         '        echo "  to push a branch:              walls push BRANCH"',
-        '        echo "  to get what the remote has:    walls pull [BRANCH]"',
+        '        echo "  to get what the remote has:    walls fetch [BRANCH]"',
         '        echo "  still run here:                git status, log, diff, show, blame, branch"',
         '        echo "  to run it all the same:        command git $walls_cmd ..."',
         "    } >&2",
