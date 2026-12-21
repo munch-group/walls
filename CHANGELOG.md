@@ -2,9 +2,12 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## 0.4.22 (not released)
+## 0.4.23 (2026-12-21)
 
 - **New: `walls prune` deletes what walls keeps for folders that no longer exist.** For every walled folder that is gone it lists the box home, the scratch folder, the push clone, the settings and the entry on the record of walled folders, with sizes and when they were last used, and asks for each folder whether to delete them (Enter: no). `--dry-run` only lists, as does the command without a terminal; `--yes` does not ask; with paths, only those folders. With `--older-than AGE` (`90d`, `12w`, `1y`) folders that are still there but went unused for that long are offered too; of those the settings and the record entry stay. Left alone: a folder on a disk that may not be mounted here, a folder whose box home is in use on this machine, and a push clone with commits that were never pushed (asked about by itself; with `--yes` only with `--unpushed`). What `walls moved --replace` put aside is offered as a group.
+
+## 0.4.22 (2026-12-20)
+
 - **`walls pull` is now `walls fetch`.** The command only fetches: it hands the remote's commits to the walled folder, and the merge is made in the box. The file it writes is now `walls-fetch.bundle`. `walls pull` still works, says the new name and does the same. The shell function `git` names `walls fetch` too; if you added it with 0.4.20 or 0.4.21, `walls setup --git-guard` writes it anew.
 - **New: `walls fetch --all` brings every branch at once.** Each branch of the repository that is at a commit the folder does not have goes into the one file, with the commits the folder lacks, and the line for the box brings them all in as `origin/NAME`. What an earlier file already brought is not handed again. Tags are not brought along.
 
