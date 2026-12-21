@@ -379,6 +379,37 @@ Nothing is changed in any of these cases.
 - **If a step fails half way** (a full disk, a file system that is not answering), what was done stays done and walls says what was. Run the command again for the rest.
 - **It does not move the folder itself,** and it cannot join two folders or split one.
 
+## Cleaning up after folders that are gone
+
+For each walled folder walls keeps a box home (Claude Code, its login and its conversations), a scratch folder, a push clone and settings, under `~/.walls`. They stay when you delete the folder, and the box homes are large. `walls prune` finds them:
+
+```
+$ walls prune
+
+/home/you/old-project    gone; last used 2026-09-14 (97 days ago)
+     411 MB  box home (Claude Code, its login and its conversations there)
+       1 kB  scratch folder
+     712 kB  push clone
+             settings and permissions in the configuration file
+             entry on the record of walled folders
+  Delete these (412 MB)? [y/N]:
+```
+
+It asks for each folder, and Enter is no. `walls prune --dry-run` only lists, and so does the command when there is no terminal; `--yes` deletes without asking. With one or more paths, only those folders are looked at.
+
+Only folders that are gone are offered. With `--older-than AGE` (`90d`, `12w`, `1y`, or a number of days) folders that are still there are offered too, when nothing walls keeps for them was written for that long; and of the folders that are gone, only those unused for that long. Of a folder that is still there, the box home, the scratch folder and the push clone are deleted. Its settings stay, and it stays on the record of walled folders, so a new box there has the permissions it had.
+
+If the folder was moved and not deleted, do not prune it: [`walls moved OLD NEW`](#a-folder-that-was-moved-or-renamed) carries everything over instead.
+
+What `walls prune` leaves alone:
+
+- A folder of which it cannot tell whether it is gone. That is so when the folder it lay in is missing too or is empty, as with a disk that is not mounted on this machine. It is listed with "cannot tell whether it is gone".
+- A folder whose box home is in use by a box on this machine. Boxes on other machines and waiting Slurm jobs are not seen, so make sure there are none.
+- A push clone that holds commits which were never pushed. Once the folder is gone they may be the only copy, so walls asks about that clone by itself; with `--yes` it is kept unless you add `--unpushed`.
+- The records of Slurm jobs (`walls slurm prune` is for those), the log of refused hosts, and the images.
+
+Folders that `walls moved --replace` put aside (their names end in `.before-move-` and a time) are offered as a group of their own.
+
 ## Network
 
 `walls setup` asks how much of the network Claude may use in a box, and limits it for a new setup:

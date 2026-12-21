@@ -9,7 +9,7 @@ import shlex
 import sys
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import selfcheck
 
@@ -2175,6 +2175,131 @@ def _uses_here(path: Path) -> List[int]:
         if any(part == want or part.startswith(want + b":") or part.startswith(want + b"/") for part in parts):
             found.append(int(name))
     return found
+
+
+def _ago(when: Optional[float]) -> str:
+    """How long ago *when* was, in days, as it is said to a person."""
+    import time
+
+    if when is None:
+        return "last used: not known"
+    days = int((time.time() - when) // 86400)
+    return f"last used {time.strftime('%Y-%m-%d', time.localtime(when))}" + (
+        f" ({days} days ago)" if days > 1 else " (today or yesterday)")
+
+
+@walls.command("prune")
+@click.argument("folders", nargs=-1, metavar="[DIR]...")
+@click.option("--older-than", "older_than", metavar="AGE",
+              help="Also folders that are still there, when nothing walls keeps for them was written for this "
+                   "long: 90d, 12w, 1y, or a number of days. Of those the box home, the scratch folder and the "
+                   "push clone are deleted; their settings stay.")
+@click.option("--dry-run", is_flag=True, help="Only list what would be deleted.")
+@click.option("--unpushed", is_flag=True,
+              help="With --yes: also delete a push clone that holds commits which were never pushed.")
+@click.option("--yes", "-y", is_flag=True, help="Delete without asking.")
+def prune_command(folders: Tuple[str, ...], older_than: Optional[str], dry_run: bool, unpushed: bool,
+                  yes: bool) -> None:
+    """Delete what walls keeps for folders that no longer exist.
+
+    walls keeps a box home (Claude Code, its login and its conversations),
+    a scratch folder, a push clone and settings for each walled folder,
+    under ~/.walls and named after the folder's path. They stay when the
+    folder is deleted. This command lists them for every folder that is
+    gone, with their sizes, and asks for each folder whether to delete
+    them (Enter: no). Without a terminal, or with --dry-run, it only
+    lists. With DIR, only those folders are looked at.
+
+    A folder that was moved is gone at its old path too: 'walls moved OLD
+    NEW' carries what is kept over instead, so use that first.
+
+    Only folders that are gone are offered, unless --older-than AGE is
+    given: then also folders that are still there and were not used for
+    that long, and of the gone ones only those unused for that long.
+
+    Left alone: a folder of which walls cannot tell whether it is gone
+    (the folder it lay in is missing too or is empty, as with a disk that
+    is not mounted here); a folder whose box home is in use on this
+    machine; and, unless you say yes to it by itself, a push clone that
+    holds commits which were never pushed, since they may be the only
+    copy. Boxes on other machines and waiting Slurm jobs are not seen.
+    The records of Slurm jobs ('walls slurm prune'), the log of refused
+    hosts and the images are not touched.
+    """
+    from . import moved as M
+    from . import prune as R
+
+    seed_record()
+    raw = _load_raw()
+    try:
+        seconds = R.age(older_than) if older_than is not None else None
+    except ValueError as exc:
+        _fail(str(exc))
+    only: Optional[List[str]] = None
+    if folders:
+        only = []
+        for typed in folders:
+            key = C.folder_key(typed) if os.path.isdir(typed) else M.old_key(typed, raw)
+            if key is None or key not in M.known(raw):
+                _fail(f"walls keeps nothing for a folder at {_shown(typed)}")
+            if os.path.isdir(key) and seconds is None:
+                _fail(f"{_shown(key)} is still there. 'walls home remove' deletes its box home; with --older-than "
+                      "AGE this command deletes what is kept for a folder that went unused.")
+            only.append(key)
+    found = R.find(raw, seconds, only)
+    aside = [] if folders else R.put_aside()
+    if aside:
+        found.append(R.Kept("", R.GONE, None, aside))
+    for kept in found:
+        home = next((item.path for item in kept.items if item.kind == "home"), None)
+        if home is not None and _uses_here(home):
+            kept.held = "a box with its home is running on this machine"
+    if not found:
+        click.echo("Nothing to delete: every folder walls keeps something for is still there"
+                   + (", and none went unused for that long." if seconds is not None else
+                      ". (--older-than AGE also offers folders that went unused.)"))
+        return
+    ask = not dry_run and not yes and _at_terminal()
+    total = 0
+    for kept in found:
+        title = (W.printable(kept.key) if kept.key else "Put aside by 'walls moved --replace'")
+        said = {R.GONE: "gone", R.IDLE: "still there, not used", R.UNSURE: "cannot tell whether it is gone"}
+        click.echo(f"\n{title}" + (f"    {said[kept.state]}; {_ago(kept.last)}" if kept.key else ""))
+        for item in kept.items:
+            note = ""
+            if item.kind == "push" and item.unpushed is None:
+                note = "    (cannot tell whether all its commits were pushed)"
+            elif item.kind == "push" and item.unpushed and kept.state != R.IDLE:
+                note = f"    ({item.unpushed} commit(s) never pushed: this may be the only copy)"
+            click.echo(f"  {_mb(item.size) if item.path else '':>9}  {item.what}"
+                       + (f": {item.path.name}" if not kept.key and item.path else "") + note)
+        if kept.held:
+            click.echo(f"  Left alone: {kept.held}.")
+            continue
+        if kept.state == R.IDLE:
+            click.echo("  Its settings stay, and it stays on the record of walled folders.")
+        if dry_run or not (yes or ask):
+            total += kept.size
+            continue
+        if ask and not click.confirm(f"  Delete these ({_mb(kept.size)})?", default=False):
+            click.echo("  Kept.")
+            continue
+        risky = [item for item in kept.items
+                 if item.kind == "push" and item.unpushed != 0 and kept.state != R.IDLE]
+        also = unpushed if not ask else bool(risky) and click.confirm(
+            "  Also the push clone with commits that were never pushed? They cannot be got back", default=False)
+        try:
+            for line in R.remove(kept, raw, also):
+                click.echo(f"  {W.printable(line)}")
+        except OSError as exc:
+            _fail(f"could not delete: {exc}. What was deleted before stays deleted.")
+        total += sum(item.size for item in kept.items if item.path and not item.path.exists())
+    if dry_run or not (yes or ask):
+        click.echo(f"\n{_mb(total)} could be freed. Nothing was deleted"
+                   + (" (--dry-run)." if dry_run else ": run this at a terminal to be asked, or with --yes.")
+                   + "\nA folder that was moved and not deleted: walls moved OLD NEW carries these over instead.")
+    else:
+        click.echo(f"\nFreed {_mb(total)}.")
 
 
 @walls.group("home")
