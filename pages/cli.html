@@ -2,7 +2,7 @@
 <html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
 
 <meta charset="utf-8">
-<meta name="generator" content="quarto-1.11.9">
+<meta name="generator" content="quarto-1.11.10">
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
@@ -43,7 +43,7 @@ ul.task-list li input[type="checkbox"] {
 <script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="../site_libs/quarto-html/anchor.min.js"></script>
 <link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-c93025ad43199b37c97217bfed81a3d5.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
 <link href="../site_libs/bootstrap/bootstrap-eda6d349c1577040fd99b649042f7ccb.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
@@ -140,6 +140,7 @@ ul.task-list li input[type="checkbox"] {
   <li><a href="#walls-moved" id="toc-walls-moved" class="nav-link" data-scroll-target="#walls-moved"><code>walls moved</code></a></li>
   <li><a href="#walls-net" id="toc-walls-net" class="nav-link" data-scroll-target="#walls-net"><code>walls net</code></a></li>
   <li><a href="#walls-permissions" id="toc-walls-permissions" class="nav-link" data-scroll-target="#walls-permissions"><code>walls permissions</code></a></li>
+  <li><a href="#walls-prune" id="toc-walls-prune" class="nav-link" data-scroll-target="#walls-prune"><code>walls prune</code></a></li>
   <li><a href="#walls-push" id="toc-walls-push" class="nav-link" data-scroll-target="#walls-push"><code>walls push</code></a></li>
   <li><a href="#walls-run" id="toc-walls-run" class="nav-link" data-scroll-target="#walls-run"><code>walls run</code></a></li>
   <li><a href="#walls-setup" id="toc-walls-setup" class="nav-link" data-scroll-target="#walls-setup"><code>walls setup</code></a></li>
@@ -260,18 +261,22 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <td>Change what a box is permitted, in lists to move in and tick.</td>
 </tr>
 <tr class="odd">
+<td><a href="#walls-prune"><code>walls prune</code></a></td>
+<td>Delete what walls keeps for folders that no longer exist.</td>
+</tr>
+<tr class="even">
 <td><a href="#walls-push"><code>walls push</code></a></td>
 <td>Push BRANCH of a walled repository without running git in it.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><a href="#walls-run"><code>walls run</code></a></td>
 <td>Start a box in the current folder: <code>walls [DIRS...] [-- CMD...]</code>.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><a href="#walls-setup"><code>walls setup</code></a></td>
 <td>One-time setup: folders, config file, network, default image and Claude Code.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><a href="#walls-slurm"><code>walls slurm</code></a></td>
 <td>Look at the jobs that boxes have submitted to Slurm.</td>
 </tr>
@@ -1131,6 +1136,46 @@ Checks of walls, and where it keeps its files:
 <tr class="odd">
 <td><code>--numbers</code></td>
 <td>Numbered questions instead of arrow keys (used by itself where there is no terminal).</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="walls-prune" class="level3">
+<h3 class="anchored" data-anchor-id="walls-prune"><code>walls prune</code></h3>
+<pre class="console"><code>walls prune [OPTIONS] [DIR]...</code></pre>
+<p>Delete what walls keeps for folders that no longer exist.</p>
+<p>walls keeps a box home (Claude Code, its login and its conversations), a scratch folder, a push clone and settings for each walled folder, under ~/.walls and named after the folder's path. They stay when the folder is deleted. This command lists them for every folder that is gone, with their sizes, and asks for each folder whether to delete them (Enter: no). Without a terminal, or with --dry-run, it only lists. With DIR, only those folders are looked at.</p>
+<p>A folder that was moved is gone at its old path too: 'walls moved OLD NEW' carries what is kept over instead, so use that first.</p>
+<p>Only folders that are gone are offered, unless --older-than AGE is given: then also folders that are still there and were not used for that long, and of the gone ones only those unused for that long.</p>
+<p>Left alone: a folder of which walls cannot tell whether it is gone (the folder it lay in is missing too or is empty, as with a disk that is not mounted here); a folder whose box home is in use on this machine; and, unless you say yes to it by itself, a push clone that holds commits which were never pushed, since they may be the only copy. Boxes on other machines and waiting Slurm jobs are not seen. The records of Slurm jobs ('walls slurm prune'), the log of refused hosts and the images are not touched.</p>
+<p>Takes <code>[DIR]...</code>.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Option</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>--older-than AGE</code></td>
+<td>Also folders that are still there, when nothing walls keeps for them was written for this long: 90d, 12w, 1y, or a number of days. Of those the box home, the scratch folder and the push clone are deleted; their settings stay.</td>
+</tr>
+<tr class="even">
+<td><code>--dry-run</code></td>
+<td>Only list what would be deleted.</td>
+</tr>
+<tr class="odd">
+<td><code>--unpushed</code></td>
+<td>With --yes: also delete a push clone that holds commits which were never pushed.</td>
+</tr>
+<tr class="even">
+<td><code>-y, --yes</code></td>
+<td>Delete without asking.</td>
 </tr>
 </tbody>
 </table>

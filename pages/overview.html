@@ -2,7 +2,7 @@
 <html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
 
 <meta charset="utf-8">
-<meta name="generator" content="quarto-1.11.9">
+<meta name="generator" content="quarto-1.11.10">
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
@@ -79,7 +79,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="../site_libs/quarto-html/anchor.min.js"></script>
 <link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-c93025ad43199b37c97217bfed81a3d5.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
 <link href="../site_libs/bootstrap/bootstrap-eda6d349c1577040fd99b649042f7ccb.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
@@ -219,6 +219,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#when-walls-refuses" id="toc-when-walls-refuses" class="nav-link" data-scroll-target="#when-walls-refuses">When walls refuses</a></li>
   <li><a href="#limitations" id="toc-limitations" class="nav-link" data-scroll-target="#limitations">Limitations</a></li>
   </ul></li>
+  <li><a href="#cleaning-up-after-folders-that-are-gone" id="toc-cleaning-up-after-folders-that-are-gone" class="nav-link" data-scroll-target="#cleaning-up-after-folders-that-are-gone">Cleaning up after folders that are gone</a></li>
   <li><a href="#network" id="toc-network" class="nav-link" data-scroll-target="#network">Network</a></li>
   <li><a href="#slurm-access" id="toc-slurm-access" class="nav-link" data-scroll-target="#slurm-access">Slurm access</a>
   <ul class="collapse">
@@ -527,6 +528,30 @@ Go on? [y/N]:</code></pre>
 </ul>
 </section>
 </section>
+<section id="cleaning-up-after-folders-that-are-gone" class="level2">
+<h2 class="anchored" data-anchor-id="cleaning-up-after-folders-that-are-gone">Cleaning up after folders that are gone</h2>
+<p>For each walled folder walls keeps a box home (Claude Code, its login and its conversations), a scratch folder, a push clone and settings, under <code>~/.walls</code>. They stay when you delete the folder, and the box homes are large. <code>walls prune</code> finds them:</p>
+<pre><code>$ walls prune
+
+/home/you/old-project    gone; last used 2026-09-14 (97 days ago)
+     411 MB  box home (Claude Code, its login and its conversations there)
+       1 kB  scratch folder
+     712 kB  push clone
+             settings and permissions in the configuration file
+             entry on the record of walled folders
+  Delete these (412 MB)? [y/N]:</code></pre>
+<p>It asks for each folder, and Enter is no. <code>walls prune --dry-run</code> only lists, and so does the command when there is no terminal; <code>--yes</code> deletes without asking. With one or more paths, only those folders are looked at.</p>
+<p>Only folders that are gone are offered. With <code>--older-than AGE</code> (<code>90d</code>, <code>12w</code>, <code>1y</code>, or a number of days) folders that are still there are offered too, when nothing walls keeps for them was written for that long; and of the folders that are gone, only those unused for that long. Of a folder that is still there, the box home, the scratch folder and the push clone are deleted. Its settings stay, and it stays on the record of walled folders, so a new box there has the permissions it had.</p>
+<p>If the folder was moved and not deleted, do not prune it: <a href="#a-folder-that-was-moved-or-renamed"><code>walls moved OLD NEW</code></a> carries everything over instead.</p>
+<p>What <code>walls prune</code> leaves alone:</p>
+<ul>
+<li>A folder of which it cannot tell whether it is gone. That is so when the folder it lay in is missing too or is empty, as with a disk that is not mounted on this machine. It is listed with “cannot tell whether it is gone”.</li>
+<li>A folder whose box home is in use by a box on this machine. Boxes on other machines and waiting Slurm jobs are not seen, so make sure there are none.</li>
+<li>A push clone that holds commits which were never pushed. Once the folder is gone they may be the only copy, so walls asks about that clone by itself; with <code>--yes</code> it is kept unless you add <code>--unpushed</code>.</li>
+<li>The records of Slurm jobs (<code>walls slurm prune</code> is for those), the log of refused hosts, and the images.</li>
+</ul>
+<p>Folders that <code>walls moved --replace</code> put aside (their names end in <code>.before-move-</code> and a time) are offered as a group of their own.</p>
+</section>
 <section id="network" class="level2">
 <h2 class="anchored" data-anchor-id="network">Network</h2>
 <p><code>walls setup</code> asks how much of the network Claude may use in a box, and limits it for a new setup:</p>
@@ -535,12 +560,12 @@ Go on? [y/N]:</code></pre>
   2. Also Python and conda packages (PyPI, conda-forge, bioconda). Still no web pages, no GitHub.</code></pre>
 <p>Enter takes 2. Setup then asks separately whether boxes may reach GitHub; Enter says no.</p>
 <p>Either way a box reaches only the hosts on a list. Hosts for common work come in presets, so you do not have to know their names:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb28"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net list                <span class="co"># what boxes reach now, by preset</span></span>
-<span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net list <span class="at">--presets</span>      <span class="co"># every preset, its hosts and what it opens</span></span>
-<span id="cb28-3"><a href="#cb28-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net allow github        <span class="co"># add a preset ...</span></span>
-<span id="cb28-4"><a href="#cb28-4" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net allow example.org   <span class="co"># ... or one host (https)</span></span>
-<span id="cb28-5"><a href="#cb28-5" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net remove github</span>
-<span id="cb28-6"><a href="#cb28-6" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net log <span class="at">--summary</span>       <span class="co"># what boxes asked for and did not get</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb29"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net list                <span class="co"># what boxes reach now, by preset</span></span>
+<span id="cb29-2"><a href="#cb29-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net list <span class="at">--presets</span>      <span class="co"># every preset, its hosts and what it opens</span></span>
+<span id="cb29-3"><a href="#cb29-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net allow github        <span class="co"># add a preset ...</span></span>
+<span id="cb29-4"><a href="#cb29-4" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net allow example.org   <span class="co"># ... or one host (https)</span></span>
+<span id="cb29-5"><a href="#cb29-5" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net remove github</span>
+<span id="cb29-6"><a href="#cb29-6" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> net log <span class="at">--summary</span>       <span class="co"># what boxes asked for and did not get</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 50%">
@@ -602,11 +627,11 @@ Go on? [y/N]:</code></pre>
 <li><strong>A box chooses what it asks for.</strong> <code>walls net log --summary</code> says what walls knows about each refused host and names a command only for presets. Claude can be misled by text it reads (a web page, a README, a package). Before you allow a site it asks for, check that you know the site and why the work needs it: <code>walls net allow</code> asks first for a host that walls does not know.</li>
 </ul>
 <p>If walls was set up before version 0.4.7, nothing was changed: a box still has the whole network of its host, including every service that listens on the host’s <code>localhost</code>, and every start says so in one line. <code>walls setup</code> asks once, or say it outright:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb29"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> setup <span class="at">--network</span> packages    <span class="co"># own | packages | all</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb30"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> setup <span class="at">--network</span> packages    <span class="co"># own | packages | all</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Underneath are two settings, <code>apptainer.network</code> (<code>host</code>, <code>none</code> or <code>relay</code>) and the list <code>network.allow</code>. Both can be set for all folders (<code>--global</code>) and for one folder, whose own kind of network counts in place of the one for all folders and whose own hosts add to theirs:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb30"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set apptainer.network none <span class="at">--global</span>     <span class="co"># no network in any box</span></span>
-<span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set apptainer.network relay <span class="at">--global</span>    <span class="co"># only the hosts on the list</span></span>
-<span id="cb30-3"><a href="#cb30-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config get network.allow</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb31"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set apptainer.network none <span class="at">--global</span>     <span class="co"># no network in any box</span></span>
+<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set apptainer.network relay <span class="at">--global</span>    <span class="co"># only the hosts on the list</span></span>
+<span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config get network.allow</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>With <code>none</code>, a box and the jobs it submits have no network at all. The Slurm commands in a box keep working.</p>
 <p>With <code>relay</code>, a box has no network either, but can make connections to the entries of <code>network.allow</code>, each a host and a port. walls runs a relay on the host for this and points the box’s proxy variables at it, so programs that use an HTTP proxy, such as <code>curl</code>, <code>pip</code> and Claude Code, work without change. Everything else is refused: other hosts, other ports, plain http, and whatever does not use the proxy (<code>ssh</code>, <code>git@</code> remotes, ftp and rsync downloads). Data that comes by ftp or rsync is fetched on the host and mounted read-only (<code>walls --ro FOLDER</code>).</p>
 <p><code>walls net allow</code> takes host names on port 443 only. An IP address or another port goes on the list with <code>walls config add network.allow HOST:PORT --global</code>; an address is connected to as it stands, also one of the machine itself, so add one only when you know what listens there.</p>
@@ -622,9 +647,9 @@ Go on? [y/N]:</code></pre>
 <section id="slurm-access" class="level2">
 <h2 class="anchored" data-anchor-id="slurm-access">Slurm access</h2>
 <p>By default, a box cannot reach Slurm. With <code>--slurm</code>, walls gives it controlled access:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb31"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> <span class="at">--slurm</span> <span class="at">--</span> claude                    <span class="co"># this once</span></span>
-<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.enabled true        <span class="co"># always, for this folder</span></span>
-<span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.account myproject   <span class="co"># the account jobs are charged to</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb32"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> <span class="at">--slurm</span> <span class="at">--</span> claude                    <span class="co"># this once</span></span>
+<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.enabled true        <span class="co"># always, for this folder</span></span>
+<span id="cb32-3"><a href="#cb32-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.account myproject   <span class="co"># the account jobs are charged to</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The box then has <code>sbatch</code>, <code>squeue</code>, <code>scancel</code>, <code>sacct</code>, <code>sinfo</code> and <code>scontrol show job</code>. They pass each request to walls outside the box, which checks it, refuses any option it does not know, and submits the job itself. A job runs in a box of its own on the compute node, with the same folders mounted as the box that submitted it, so it can write only where that box could. A job has no Slurm access of its own.</p>
 <p>The limits are deliberately small by default. Raise them per folder, on the host:</p>
 <table class="caption-top table">
@@ -683,8 +708,8 @@ Go on? [y/N]:</code></pre>
 </tr>
 </tbody>
 </table>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb32"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.max_time 04:00:00</span>
-<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.max_mem 16G</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb33"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.max_time 04:00:00</span>
+<span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.max_mem 16G</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>A box keeps the limits it was started with: a changed setting applies to boxes started after the change.</p>
 <p><code>slurm.max_jobs</code> and <code>slurm.max_submissions_per_day</code> count what the boxes of one folder have submitted, so a folder with small limits is not held up by the jobs of another. Two settings cap all your folders together, and can only be set globally:</p>
 <table class="caption-top table">
@@ -863,13 +888,13 @@ day_ends=2026-12-11T00:00:00+00:00</code></pre>
 <section id="submitting-jobs-that-belong-together" class="level3">
 <h3 class="anchored" data-anchor-id="submitting-jobs-that-belong-together">Submitting jobs that belong together</h3>
 <p>Where several jobs must all be accepted or none, such as a baseline and a candidate, or a job and the one that depends on it, write one <code>sbatch</code> command line per line in a file and submit the file:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb34"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span> <span class="op">&gt;</span> gate.txt <span class="op">&lt;&lt;'END'</span></span>
-<span id="cb34-2"><a href="#cb34-2" aria-hidden="true" tabindex="-1"></a><span class="st"># a baseline and a candidate, and a comparison when both are done</span></span>
-<span id="cb34-3"><a href="#cb34-3" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --time=10 --mem=1G baseline.sh</span></span>
-<span id="cb34-4"><a href="#cb34-4" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --time=10 --mem=1G candidate.sh</span></span>
-<span id="cb34-5"><a href="#cb34-5" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --dependency=afterok:%1:%2 --wrap './compare.sh'</span></span>
-<span id="cb34-6"><a href="#cb34-6" aria-hidden="true" tabindex="-1"></a><span class="op">END</span></span>
-<span id="cb34-7"><a href="#cb34-7" aria-hidden="true" tabindex="-1"></a><span class="ex">sbatch</span> <span class="at">--parsable</span> <span class="at">--group</span> gate.txt</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb35"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb35-1"><a href="#cb35-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span> <span class="op">&gt;</span> gate.txt <span class="op">&lt;&lt;'END'</span></span>
+<span id="cb35-2"><a href="#cb35-2" aria-hidden="true" tabindex="-1"></a><span class="st"># a baseline and a candidate, and a comparison when both are done</span></span>
+<span id="cb35-3"><a href="#cb35-3" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --time=10 --mem=1G baseline.sh</span></span>
+<span id="cb35-4"><a href="#cb35-4" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --time=10 --mem=1G candidate.sh</span></span>
+<span id="cb35-5"><a href="#cb35-5" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --dependency=afterok:%1:%2 --wrap './compare.sh'</span></span>
+<span id="cb35-6"><a href="#cb35-6" aria-hidden="true" tabindex="-1"></a><span class="op">END</span></span>
+<span id="cb35-7"><a href="#cb35-7" aria-hidden="true" tabindex="-1"></a><span class="ex">sbatch</span> <span class="at">--parsable</span> <span class="at">--group</span> gate.txt</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <pre><code>4071
 4072
 4073</code></pre>
