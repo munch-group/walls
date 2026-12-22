@@ -47,7 +47,7 @@ ul.task-list li input[type="checkbox"] {
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-c93025ad43199b37c97217bfed81a3d5.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-eda6d349c1577040fd99b649042f7ccb.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-294c318918178e6644cc5b7826cf49fd.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -221,6 +221,31 @@ ul.task-list li input[type="checkbox"] {
 <td><code>network.allow</code></td>
 <td><code>(none)</code></td>
 <td>The hosts a box can reach. Counts with apptainer.network = relay. Each entry is a host and a port (pypi.org:443). A box can also send data to any host on it. ‘walls net allow’ adds named sets of hosts.</td>
+</tr>
+<tr class="odd">
+<td><code>github.read</code></td>
+<td><code>off</code></td>
+<td>Read-only GitHub for boxes. Counts with apptainer.network = relay. own: git fetch and gh reads of your own repositories, with the gh login of this machine, which the box never holds; list: of those in github.repos. Writing to GitHub is refused. gh’s GraphQL reads reach whatever the login can read. No GitHub host may then be on network.allow. One of: off, own, list. Not in <code>walls permissions</code>.</td>
+</tr>
+<tr class="even">
+<td><code>github.repos</code></td>
+<td><code>(none)</code></td>
+<td>The repositories boxes read on GitHub. With github.read = list: owner/name or owner/* entries. A folder’s list replaces the global one. Not in <code>walls permissions</code>.</td>
+</tr>
+<tr class="odd">
+<td><code>github.public</code></td>
+<td><code>false</code></td>
+<td>Public GitHub repositories outside the list. With github.read on: true lets boxes fetch and download any public repository, without your login. That is code from strangers. Not in <code>walls permissions</code>.</td>
+</tr>
+<tr class="even">
+<td><code>github.login</code></td>
+<td><code>(empty)</code></td>
+<td>The GitHub account of the login. The account the gh login (or github.token_file) must belong to; a box does not start otherwise. For all folders only. Not in <code>walls permissions</code>.</td>
+</tr>
+<tr class="odd">
+<td><code>github.token_file</code></td>
+<td><code>(empty)</code></td>
+<td>A GitHub token for boxes to read with. In place of gh’s login. Best a fine-grained token that can only read: then GitHub itself refuses writes too. Mode 0600, outside everything a box sees. For all folders only. Not in <code>walls permissions</code>.</td>
 </tr>
 </tbody>
 </table>
@@ -463,51 +488,56 @@ ul.task-list li input[type="checkbox"] {
 </thead>
 <tbody>
 <tr class="odd">
+<td><code>github.gh</code></td>
+<td><code>auto</code></td>
+<td>The gh program that gives the login. auto: gh on the PATH of this machine. Or its path. It must lie where no box can write. For all folders only. Not in <code>walls permissions</code>.</td>
+</tr>
+<tr class="even">
 <td><code>slurm.allow_shared_pid</code></td>
 <td><code>false</code></td>
 <td>Slurm in a box that shares the machine’s processes. Such a box can signal the programs walls runs to keep the limits, so walls refuses it. true allows it.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>apptainer.private_pid</code></td>
 <td><code>true</code></td>
 <td>A process list of its own for a box. Off: a box sees, and can signal, your processes on this machine. A limited network and Slurm need it on. Not in <code>walls permissions</code>.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>apptainer.binary</code></td>
 <td><code>auto</code></td>
 <td>The apptainer program. auto: found on PATH. Or its path. Not in <code>walls permissions</code>.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>apptainer.extra_args</code></td>
 <td><code>(none)</code></td>
 <td>More arguments for apptainer. Only arguments that cannot add a mount are taken. Not in <code>walls permissions</code>.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>paths.home</code></td>
 <td><code>~/.walls/home</code></td>
 <td>The shared home folder of boxes. The home of boxes of folders that have none of their own (paths.own_home off). Not your own home folder. For all folders only. Not in <code>walls permissions</code>.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>paths.work</code></td>
 <td><code>~/.walls/work</code></td>
 <td>The scratch folders of boxes. Where a box’s /tmp is kept, per walled folder. For all folders only. Not in <code>walls permissions</code>.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>paths.images</code></td>
 <td><code>~/.walls/images</code></td>
 <td>Where images are kept. For all folders only. Not in <code>walls permissions</code>.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>install.allow_writable</code></td>
 <td><code>false</code></td>
 <td>Run walls from a folder a box can write. walls refuses to start a box when its own programs lie where a box can change them. true switches that off (for developing walls itself). Not in <code>walls permissions</code>.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>launch.allow_shared_keyring</code></td>
 <td><code>false</code></td>
 <td>Start a box that shares your session keyring. walls refuses to start a box that it cannot give a keyring of its own. true starts it with yours, and a warning.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>push.allow_old_git</code></td>
 <td><code>false</code></td>
 <td>walls push with an old git. walls push refuses a git from before the security release of May 2024. true allows it, for a system that patched its older git. For all folders only. Not in <code>walls permissions</code>.</td>
