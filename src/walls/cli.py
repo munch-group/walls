@@ -1664,14 +1664,67 @@ def _start_relay(cfg: C.Config, cwd: str, build: Callable[..., Launch], dry_run:
                           "image that has it.")
     places = [e.path for e in W.entries()]
     mounted = [str(probe.cwd), *probe.mounts, *probe.path_mounts]
+    github = _github_settings(cfg, probe, apptainer)
     try:
         running = R.start(cfg.get("network", {}).get("allow", []), dict(os.environ),
                           avoid=[os.path.realpath(cwd), *map(os.path.realpath, mounted), *places],
-                          log=R.log_path(), box_folder=C.folder_key(probe.cwd))
+                          log=R.log_path(), box_folder=C.folder_key(probe.cwd), github=github)
     except R.RelayError as exc:
         raise LaunchError(str(exc)) from None
     atexit.register(running.close)
     return {"net_bin": str(running.bin), "net_run": str(running.run)}
+
+
+def _github_settings(cfg: C.Config, probe: Any, apptainer: str) -> Optional[Dict[str, Any]]:
+    """What the relay needs for read-only GitHub (`walls.ghread.setup`), or None when it is off.
+
+    The ``gh`` that gives the token, and its folder of settings, must lie
+    where no box can write: the relay runs that ``gh`` outside any box.  The
+    box must have a process namespace of its own, or it could read the
+    relay's memory.
+
+    Raises
+    ------
+    LaunchError
+        With the reason.
+    """
+    from . import broker as B
+    from . import ghread
+    from . import walled as W
+
+    if not ghread.enabled(cfg):
+        return None
+    gh_cfg = cfg["github"]
+    environ = dict(os.environ)
+    writable = [str(probe.cwd)] + [m for m, mode in probe.mounts.items() if mode == "rw"]
+    settings: Dict[str, Any] = {"mode": gh_cfg["read"], "repos": list(gh_cfg["repos"]),
+                                "public": bool(gh_cfg["public"]), "login": gh_cfg["login"],
+                                "home": os.path.expanduser("~"), "gh_config": ghread.gh_config_dir(environ),
+                                "gh": "", "token_file": ""}
+    try:
+        if gh_cfg["token_file"]:
+            settings["token_file"] = os.path.realpath(os.path.expanduser(gh_cfg["token_file"]))
+            checked = {"github.token_file": settings["token_file"]}
+        else:
+            settings["gh"] = ghread.resolve_gh(cfg, environ)
+            checked = {"the gh that gives the GitHub login": settings["gh"],
+                       "the folder of gh's login": settings["gh_config"]}
+    except ghread.SetupError as exc:
+        raise LaunchError(str(exc)) from None
+    for what, path in checked.items():
+        place = W.writable_place(path, cfg, also=writable)
+        if place:
+            raise LaunchError(f"github.read is on, but {what} ({path}) is inside or reached through {place}, "
+                              "which a box can write to. walls runs it outside any box to get the token, so "
+                              "a box could put its own there. Set github.gh or github.token_file to a path "
+                              "outside it.")
+    private, said = B.pid_namespace_is_private(apptainer, probe.image, cfg["apptainer"].get("extra_args", []),
+                                               env=probe.env())
+    if not private:
+        raise LaunchError("github.read is on, but walls could not see that a box on this host gets a process "
+                          f"namespace of its own ({said}). Without one a box could read the relay's memory, "
+                          "which holds the GitHub token.")
+    return settings
 
 
 def _network_for_download(cfg: C.Config, with_network: bool, command: str, yes: bool = False) -> Dict[str, str]:

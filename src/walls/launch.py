@@ -730,6 +730,19 @@ def build_command(
 
         argv += ["--bind", f"{net_run}:{R.RUN_IN_BOX}:ro", "--bind", f"{net_bin}:{R.BIN_IN_BOX}:ro"]
         handed.update(R.BOX_ENV)
+    from . import ghread
+
+    if ghread.enabled(cfg) and not job:
+        # Nothing the box sees may hold the GitHub login, no variable passed in may carry a token
+        # or another CA, and no GitHub host may be tunnelled past the filter.
+        try:
+            ghread.check_box(cfg, environ, [str(cwd), *modes, str(claude_home)],
+                             cfg["shell"]["env_pass"] if pass_env else [],
+                             cfg.get("network", {}).get("allow", []))
+        except ghread.SetupError as exc:
+            raise LaunchError(str(exc)) from None
+        if relayed:
+            handed.update(ghread.box_env(R.RUN_IN_BOX))
     # What the box is told about itself (`walls.info`): two folders in
     # WALLS_HOME that are named by their content and never rewritten.
     from . import __version__
@@ -749,7 +762,11 @@ def build_command(
         network="none" if job and no_network else network,
         allow=listed if network == "relay" and not job else [],
         presets=[(name, preset.label) for name, preset in PRESETS.PRESETS.items()
-                 if PRESETS.state(name, listed) != "all"] if network == "relay" and not job else [],
+                 if PRESETS.state(name, listed) != "all" and not (name == "github" and ghread.enabled(cfg))]
+        if network == "relay" and not job else [],
+        github=cfg["github"]["read"] if relayed and ghread.enabled(cfg) and not job else "",
+        github_repos=list(cfg["github"]["repos"]) if cfg["github"]["read"] == "list" else [],
+        github_public=bool(cfg["github"]["public"]),
         slurm=bool(slurm_bin) and not job, job=job,
         private_pid=bool(cfg["apptainer"]["private_pid"]),
         image=img.name, version=__version__, path_alone=[str(entry) for entry, _parent in alone])

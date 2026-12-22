@@ -3221,10 +3221,18 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
         launch = build(slurm_bin=str(run_dir / "bin"), slurm_run=str(run_dir / "run"))
         check_safe(launch, tools, apptainer, cfg)   # and so is the box itself
         relayed = cfg["apptainer"].get("network", "host") == "relay"
+        not_for_jobs: Optional[Dict[str, str]] = None
         if relayed:
+            from . import ghread
             from . import relay as R
+
+            # the relay's proxy and, with read-only GitHub, its CA bundle, the dummy token and the
+            # rewriting of SSH remotes: a job's box has no relay, so none of it would work there
+            not_for_jobs = dict(R.BOX_ENV)
+            if ghread.enabled(cfg):
+                not_for_jobs.update(ghread.box_env(R.RUN_IN_BOX))
         broker = Broker(limits, tools, template, run_dir, box_folder=C.folder_key(probe.cwd),
-                        not_for_jobs=dict(R.BOX_ENV) if relayed else None)
+                        not_for_jobs=not_for_jobs)
     except BaseException:
         shutil.rmtree(run_dir, ignore_errors=True)
         raise

@@ -1,0 +1,990 @@
+"""Read-only GitHub for a box: the relay reads and filters what goes to GitHub.
+
+With ``github.read`` set (``own`` or ``list``) and ``apptainer.network =
+relay``, the relay (see `walls.relay`) does not tunnel ``github.com``,
+``api.github.com`` and ``codeload.github.com``.  It ends the TLS of the box
+itself, with a certificate from a CA made for this box alone, reads exactly
+one HTTP request per connection, checks it against the rules of this module,
+and sends a request it builds itself onward, with the host's GitHub token
+added.  The box never holds the token.
+
+What the rules let through only reads:
+
+- ``github.com``: git's fetch (``info/refs?service=git-upload-pack`` and
+  ``git-upload-pack``), release downloads and archives;
+- ``codeload.github.com``: archives;
+- ``api.github.com``: ``GET``/``HEAD`` under ``/repos/OWNER/REPO``, a few
+  paths about the login itself, and GraphQL documents that contain neither
+  ``mutation`` nor ``subscription``.
+
+Repositories outside the scope (``github.read``, ``github.repos``) are
+refused, or with ``github.public`` read without any token.  GraphQL is not
+limited to the scope: it reads what the token can read.
+
+The module holds the pure rules (tested without a network), the parts of
+the start that check a box's settings, and the handler the relay runs for
+one intercepted connection.
+"""
+
+from __future__ import annotations
+
+import base64
+import fnmatch
+import json
+import os
+import re
+import socket
+import ssl
+import stat
+import subprocess
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
+
+#: The hosts the relay reads requests of, instead of tunnelling them.
+INTERCEPTED = ("github.com", "api.github.com", "codeload.github.com")
+
+#: Name endings that belong to GitHub.  With ``github.read`` on, none may
+#: be on ``network.allow`` (it would be a tunnel around the filter), except
+#: the download hosts in `EXEMPT`.
+GITHUB_DOMAINS = ("github.com", "githubusercontent.com", "ghcr.io", "github.io", "githubapp.com",
+                  "githubassets.com", "githubcopilot.com", "github.ai", "github.dev", "ghe.com")
+#: GitHub hosts that only serve downloads, and may stay on the list.
+EXEMPT = ("release-assets.githubusercontent.com", "objects.githubusercontent.com",
+          "raw.githubusercontent.com", "avatars.githubusercontent.com")
+
+#: Where the box finds the CA bundle (the relay's ``run`` folder in the box).
+BUNDLE_NAME = "ca-bundle.pem"
+CA_NAME = "walls-ca.pem"
+
+#: What the box puts where its programs ask for a token.  The relay replaces it.
+DUMMY_TOKEN = "walls-relay"
+
+#: SSH forms of a GitHub remote that git rewrites to https in a box.
+SSH_FORMS = ("git@github.com:", "github.com:", "ssh://git@github.com/", "ssh://git@github.com:22/",
+             "ssh://github.com/", "git+ssh://git@github.com/")
+
+#: Variables in ``shell.env_pass`` that would hand the box a token or another CA.
+ENV_PASS_REFUSED = ("GH_*", "GITHUB_*", "GIT_CONFIG*", "GIT_ASKPASS", "*_CA_BUNDLE", "*_CERT_FILE",
+                    "NODE_EXTRA_CA_CERTS", "SSL_CERT_DIR")
+
+#: Request headers that are passed on (lower case).  Everything else is dropped.
+FORWARDED = ("accept", "accept-encoding", "content-type", "git-protocol", "user-agent", "x-github-api-version",
+             "graphql-features", "time-zone")
+
+#: Limits on what a box sends.
+MAX_HEADER = 16384
+MAX_BODY = 1 << 20
+MAX_PACK_BODY = 256 << 20
+HEADER_DEADLINE = 30.0
+#: Seconds without a byte before a connection is given up (a large pack is computed first).
+IDLE = 600.0
+#: A response header from GitHub is at most this long.
+MAX_RESPONSE_HEADER = 65536
+
+_OWNER = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})"
+_REPO = r"[A-Za-z0-9._-]{1,100}"
+_PATH_CHARS = re.compile(r"[A-Za-z0-9._~!$&'()*+,=:@/%-]*\Z")
+_QUERY_CHARS = re.compile(r"[A-Za-z0-9._~!$&'()*+,=:@/%?-]*\Z")
+_TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+\Z")
+
+
+class Refusal(Exception):
+    """A request of the box that is not passed on; the text is walls' own."""
+
+
+class SetupError(Exception):
+    """The settings of a box do not allow read-only GitHub as asked."""
+
+
+# --------------------------------------------------------------------------
+# Settings
+# --------------------------------------------------------------------------
+
+@dataclass
+class Scope:
+    """Which repositories are read with the token.
+
+    Parameters
+    ----------
+    mode
+        ``own`` (the login's own account) or ``list``.
+    login
+        The GitHub login of the token.
+    repos
+        With ``list``: ``owner/name`` or ``owner/*``.
+    public
+        Whether repositories outside the scope may be read without a token.
+    """
+
+    mode: str
+    login: str
+    repos: List[str] = field(default_factory=list)
+    public: bool = False
+
+    def covers(self, owner: str, repo: str) -> bool:
+        """Whether *owner*/*repo* is in the scope (compared in lower case)."""
+        owner, repo = owner.lower(), _bare_repo(repo).lower()
+        if self.mode == "own":
+            return owner == self.login.lower()
+        for entry in self.repos:
+            o, _, r = entry.lower().partition("/")
+            if o == owner and (r == "*" or r == repo):
+                return True
+        return False
+
+
+def check_repo_entry(text: str) -> None:
+    """Check one entry of ``github.repos`` (``owner/name`` or ``owner/*``)."""
+    if not re.fullmatch(rf"{_OWNER}/(?:\*|{_REPO})", text) or text.endswith("/.") or text.endswith("/.."):
+        raise ValueError(f"github.repos: {text!r} is not owner/name or owner/*")
+
+
+def check_login(text: str) -> None:
+    """Check ``github.login``: a GitHub user name."""
+    if text and not re.fullmatch(_OWNER, text):
+        raise ValueError(f"github.login: {text!r} is not a GitHub user name")
+
+
+def enabled(cfg: Dict[str, Any]) -> bool:
+    """Whether read-only GitHub is on for this configuration."""
+    return cfg.get("github", {}).get("read", "off") != "off"
+
+
+def family(host: str) -> bool:
+    """Whether *host* is a GitHub name that may not be on the list (see `GITHUB_DOMAINS`)."""
+    host = host.lower().rstrip(".")
+    if host in EXEMPT:
+        return False
+    return any(host == d or host.endswith("." + d) for d in GITHUB_DOMAINS)
+
+
+def refused_entries(allow: Sequence[str]) -> List[str]:
+    """Entries of ``network.allow`` that may not be there with ``github.read`` on."""
+    from . import relay as R
+
+    out = []
+    for entry in allow:
+        try:
+            host, _port = R.parse_target(entry)
+        except ValueError:
+            continue
+        literal = ":" in host or re.fullmatch(r"[0-9.]+", host) is not None
+        if literal or family(host):
+            out.append(entry)
+    return out
+
+
+def refused_env_pass(names: Sequence[str]) -> List[str]:
+    """Names in ``shell.env_pass`` that may not be passed with ``github.read`` on."""
+    return [n for n in names if any(fnmatch.fnmatchcase(n, p) for p in ENV_PASS_REFUSED)]
+
+
+def gh_config_dir(environ: Dict[str, str]) -> str:
+    """The folder ``gh`` keeps its login in on the host (as gh itself finds it)."""
+    if environ.get("GH_CONFIG_DIR"):
+        return os.path.realpath(os.path.expanduser(environ["GH_CONFIG_DIR"]))
+    base = environ.get("XDG_CONFIG_HOME") or os.path.join(environ.get("HOME") or os.path.expanduser("~"),
+                                                          ".config")
+    return os.path.realpath(os.path.join(os.path.expanduser(base), "gh"))
+
+
+def secret_places(cfg: Dict[str, Any], environ: Dict[str, str]) -> List[str]:
+    """The paths a box must not see: the gh login and ``github.token_file``."""
+    places = [gh_config_dir(environ)]
+    token_file = cfg.get("github", {}).get("token_file", "")
+    if token_file:
+        places.append(os.path.realpath(os.path.expanduser(token_file)))
+    return places
+
+
+def _overlaps(a: str, b: str) -> bool:
+    a, b = a.rstrip("/") or "/", b.rstrip("/") or "/"
+    return a == b or a.startswith(b.rstrip("/") + "/") or b.startswith(a.rstrip("/") + "/")
+
+
+def check_box(cfg: Dict[str, Any], environ: Dict[str, str], seen: Sequence[str], env_pass: Sequence[str],
+              allow: Sequence[str]) -> None:
+    """Refuse a box with ``github.read`` on whose settings would undo it.
+
+    Parameters
+    ----------
+    seen
+        Every host path the box gets: the walled folder, the mounts, PATH
+        mounts and the box home.
+    env_pass, allow
+        ``shell.env_pass`` and ``network.allow``.
+
+    Raises
+    ------
+    SetupError
+        Naming the setting and what to change.
+    """
+    if cfg["apptainer"].get("network", "host") != "relay":
+        raise SetupError("github.read is on, but apptainer.network is not 'relay'. Read-only GitHub works "
+                         "through the relay only: set apptainer.network to relay, or github.read to off.")
+    bad = refused_entries(allow)
+    if bad:
+        raise SetupError(
+            f"github.read is on, and network.allow has {', '.join(bad)}. A GitHub host or an IP address on the "
+            "list would be a plain tunnel past the read-only filter. Take it off the list (for the preset: "
+            "'walls net remove github'), or set github.read to off.")
+    names = refused_env_pass(env_pass)
+    if names:
+        raise SetupError(
+            f"github.read is on, and shell.env_pass has {', '.join(names)}. Such a variable could hand the box "
+            "a GitHub token or another CA. Take it out of shell.env_pass.")
+    for secret in secret_places(cfg, environ):
+        for place in seen:
+            if place and _overlaps(os.path.realpath(place), secret):
+                raise SetupError(
+                    f"github.read is on, and the box would see {place}, which holds or is inside {secret}, "
+                    "where the GitHub login is kept. The box could read the token. Remove the mount.")
+    token_file = cfg.get("github", {}).get("token_file", "")
+    if token_file:
+        path = os.path.realpath(os.path.expanduser(token_file))
+        try:
+            st = os.stat(path)
+        except OSError:
+            raise SetupError(f"github.token_file: {token_file} cannot be read.") from None
+        if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077 or st.st_uid != os.getuid():
+            raise SetupError(f"github.token_file: {token_file} must be a file of yours with mode 0600.")
+
+
+def resolve_gh(cfg: Dict[str, Any], environ: Dict[str, str]) -> str:
+    """The real path of the ``gh`` that gives the token (``github.gh``, or ``gh`` on the host PATH)."""
+    import shutil
+
+    name = cfg.get("github", {}).get("gh", "auto")
+    found = shutil.which("gh", path=environ.get("PATH", "")) if name == "auto" else name
+    if not found or not os.path.isfile(found) or not os.access(found, os.X_OK):
+        raise SetupError("github.read is on, but no gh was found to take the GitHub login from. Install gh "
+                         "and log in on the host ('gh auth login'), or set github.gh to its path, or set "
+                         "github.token_file.")
+    return os.path.realpath(found)
+
+
+def box_env(run_in_box: str) -> Dict[str, str]:
+    """The variables a box with read-only GitHub gets (and a job's box does not)."""
+    bundle = f"{run_in_box}/{BUNDLE_NAME}"
+    env = {"SSL_CERT_FILE": bundle, "GIT_SSL_CAINFO": bundle, "REQUESTS_CA_BUNDLE": bundle,
+           "CURL_CA_BUNDLE": bundle, "NODE_EXTRA_CA_CERTS": f"{run_in_box}/{CA_NAME}",
+           "GH_TOKEN": DUMMY_TOKEN, "GH_NO_UPDATE_NOTIFIER": "1", "GIT_TERMINAL_PROMPT": "0",
+           "GIT_CONFIG_COUNT": str(len(SSH_FORMS))}
+    for i, form in enumerate(SSH_FORMS):
+        env[f"GIT_CONFIG_KEY_{i}"] = "url.https://github.com/.insteadOf"
+        env[f"GIT_CONFIG_VALUE_{i}"] = form
+    return env
+
+
+# --------------------------------------------------------------------------
+# The rules
+# --------------------------------------------------------------------------
+
+def _bare_repo(repo: str) -> str:
+    return repo[:-4] if repo.lower().endswith(".git") else repo
+
+
+def check_target(target: str) -> Tuple[str, str]:
+    """Split an origin-form request target into path and query, refusing odd forms.
+
+    Raises
+    ------
+    Refusal
+        For an absolute form, characters outside the plain set, encoded
+        ``/``, ``.`` or ``\\``, ``.`` and ``..`` segments, ``//`` and ``;``.
+    """
+    if not target.startswith("/"):
+        raise Refusal("only a path is taken as the target of a request")
+    path, _, query = target.partition("?")
+    if not _PATH_CHARS.match(path) or not _QUERY_CHARS.match(query):
+        raise Refusal("the path has a character that is not taken")
+    low = target.lower()
+    if any(code in low for code in ("%2f", "%2e", "%5c", "%00")):
+        raise Refusal("the path has an encoded '/', '.' or '\\'")
+    if re.search(r"%(?![0-9a-fA-F]{2})", target):
+        raise Refusal("the path has a '%' that is not an encoding")
+    if "//" in path or any(seg in (".", "..") for seg in path.split("/")):
+        raise Refusal("the path has an empty, '.' or '..' part")
+    if "_method=" in query.lower():
+        raise Refusal("_method is not taken")
+    return path, query
+
+
+@dataclass
+class Decision:
+    """What to do with a request that passed: whether to add the token, and how its body is handled."""
+
+    token: bool
+    #: ``none``, ``small`` (read whole, at most `MAX_BODY`), ``pack`` (streamed) or ``graphql``.
+    body: str = "none"
+
+
+def decide(host: str, method: str, path: str, query: str, scope: Scope) -> Decision:
+    """The rule for one request, from the host it was sent to, its method and target.
+
+    Raises
+    ------
+    Refusal
+        When no rule lets it through.
+    """
+    reading = method in ("GET", "HEAD")
+
+    def repo(owner: str, name: str) -> bool:
+        if scope.covers(owner, name):
+            return True
+        if scope.public:
+            return False
+        raise Refusal(f"{owner}/{_bare_repo(name)} is outside github.read's scope (github.public is off)")
+
+    if host == "github.com":
+        m = re.fullmatch(rf"/({_OWNER})/({_REPO})/info/refs", path)
+        if m and method == "GET":
+            if query != "service=git-upload-pack":
+                raise Refusal("only git's fetch (service=git-upload-pack) is passed on")
+            return Decision(repo(*m.groups()))
+        m = re.fullmatch(rf"/({_OWNER})/({_REPO})/git-upload-pack", path)
+        if m and method == "POST" and not query:
+            return Decision(repo(*m.groups()), "pack")
+        m = re.fullmatch(rf"/({_OWNER})/({_REPO})/(?:releases/download|archive)/[^?]+", path)
+        if m and reading:
+            return Decision(repo(*m.groups()))
+        raise Refusal("on github.com only git's fetch, release downloads and archives are passed on")
+    if host == "codeload.github.com":
+        m = re.fullmatch(rf"/({_OWNER})/({_REPO})(?:/[^?]*)?", path)
+        if m and reading:
+            return Decision(repo(*m.groups()))
+        raise Refusal("on codeload.github.com only archives are passed on")
+    if host == "api.github.com":
+        if path == "/graphql":
+            if method != "POST" or query:
+                raise Refusal("GraphQL is taken as a POST without a query string only")
+            return Decision(True, "graphql")
+        if not reading:
+            raise Refusal(f"{method} on api.github.com is not passed on: only reading is")
+        if path in ("/", "/user", "/rate_limit", "/meta"):
+            return Decision(True)
+        m = re.fullmatch(rf"/repos/({_OWNER})/({_REPO})(?:/[^?]*)?", path)
+        if m:
+            return Decision(repo(*m.groups()))
+        raise Refusal("on api.github.com only /repos/OWNER/REPO and a few paths about the login are passed on")
+    raise Refusal("not a host walls reads for GitHub")
+
+
+def _no_duplicates(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
+    for k, v in pairs:
+        if k in out:
+            raise Refusal("the GraphQL request has a key twice")
+        out[k] = v
+    return out
+
+
+def _no_constant(name: str) -> Any:
+    raise Refusal("the GraphQL request has a number that is not one")
+
+
+def _check_strings(value: Any) -> None:
+    """Refuse strings that do not encode as UTF-8 (a lone surrogate), anywhere in *value*."""
+    stack = [value]
+    while stack:
+        v = stack.pop()
+        if isinstance(v, str):
+            try:
+                v.encode("utf-8")
+            except UnicodeEncodeError:
+                raise Refusal("the GraphQL request has a string that is not text") from None
+        elif isinstance(v, dict):
+            stack.extend(v.keys())
+            stack.extend(v.values())
+        elif isinstance(v, list):
+            stack.extend(v)
+
+
+def check_media_type(value: str) -> None:
+    """Accept ``application/json``, with ``charset=utf-8`` as the only parameter."""
+    kind, *params = [p.strip() for p in value.split(";")]
+    if kind.lower() != "application/json":
+        raise Refusal("GraphQL is taken as application/json only")
+    for p in params:
+        name, _, val = p.partition("=")
+        if name.strip().lower() != "charset" or val.strip().strip('"').lower() != "utf-8":
+            raise Refusal("GraphQL is taken with no parameter but charset=utf-8")
+
+
+def check_graphql(body: bytes) -> bytes:
+    """Check a GraphQL request and return the bytes to send onward.
+
+    The request is one JSON object with ``query`` and at most ``variables``
+    and ``operationName``.  A query that contains ``mutation`` or
+    ``subscription`` anywhere is refused: those words are how GraphQL names
+    an operation that changes something, and they cannot be written another
+    way.  What is sent onward is the parsed object written out again, so
+    GitHub reads exactly what was checked here.
+
+    Raises
+    ------
+    Refusal
+        For anything else.
+    """
+    try:
+        text = body.decode("utf-8")
+    except UnicodeDecodeError:
+        raise Refusal("the GraphQL request is not UTF-8") from None
+    try:
+        obj = json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constant)
+    except RecursionError:
+        raise Refusal("the GraphQL request is nested too deep") from None
+    except ValueError:
+        raise Refusal("the GraphQL request is not JSON") from None
+    if not isinstance(obj, dict) or not obj.keys() <= {"query", "variables", "operationName"}:
+        raise Refusal("the GraphQL request is not one object with query, variables and operationName")
+    query = obj.get("query")
+    if not isinstance(query, str):
+        raise Refusal("the GraphQL request has no query")
+    if not isinstance(obj.get("variables", {}), (dict, type(None))) or \
+            not isinstance(obj.get("operationName", ""), (str, type(None))):
+        raise Refusal("the GraphQL request has variables or operationName of the wrong kind")
+    _check_strings(obj)
+    if "mutation" in query or "subscription" in query:
+        raise Refusal("GraphQL mutations and subscriptions are not passed on: only reading is")
+    try:
+        return json.dumps(obj, ensure_ascii=True, allow_nan=False, separators=(",", ":")).encode("ascii")
+    except (ValueError, RecursionError):
+        raise Refusal("the GraphQL request cannot be written out again") from None
+
+
+# --------------------------------------------------------------------------
+# HTTP from the box
+# --------------------------------------------------------------------------
+
+class Reader:
+    """Buffered reading from a socket, with a deadline for the header and an idle limit after it."""
+
+    def __init__(self, sock: socket.socket) -> None:
+        self.sock = sock
+        self.buf = b""
+
+    def _more(self, timeout: float) -> None:
+        self.sock.settimeout(max(timeout, 0.01))
+        try:
+            chunk = self.sock.recv(65536)
+        except socket.timeout:
+            raise Refusal("the request was not complete in time") from None
+        if not chunk:
+            raise ConnectionError("closed")
+        self.buf += chunk
+
+    def header(self, limit: int, deadline: float) -> bytes:
+        end = time.monotonic() + deadline
+        while b"\r\n\r\n" not in self.buf:
+            if len(self.buf) > limit:
+                raise Refusal("the request header is too long")
+            left = end - time.monotonic()
+            if left <= 0:
+                raise Refusal("the request was not complete in time")
+            self._more(left)
+        head, _, self.buf = self.buf.partition(b"\r\n\r\n")
+        if len(head) > limit:
+            raise Refusal("the request header is too long")
+        return head
+
+    def line(self, limit: int = 64) -> bytes:
+        while b"\r\n" not in self.buf:
+            if len(self.buf) > limit:
+                raise Refusal("a chunk line is too long")
+            self._more(IDLE)
+        out, _, self.buf = self.buf.partition(b"\r\n")
+        return out
+
+    def exactly(self, n: int) -> Iterator[bytes]:
+        """Yield *n* bytes in pieces."""
+        while n > 0:
+            if not self.buf:
+                self._more(IDLE)
+            piece, self.buf = self.buf[:n], self.buf[n:]
+            n -= len(piece)
+            yield piece
+
+
+@dataclass
+class Request:
+    """A request of the box, read and checked as far as its header goes."""
+
+    method: str
+    target: str
+    headers: Dict[str, str]
+
+
+def parse_request(head: bytes) -> Request:
+    """Read a request header strictly.
+
+    Raises
+    ------
+    Refusal
+        For anything that is not plain HTTP/1.1 (or 1.0): control bytes,
+        non-ASCII, folded lines, a header twice, ``Upgrade``.
+    """
+    try:
+        text = head.decode("ascii")
+    except UnicodeDecodeError:
+        raise Refusal("the request header is not ASCII") from None
+    lines = text.split("\r\n")
+    m = re.fullmatch(r"([A-Z]{1,16}) (\S{1,8000}) HTTP/1\.[01]", lines[0])
+    if not m:
+        raise Refusal("the request line cannot be read")
+    headers: Dict[str, str] = {}
+    for line in lines[1:]:
+        if not line or line[0] in " \t":
+            raise Refusal("a folded or empty header line is not taken")
+        name, sep, value = line.partition(":")
+        if not sep or not _TOKEN.match(name):
+            raise Refusal("a header line cannot be read")
+        value = value.strip(" \t")
+        if re.search(r"[\x00-\x08\x0a-\x1f\x7f]", value):
+            raise Refusal("a header has a control character")
+        low = name.lower()
+        if low in headers:
+            raise Refusal(f"the header {low} is given twice")
+        headers[low] = value
+    if "upgrade" in headers:
+        raise Refusal("Upgrade is not taken")
+    return Request(m.group(1), m.group(2), headers)
+
+
+def body_kind(req: Request, decision: Decision) -> Tuple[Optional[int], bool]:
+    """How the body of *req* comes: ``(content length or None, chunked)``.
+
+    Raises
+    ------
+    Refusal
+        For a body where none belongs, a transfer coding other than
+        ``chunked``, both length and coding, ``Expect`` and
+        ``Content-Encoding`` except on git's fetch.
+    """
+    h = req.headers
+    te, cl = h.get("transfer-encoding"), h.get("content-length")
+    pack = decision.body == "pack"
+    if h.get("expect", "") not in ("",) and not (pack and h["expect"].lower() == "100-continue"):
+        raise Refusal("Expect is not taken")
+    if h.get("content-encoding") is not None and not (pack and h["content-encoding"] == "gzip"):
+        raise Refusal("Content-Encoding is not taken")
+    if te is not None and cl is not None:
+        raise Refusal("a request with both Transfer-Encoding and Content-Length is not taken")
+    if te is not None and te.lower() != "chunked":
+        raise Refusal("only the transfer coding chunked is taken")
+    if cl is not None and not re.fullmatch(r"[0-9]{1,12}", cl):
+        raise Refusal("Content-Length cannot be read")
+    length = int(cl) if cl is not None else None
+    chunked = te is not None
+    if decision.body == "none":
+        if chunked or (length or 0) > 0:
+            raise Refusal("a body is not taken with this request")
+        return 0, False
+    limit = MAX_PACK_BODY if pack else MAX_BODY
+    if length is not None and length > limit:
+        raise Refusal("the body is too large")
+    if length is None and not chunked:
+        return 0, False
+    return length, chunked
+
+
+def read_chunks(reader: Reader, limit: int) -> Iterator[bytes]:
+    """Yield the data of a chunked body, refusing extensions, trailers and more than *limit* bytes."""
+    total = 0
+    while True:
+        size_line = reader.line()
+        if not re.fullmatch(rb"[0-9a-fA-F]{1,8}", size_line):
+            raise Refusal("a chunk size cannot be read")
+        size = int(size_line, 16)
+        if size == 0:
+            if reader.line() != b"":
+                raise Refusal("trailers are not taken")
+            return
+        total += size
+        if total > limit:
+            raise Refusal("the body is too large")
+        yield from reader.exactly(size)
+        if reader.line() != b"":
+            raise Refusal("a chunk does not end where its size says")
+
+
+# --------------------------------------------------------------------------
+# One intercepted connection
+# --------------------------------------------------------------------------
+
+def answer(conn: socket.socket, status: int, reason: str) -> None:
+    """A refusal of walls' own over the TLS connection with the box."""
+    body = f"walls: {reason}\n".encode("ascii", "replace")
+    head = (f"HTTP/1.1 {status} walls relay\r\nContent-Type: text/plain\r\nContent-Length: {len(body)}\r\n"
+            "Connection: close\r\n\r\n").encode("ascii")
+    try:
+        conn.settimeout(5)
+        conn.sendall(head + body)
+    except OSError:
+        pass
+
+
+def _send_all(sock: socket.socket, data: bytes) -> None:
+    sock.settimeout(IDLE)
+    sock.sendall(data)
+
+
+#: Response headers that are not passed back to the box.
+_DROPPED_RESPONSE = ("connection", "keep-alive", "set-cookie", "proxy-authenticate", "proxy-connection")
+
+
+def rewrite_response_header(head: bytes) -> bytes:
+    """The response header for the box: hop headers and cookies dropped, ``Connection: close`` added."""
+    lines = head.split(b"\r\n")
+    kept = [lines[0]]
+    for line in lines[1:]:
+        name = line.split(b":", 1)[0].strip().lower().decode("latin-1")
+        if name not in _DROPPED_RESPONSE:
+            kept.append(line)
+    kept.append(b"Connection: close")
+    return b"\r\n".join(kept) + b"\r\n\r\n"
+
+
+def build_request(req: Request, host: str, path: str, query: str, auth: Optional[str],
+                  length: Optional[int], chunked: bool) -> bytes:
+    """The request walls sends onward, from the parsed fields only."""
+    target = path + ("?" + query if query else "")
+    lines = [f"{req.method} {target} HTTP/1.1", f"Host: {host}"]
+    for name in FORWARDED:
+        if name in req.headers:
+            lines.append(f"{name}: {req.headers[name]}")
+    if "content-encoding" in req.headers:          # only on git's fetch, see body_kind
+        lines.append(f"Content-Encoding: {req.headers['content-encoding']}")
+    if auth:
+        lines.append(f"Authorization: {auth}")
+    if chunked:
+        lines.append("Transfer-Encoding: chunked")
+    elif length:
+        lines.append(f"Content-Length: {length}")
+    elif req.method == "POST":
+        lines.append("Content-Length: 0")
+    lines.append("Connection: close")
+    return ("\r\n".join(lines) + "\r\n\r\n").encode("ascii")
+
+
+def authorization(host: str, token: str) -> str:
+    """The ``Authorization`` value for *host*: Basic for git on github.com and codeload, a bearer for the API."""
+    if host == "api.github.com":
+        return f"Bearer {token}"
+    return "Basic " + base64.b64encode(f"x-access-token:{token}".encode()).decode("ascii")
+
+
+@dataclass
+class GitHub:
+    """What the relay needs for read-only GitHub.
+
+    Parameters
+    ----------
+    scope
+        See `Scope`.
+    token
+        The token; it never leaves this process except to GitHub.
+    server
+        The TLS context the box's connections are ended with.
+    onward
+        Opens a TCP connection to ``(host, port)`` the way the relay does
+        (through the site's proxy or directly).
+    client
+        The TLS context for GitHub itself (the host's CAs).
+    note
+        Records a refusal: ``(target, status, reason)``.
+    """
+
+    scope: Scope
+    token: str
+    server: ssl.SSLContext
+    onward: Callable[[str, int], Tuple[socket.socket, bytes]]
+    client: ssl.SSLContext = field(default_factory=ssl.create_default_context)
+    note: Callable[[str, int, str], None] = lambda target, status, reason: None
+
+    def handle(self, conn: socket.socket, host: str) -> None:
+        """Serve one connection of the box to *host* (already answered 200 to its CONNECT)."""
+        try:
+            tls = self.server.wrap_socket(conn, server_side=True, do_handshake_on_connect=False)
+            tls.settimeout(HEADER_DEADLINE)
+            tls.do_handshake()
+        except (OSError, ssl.SSLError):
+            return
+        try:
+            self._one(tls, host)
+        except (OSError, ssl.SSLError, ConnectionError):
+            pass
+        finally:
+            try:
+                tls.settimeout(1)
+                tls.unwrap()                # close_notify: the box reads a clean end, not a broken pipe
+            except (OSError, ssl.SSLError, ValueError):
+                pass
+            try:
+                tls.close()
+            except OSError:
+                pass
+
+    def _one(self, tls: ssl.SSLSocket, host: str) -> None:
+        reader = Reader(tls)
+        path = ""
+        try:
+            req = parse_request(reader.header(MAX_HEADER, HEADER_DEADLINE))
+            path, query = check_target(req.target)
+            decision = decide(host, req.method, path, query, self.scope)
+            length, chunked = body_kind(req, decision)
+            if decision.body == "graphql":
+                check_media_type(req.headers.get("content-type", ""))
+        except Refusal as exc:
+            shown = path if _PATH_CHARS.match(path or "") else ""
+            self.note(f"{host}:443", 403, f"{shown[:200]}: {exc}" if shown else str(exc))
+            answer(tls, 403, str(exc))
+            return
+        auth = authorization(host, self.token) if decision.token else None
+        body: Optional[bytes] = None
+        try:
+            if decision.body in ("small", "graphql"):
+                data = b"".join(read_chunks(reader, MAX_BODY) if chunked else reader.exactly(length or 0))
+                body = check_graphql(data) if decision.body == "graphql" else data
+                length, chunked = len(body), False
+        except Refusal as exc:
+            self.note(f"{host}:443", 403, f"{path[:200]}: {exc}")
+            answer(tls, 403, str(exc))
+            return
+        if decision.body == "pack" and req.headers.get("expect", "").lower() == "100-continue":
+            _send_all(tls, b"HTTP/1.1 100 Continue\r\n\r\n")
+        try:
+            raw, first = self.onward(host, 443)
+        except Exception:
+            answer(tls, 502, "GitHub could not be reached")
+            return
+        try:
+            up = self.client.wrap_socket(raw, server_side=False, server_hostname=host,
+                                         do_handshake_on_connect=False)
+            if first:
+                raise OSError("the proxy sent bytes before TLS")
+            up.settimeout(60)
+            up.do_handshake()
+        except (OSError, ssl.SSLError):
+            raw.close()
+            answer(tls, 502, "the TLS connection to GitHub could not be made or verified")
+            return
+        try:
+            _send_all(up, build_request(req, host, path, query, auth, length, chunked))
+            if body is not None:
+                if body:
+                    _send_all(up, body)
+            elif decision.body == "pack":
+                if chunked:
+                    for piece in read_chunks(reader, MAX_PACK_BODY):
+                        _send_all(up, b"%x\r\n%s\r\n" % (len(piece), piece))
+                    _send_all(up, b"0\r\n\r\n")
+                else:
+                    for piece in reader.exactly(length or 0):
+                        _send_all(up, piece)
+            self._response(up, tls)
+        except Refusal as exc:
+            self.note(f"{host}:443", 403, f"{path[:200]}: {exc}")
+        finally:
+            try:
+                up.close()
+            except OSError:
+                pass
+
+    def _response(self, up: ssl.SSLSocket, tls: ssl.SSLSocket) -> None:
+        """Pass GitHub's answer back, streamed, with its header rewritten."""
+        reader = Reader(up)
+        while True:
+            try:
+                head = reader.header(MAX_RESPONSE_HEADER, IDLE)
+            except Refusal:
+                return
+            if not re.match(rb"HTTP/1\.[01] 1[0-9][0-9]", head):
+                break                                   # an interim answer is not passed on
+        _send_all(tls, rewrite_response_header(head))
+        if reader.buf:
+            _send_all(tls, reader.buf)
+        up.settimeout(IDLE)
+        while True:
+            try:
+                data = up.recv(65536)
+            except socket.timeout:
+                return
+            if not data:
+                return
+            _send_all(tls, data)
+
+
+# --------------------------------------------------------------------------
+# Setting up in the relay process: CA, token, login
+# --------------------------------------------------------------------------
+
+OPENSSL = "/usr/bin/openssl"
+
+
+def _openssl(args: List[str], cwd: str) -> None:
+    proc = subprocess.run([OPENSSL, *args], cwd=cwd, env={}, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=60)
+    if proc.returncode != 0:
+        said = proc.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] or [""]
+        raise SetupError(f"openssl could not make the certificates for read-only GitHub ({said[0][:200]})")
+
+
+def make_certificates(keys: Path, run: Path) -> ssl.SSLContext:
+    """Make this box's CA and one certificate for the three hosts; return the server context.
+
+    The CA is limited to GitHub's names (name constraints).  Its key is
+    deleted once the certificate is signed, and the certificate's key once
+    it is loaded, so neither is left on disk.  The CA, and a bundle of the
+    host's CAs with it, are written to *run*, which the box sees.
+    """
+    keys.mkdir(mode=0o700, exist_ok=True)
+    names = ",".join(f"permitted;DNS:{h}" for h in INTERCEPTED)
+    san = ",".join(f"DNS:{h}" for h in INTERCEPTED)
+    (keys / "leaf.ext").write_text(f"subjectAltName={san}\nextendedKeyUsage=serverAuth\n"
+                                   "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n")
+    curve = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"]
+    try:
+        _openssl(["req", "-x509", *curve, "-keyout", "ca.key", "-out", "ca.pem", "-days", "30",
+                  "-subj", "/CN=walls relay CA for one box",
+                  "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
+                  "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+                  "-addext", f"nameConstraints=critical,{names}"], str(keys))
+        _openssl(["req", "-new", *curve, "-keyout", "leaf.key", "-out", "leaf.csr", "-subj", "/CN=github.com"],
+                 str(keys))
+        _openssl(["x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial",
+                  "-days", "30", "-extfile", "leaf.ext", "-out", "leaf.pem"], str(keys))
+    finally:
+        for name in ("ca.key", "leaf.csr", "ca.srl", "leaf.ext"):
+            try:
+                os.unlink(keys / name)
+            except OSError:
+                pass
+    ca = (keys / "ca.pem").read_text()
+    server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.minimum_version = ssl.TLSVersion.TLSv1_2
+    server.set_alpn_protocols(["http/1.1"])
+    try:
+        server.load_cert_chain(str(keys / "leaf.pem"), str(keys / "leaf.key"))
+    finally:
+        try:
+            os.unlink(keys / "leaf.key")
+        except OSError:
+            pass
+    (run / CA_NAME).write_text(ca)
+    (run / BUNDLE_NAME).write_text(host_bundle() + "\n" + ca)
+    for name in (CA_NAME, BUNDLE_NAME):
+        os.chmod(run / name, 0o644)
+    return server
+
+
+def host_bundle() -> str:
+    """The host's CA certificates, as one PEM text."""
+    paths = ssl.get_default_verify_paths()
+    for candidate in (paths.cafile, paths.openssl_cafile, "/etc/pki/tls/certs/ca-bundle.crt",
+                      "/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem"):
+        if candidate and os.path.isfile(candidate):
+            try:
+                return Path(candidate).read_text()
+            except OSError:
+                continue
+    raise SetupError("the host's CA certificates were not found, so a CA bundle for the box cannot be made")
+
+
+def read_token(settings: Dict[str, Any]) -> str:
+    """The token: from ``github.token_file``, or from ``gh auth token`` run with an empty environment."""
+    if settings.get("token_file"):
+        text = Path(settings["token_file"]).read_text().strip()
+    else:
+        env = {"HOME": settings["home"], "GH_CONFIG_DIR": settings["gh_config"], "PATH": "/usr/bin:/bin"}
+        try:
+            proc = subprocess.run([settings["gh"], "auth", "token", "--hostname", "github.com"], cwd="/", env=env,
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                  timeout=20)
+        except (OSError, subprocess.TimeoutExpired):
+            raise SetupError("gh did not give the GitHub login (gh auth token)") from None
+        if proc.returncode != 0:
+            raise SetupError("gh has no GitHub login for github.com on this host, or keeps it in a keyring walls "
+                             "cannot reach. Log in with 'gh auth login --insecure-storage', or set "
+                             "github.token_file.")
+        text = proc.stdout.decode("ascii", "replace").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_]{20,255}", text):
+        raise SetupError("the GitHub token found does not look like one")
+    return text
+
+
+def fetch_login(token: str, onward: Callable[[str, int], Tuple[socket.socket, bytes]]) -> str:
+    """The login of *token*, asked of ``api.github.com/user``."""
+    raw, _first = onward("api.github.com", 443)
+    ctx = ssl.create_default_context()
+    with ctx.wrap_socket(raw, server_hostname="api.github.com") as up:
+        up.settimeout(30)
+        up.sendall((f"GET /user HTTP/1.1\r\nHost: api.github.com\r\nAuthorization: Bearer {token}\r\n"
+                    "User-Agent: walls\r\nAccept: application/vnd.github+json\r\nConnection: close\r\n\r\n")
+                   .encode("ascii"))
+        data = b""
+        while len(data) < (1 << 20):
+            chunk = up.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+    head, _, body = data.partition(b"\r\n\r\n")
+    if not re.match(rb"HTTP/1\.[01] 200", head):
+        status = head.split(b"\r\n", 1)[0][:40].decode("ascii", "replace")
+        raise SetupError(f"GitHub did not accept the token ({status})")
+    if re.search(rb"(?im)^transfer-encoding:\s*chunked", head):
+        body = b"".join(_dechunk(body))
+    try:
+        login = json.loads(body)["login"]
+    except (ValueError, KeyError, TypeError):
+        raise SetupError("GitHub's answer about the token could not be read") from None
+    if not isinstance(login, str) or not re.fullmatch(_OWNER, login):
+        raise SetupError("GitHub's answer about the token could not be read")
+    return login
+
+
+def _dechunk(data: bytes) -> Iterator[bytes]:
+    while data:
+        size_line, _, data = data.partition(b"\r\n")
+        size = int(size_line.split(b";")[0] or b"0", 16)
+        if size == 0:
+            return
+        yield data[:size]
+        data = data[size + 2:]
+
+
+def setup(settings: Dict[str, Any], folder: Path, onward: Callable[[str, int], Tuple[socket.socket, bytes]],
+          note: Callable[[str, int, str], None]) -> GitHub:
+    """Everything the relay does at start for read-only GitHub; raises `SetupError` with the reason."""
+    token = read_token(settings)
+    login = fetch_login(token, onward)
+    expected = settings.get("login", "")
+    if not expected:
+        raise SetupError(f"github.read is on, but github.login is not set. The GitHub login on this host is "
+                         f"{login}; if that is the account boxes should read with, run "
+                         f"'walls config set github.login {login} --global'.")
+    if login.lower() != expected.lower():
+        raise SetupError(f"github.read is on, and github.login is {expected}, but the GitHub login on this "
+                         f"host is {login}. Correct github.login, or log in to gh as {expected}.")
+    server = make_certificates(folder / "keys", folder / "run")
+    scope = Scope(settings["mode"], login, list(settings.get("repos", [])), bool(settings.get("public")))
+    return GitHub(scope, token, server, onward, note=note)
+
+
+def harden() -> None:
+    """No core file and no ptrace for the process that holds the token."""
+    import resource
+
+    try:
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    except (ValueError, OSError):
+        pass
+    try:
+        import ctypes
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.prctl(4, 0, 0, 0, 0)       # PR_SET_DUMPABLE, 0
+    except (OSError, AttributeError):
+        pass

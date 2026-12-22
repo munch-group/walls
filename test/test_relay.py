@@ -451,7 +451,10 @@ def test_the_process_serves_and_ends_with_its_pipe(tmp_path: Path, monkeypatch: 
         # the login is in no command line and no environment of the relay
         pid = running.process.pid
         assert b"hunter2" not in Path(f"/proc/{pid}/cmdline").read_bytes()
-        assert b"hunter2" not in Path(f"/proc/{pid}/environ").read_bytes()
+        try:
+            assert b"hunter2" not in Path(f"/proc/{pid}/environ").read_bytes()
+        except PermissionError:
+            pass                            # the relay is not dumpable (ghread.harden): not even its owner reads it
         got = ask(str(sock), b"CONNECT 127.0.0.1:%d HTTP/1.1\r\n\r\n" % echo.port, b"abc")
         assert got.startswith(b"HTTP/1.1 200") and got.endswith(b"ABC")
         assert ask(str(sock), b"CONNECT 127.0.0.1:1 HTTP/1.1\r\n\r\n").startswith(b"HTTP/1.1 403")
@@ -630,7 +633,7 @@ def test_the_relay_s_folder_is_kept_out_of_everything_the_box_gets_mounted(env: 
                        "apptainer": {"network": "relay"}, "network": {"allow": ["a.example:443"]}}, str(env["proj"]))
     seen = {}
 
-    def start(allow, environ, avoid=(), log=None, box_folder=""):
+    def start(allow, environ, avoid=(), log=None, box_folder="", github=None):
         seen["avoid"] = list(avoid)
         seen["log"], seen["folder"] = log, box_folder
         raise R.RelayError("stopped here by the test")

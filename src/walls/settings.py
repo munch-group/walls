@@ -125,6 +125,39 @@ SETTINGS: Dict[str, Setting] = {
         "Counts with apptainer.network = relay. Each entry is a host and a port (pypi.org:443). A box can "
         "also send data to any host on it. 'walls net allow' adds named sets of hosts.",
         "network", _when_added("boxes can reach the new hosts, and send data there")),
+    "github.read": Setting(
+        "Read-only GitHub for boxes",
+        "Counts with apptainer.network = relay. own: git fetch and gh reads of your own repositories, with "
+        "the gh login of this machine, which the box never holds; list: of those in github.repos. Writing "
+        "to GitHub is refused. gh's GraphQL reads reach whatever the login can read. No GitHub host may "
+        "then be on network.allow.",
+        "network", lambda old, new: ("boxes can read your GitHub repositories" if old == "off" and new != "off"
+                                     else ("boxes can read all repositories of your account"
+                                           if (old, new) == ("list", "own") else None)), menu=False),
+    "github.repos": Setting(
+        "The repositories boxes read on GitHub",
+        "With github.read = list: owner/name or owner/* entries. A folder's list replaces the global one.",
+        "network", _when_added("boxes can read the added repositories"), menu=False),
+    "github.public": Setting(
+        "Public GitHub repositories outside the list",
+        "With github.read on: true lets boxes fetch and download any public repository, without your "
+        "login. That is code from strangers.",
+        "network", _when_on("boxes can fetch and install code from any public GitHub repository"), menu=False),
+    "github.login": Setting(
+        "The GitHub account of the login",
+        "The account the gh login (or github.token_file) must belong to; a box does not start otherwise.",
+        "network", lambda old, new: "boxes read with another GitHub account" if new != old else None,
+        menu=False),
+    "github.token_file": Setting(
+        "A GitHub token for boxes to read with",
+        "In place of gh's login. Best a fine-grained token that can only read: then GitHub itself refuses "
+        "writes too. Mode 0600, outside everything a box sees.",
+        "network", lambda old, new: "boxes read with another token" if new != old else None, menu=False),
+    "github.gh": Setting(
+        "The gh program that gives the login",
+        "auto: gh on the PATH of this machine. Or its path. It must lie where no box can write.",
+        "advanced", lambda old, new: "another program is run for the GitHub login" if new != old else None,
+        menu=False),
     # --- folders
     "mounts.ro": Setting(
         "More folders a box can read",

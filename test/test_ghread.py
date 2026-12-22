@@ -1,0 +1,474 @@
+"""Read-only GitHub (`walls.ghread`): the rules, the parsing and the checks of a box's settings.
+
+One test per way around the filter that the reviews of the plan named.  The
+relay's handling of a whole connection is tested with a local TLS server
+standing in for GitHub.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import ssl
+import subprocess
+import threading
+from pathlib import Path
+from typing import Dict, List, Tuple
+
+import pytest
+
+from walls import config as C
+from walls import ghread as G
+
+OWN = G.Scope("own", "Alice")
+LISTED = G.Scope("list", "alice", ["lab/*", "bob/tool"])
+PUBLIC = G.Scope("own", "alice", public=True)
+
+
+# --- scope and rules ---------------------------------------------------------
+
+def test_the_scope_compares_without_case_and_without_dot_git() -> None:
+    assert OWN.covers("alice", "x") and OWN.covers("ALICE", "x.git") and not OWN.covers("bob", "x")
+    assert LISTED.covers("Lab", "anything") and LISTED.covers("bob", "Tool.git")
+    assert not LISTED.covers("bob", "other") and not LISTED.covers("alice", "x")
+
+
+@pytest.mark.parametrize("path,query", [
+    ("/alice/x/info/refs", "service=git-upload-pack"), ("/alice/x.git/info/refs", "service=git-upload-pack")])
+def test_git_fetch_is_passed_with_the_token(path: str, query: str) -> None:
+    assert G.decide("github.com", "GET", path, query, OWN) == G.Decision(True)
+
+
+def test_upload_pack_is_streamed_and_receive_pack_refused() -> None:
+    assert G.decide("github.com", "POST", "/alice/x.git/git-upload-pack", "", OWN) == G.Decision(True, "pack")
+    for path, query in (("/alice/x/info/refs", "service=git-receive-pack"),
+                        ("/alice/x/info/refs", "service=git-upload-pack&service=git-receive-pack"),
+                        ("/alice/x/info/refs", "")):
+        with pytest.raises(G.Refusal, match="only git's fetch"):
+            G.decide("github.com", "GET", path, query, OWN)
+    with pytest.raises(G.Refusal):
+        G.decide("github.com", "POST", "/alice/x.git/git-receive-pack", "", OWN)
+
+
+def test_other_github_pages_are_refused() -> None:
+    for method, path in (("GET", "/alice/x"), ("POST", "/alice/x/issues"), ("GET", "/login"),
+                         ("POST", "/login/device/code"), ("GET", "/settings/tokens")):
+        with pytest.raises(G.Refusal):
+            G.decide("github.com", method, path, "", OWN)
+
+
+def test_releases_and_archives_are_read() -> None:
+    assert G.decide("github.com", "GET", "/alice/x/releases/download/v1/x.tar.gz", "", OWN).token
+    assert G.decide("github.com", "HEAD", "/alice/x/archive/refs/tags/v1.tar.gz", "", OWN).token
+    assert G.decide("codeload.github.com", "GET", "/alice/x/tar.gz/refs/heads/main", "token=abc", OWN).token
+    with pytest.raises(G.Refusal):
+        G.decide("github.com", "POST", "/alice/x/releases/download/v1/x", "", OWN)
+
+
+def test_outside_the_scope_is_refused_or_read_without_the_token() -> None:
+    with pytest.raises(G.Refusal, match="outside github.read's scope"):
+        G.decide("github.com", "GET", "/stranger/x/info/refs", "service=git-upload-pack", OWN)
+    with pytest.raises(G.Refusal, match="outside"):
+        G.decide("api.github.com", "GET", "/repos/stranger/x", "", OWN)
+    assert G.decide("github.com", "GET", "/stranger/x/info/refs", "service=git-upload-pack", PUBLIC) == \
+        G.Decision(False)
+    assert G.decide("api.github.com", "GET", "/repos/stranger/x/pulls", "", PUBLIC) == G.Decision(False)
+
+
+def test_the_api_reads_only() -> None:
+    assert G.decide("api.github.com", "GET", "/repos/alice/x/pulls/1", "", OWN).token
+    for path in ("/", "/user", "/rate_limit", "/meta"):
+        assert G.decide("api.github.com", "GET", path, "", OWN).token
+    for method, path in (("POST", "/repos/alice/x/issues"), ("PATCH", "/repos/alice/x"),
+                         ("DELETE", "/repos/alice/x"), ("PUT", "/user/starred/alice/x"), ("POST", "/gists"),
+                         ("GET", "/search/code"), ("GET", "/gists"), ("POST", "/repos/alice/x/forks"),
+                         ("GET", "/repositories/12/contents")):
+        with pytest.raises(G.Refusal):
+            G.decide("api.github.com", method, path, "", OWN)
+
+
+def test_graphql_is_a_post_without_a_query_string() -> None:
+    assert G.decide("api.github.com", "POST", "/graphql", "", OWN) == G.Decision(True, "graphql")
+    for method, query in (("GET", "query={viewer{login}}"), ("POST", "query=mutation{x}")):
+        with pytest.raises(G.Refusal):
+            G.decide("api.github.com", method, "/graphql", query if method == "POST" else query, OWN)
+
+
+@pytest.mark.parametrize("target", [
+    "http://api.github.com/user", "/repos/alice/x/%2e%2e/y", "/repos/alice%2Fx", "/repos/alice/x/../../user",
+    "/repos/alice//x", "/repos/alice/./x", "/repos/alice/x;a=b", "/repos/alice/x\\y", "/repos/alice/x\x1b[2J",
+    "/repos/alice/x?_method=DELETE", "/repos/alice/x%", "/repos/alice/x%00", "/repos/alicé/x"])
+def test_odd_targets_are_refused(target: str) -> None:
+    with pytest.raises(G.Refusal):
+        G.check_target(target)
+
+
+def test_a_plain_target_is_split() -> None:
+    assert G.check_target("/alice/x/info/refs?service=git-upload-pack") == ("/alice/x/info/refs",
+                                                                           "service=git-upload-pack")
+
+
+# --- GraphQL -----------------------------------------------------------------
+
+def test_a_query_is_passed_written_out_again() -> None:
+    body = json.dumps({"query": "query PR($o:String!){repository(owner:$o,name:\"x\"){id}} # \u003c",
+                       "variables": {"o": "Müller"}, "operationName": "PR"}).encode()
+    out = G.check_graphql(body)
+    assert out.isascii() and json.loads(out)["variables"]["o"] == "Müller"
+    assert G.check_graphql(b'{"query":"{viewer{login viewerSubscription}}"}')
+
+
+@pytest.mark.parametrize("body", [
+    b'{"query":"mutation{addStar(input:{starrableId:\\"x\\"}){clientMutationId}}"}',
+    b'{"query":"subscription{x}"}',
+    b'{"query":"query{a} mutation B{addStar}","operationName":"B"}',
+    b'{"query":"mut\\u0061tion{addStar}"}',
+    b'{"query":"{a}","query":"mutation{addStar}"}',
+    b'[{"query":"{a}"},{"query":"mutation{x}"}]',
+    b'{"query":"{a}","extensions":{"persistedQuery":{"sha256Hash":"x"}}}',
+    b'{"query":"mut\\ud800ation{x}"}',
+    b'{"query":"{a}","variables":{"n":NaN}}',
+    b'\xef\xbb\xbf{"query":"{a}"}',
+    b'{"query":' + b'[' * 100000 + b']' * 100000 + b'}',
+    b'{"variables":{}}',
+    b'not json'])
+def test_graphql_that_could_write_or_be_read_otherwise_is_refused(body: bytes) -> None:
+    with pytest.raises(G.Refusal):
+        G.check_graphql(body)
+
+
+def test_the_media_type_may_name_utf_8() -> None:
+    for value in ("application/json", "application/json; charset=utf-8", "Application/JSON;charset=UTF-8"):
+        G.check_media_type(value)
+    for value in ("text/plain", "application/json; charset=latin-1", "application/json; boundary=x", ""):
+        with pytest.raises(G.Refusal):
+            G.check_media_type(value)
+
+
+# --- the request header and its body -------------------------------------------
+
+def head(*lines: str) -> bytes:
+    return "\r\n".join(lines).encode("latin-1")
+
+
+def test_a_request_header_is_read_strictly() -> None:
+    req = G.parse_request(head("GET /user HTTP/1.1", "Host: api.github.com", "Accept: */*"))
+    assert req.method == "GET" and req.headers["accept"] == "*/*"
+    for bad in (head("GET /user HTTP/1.1", "Host: a", "Host: b"),
+                head("GET /user HTTP/1.1", "Content-Length: 1", "Content-Length: 1"),
+                head("GET /user HTTP/1.1", "X-A: 1", " folded"),
+                head("GET /user HTTP/1.1", "Upgrade: h2c"),
+                head("GET /user HTTP/2"), head("GET  /user HTTP/1.1"),
+                head("GET /user HTTP/1.1", "X-A: \x1b[2J"), "GET /user HTTP/1.1\r\nX: é".encode()):
+        with pytest.raises(G.Refusal):
+            G.parse_request(bad)
+
+
+def test_bodies_where_none_belongs_and_desync_are_refused() -> None:
+    none, pack, gql = G.Decision(True), G.Decision(True, "pack"), G.Decision(True, "graphql")
+    cases = [({"content-length": "5"}, none), ({"transfer-encoding": "chunked"}, none),
+             ({"transfer-encoding": "chunked", "content-length": "5"}, pack),
+             ({"transfer-encoding": "gzip, chunked"}, pack), ({"content-length": "+5"}, pack),
+             ({"content-encoding": "gzip", "content-length": "5"}, gql),
+             ({"expect": "100-continue", "content-length": "5"}, gql),
+             ({"content-length": str(G.MAX_BODY + 1)}, gql), ({"content-encoding": "br"}, pack)]
+    for headers, decision in cases:
+        with pytest.raises(G.Refusal):
+            G.body_kind(G.Request("POST", "/", headers), decision)
+
+
+def test_git_may_gzip_its_fetch_and_ask_to_continue() -> None:
+    req = G.Request("POST", "/", {"content-encoding": "gzip", "transfer-encoding": "chunked",
+                                  "expect": "100-continue"})
+    assert G.body_kind(req, G.Decision(True, "pack")) == (None, True)
+    assert G.body_kind(G.Request("POST", "/", {"content-length": "12", "expect": ""}),
+                       G.Decision(True, "graphql")) == (12, False)
+
+
+def test_the_request_sent_onward_holds_only_what_was_checked() -> None:
+    req = G.Request("GET", "/repos/alice/x", {"accept": "application/json", "authorization": "token ghp_evil",
+                                              "cookie": "user_session=x", "x-http-method-override": "DELETE",
+                                              "host": "evil.example", "user-agent": "gh"})
+    out = G.build_request(req, "api.github.com", "/repos/alice/x", "", "Bearer T", 0, False).decode()
+    assert out.startswith("GET /repos/alice/x HTTP/1.1\r\nHost: api.github.com\r\n")
+    assert "ghp_evil" not in out and "cookie" not in out.lower() and "override" not in out.lower()
+    assert "evil.example" not in out and "Authorization: Bearer T" in out and "Connection: close" in out
+    anon = G.build_request(req, "api.github.com", "/repos/alice/x", "", None, 0, False).decode()
+    assert "authorization" not in anon.lower()
+
+
+def test_response_headers_lose_cookies_and_keep_alive() -> None:
+    out = G.rewrite_response_header(head("HTTP/1.1 200 OK", "Set-Cookie: a=b", "Connection: keep-alive",
+                                         "Content-Type: x"))
+    assert b"Set-Cookie" not in out and b"keep-alive" not in out and out.endswith(b"Connection: close\r\n\r\n")
+
+
+# --- the settings of a box -----------------------------------------------------
+
+def cfg(**github) -> Dict:
+    out = C.merge(C.DEFAULTS, {"apptainer": {"network": "relay"}})
+    out["github"].update({"read": "own", **github})
+    return out
+
+
+def test_github_hosts_and_addresses_cannot_be_on_the_list() -> None:
+    from walls import presets as PR
+
+    assert G.refused_entries(["pypi.org:443", "release-assets.githubusercontent.com:443",
+                              "raw.githubusercontent.com:443"]) == []
+    for entry in ("github.com:443", "api.github.com:443", "gist.github.com:443", "ssh.github.com:443",
+                  "github.com:22", "uploads.github.com:443", "ghcr.io:443", "pkg-containers.githubusercontent.com:443",
+                  "acme.ghe.com:443", "api.acme.ghe.com:443", "x.github.io:443", "140.82.121.4:443",
+                  "[2606:50c0::1]:443", "copilot-proxy.githubusercontent.com:443"):
+        assert G.refused_entries([entry]) == [entry], entry
+    assert G.refused_entries(list(PR.PRESETS["github"].entries))
+    with pytest.raises(G.SetupError, match="walls net remove github"):
+        G.check_box(cfg(), {}, [], [], ["github.com:443"])
+
+
+def test_variables_that_carry_a_token_or_a_ca_are_refused() -> None:
+    assert G.refused_env_pass(["TERM", "GITHUB_TOKEN", "GH_TOKEN", "GH_ENTERPRISE_TOKEN", "GIT_CONFIG_COUNT",
+                               "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "GIT_ASKPASS"]) == \
+        ["GITHUB_TOKEN", "GH_TOKEN", "GH_ENTERPRISE_TOKEN", "GIT_CONFIG_COUNT", "SSL_CERT_FILE",
+         "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "GIT_ASKPASS"]
+    with pytest.raises(G.SetupError, match="GITHUB_TOKEN"):
+        G.check_box(cfg(), {}, [], ["TERM", "GITHUB_TOKEN"], [])
+
+
+def test_the_box_may_not_see_the_login(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    (home / ".config" / "gh").mkdir(parents=True)
+    environ = {"HOME": str(home)}
+    for seen in (home, home / ".config", home / ".config" / "gh", home / ".config" / "gh" / "x"):
+        with pytest.raises(G.SetupError, match="where the GitHub login is kept"):
+            G.check_box(cfg(), environ, ["/data", str(seen)], [], [])
+    G.check_box(cfg(), environ, ["/data", str(home / "project")], [], [])
+    other = tmp_path / "gh2"
+    other.mkdir()
+    with pytest.raises(G.SetupError):
+        G.check_box(cfg(), {**environ, "GH_CONFIG_DIR": str(other)}, [str(tmp_path)], [], [])
+
+
+def test_the_token_file_is_private_and_unseen(tmp_path: Path) -> None:
+    token = tmp_path / "secret" / "token"
+    token.parent.mkdir()
+    token.write_text("github_pat_" + "a" * 40)
+    token.chmod(0o644)
+    with pytest.raises(G.SetupError, match="0600"):
+        G.check_box(cfg(token_file=str(token)), {"HOME": "/nowhere"}, [], [], [])
+    token.chmod(0o600)
+    G.check_box(cfg(token_file=str(token)), {"HOME": "/nowhere"}, [], [], [])
+    with pytest.raises(G.SetupError, match="GitHub login is kept"):
+        G.check_box(cfg(token_file=str(token)), {"HOME": "/nowhere"}, [str(tmp_path / "secret")], [], [])
+
+
+def test_read_only_github_needs_the_relay() -> None:
+    c = cfg()
+    c["apptainer"]["network"] = "host"
+    with pytest.raises(G.SetupError, match="'relay'"):
+        G.check_box(c, {}, [], [], [])
+
+
+def test_the_box_environment_rewrites_ssh_remotes() -> None:
+    env = G.box_env("/walls/net/run")
+    assert env["GH_TOKEN"] == G.DUMMY_TOKEN and env["GIT_TERMINAL_PROMPT"] == "0"
+    assert env["SSL_CERT_FILE"] == env["GIT_SSL_CAINFO"] == "/walls/net/run/ca-bundle.pem"
+    count = int(env["GIT_CONFIG_COUNT"])
+    assert {env[f"GIT_CONFIG_VALUE_{i}"] for i in range(count)} == set(G.SSH_FORMS)
+    assert {env[f"GIT_CONFIG_KEY_{i}"] for i in range(count)} == {"url.https://github.com/.insteadOf"}
+
+
+def test_git_rewrites_each_ssh_form_to_https(tmp_path: Path) -> None:
+    env = {**G.box_env("/x"), "HOME": str(tmp_path), "PATH": os.environ["PATH"], "GIT_CONFIG_NOSYSTEM": "1"}
+    for form in G.SSH_FORMS:
+        out = subprocess.run(["git", "ls-remote", "--get-url", form + "alice/x.git"], cwd=tmp_path, env=env,
+                             capture_output=True, text=True)
+        assert out.stdout.strip() == "https://github.com/alice/x.git", (form, out.stdout, out.stderr)
+
+
+def test_the_settings_are_checked() -> None:
+    C.validate_table({"github": {"read": "list", "repos": ["lab/*", "bob/tool.py"], "login": "Alice-1"}}, "t")
+    for table in ({"read": "yes"}, {"repos": ["lab"]}, {"repos": ["lab/a/b"]}, {"repos": ["*/x"]},
+                  {"login": "a b"}, {"token_file": "relative/path"}):
+        with pytest.raises(C.ConfigError):
+            C.validate_table({"github": table}, "t")
+    for key in ("github.login", "github.token_file", "github.gh"):
+        assert key in C.GLOBAL_ONLY_KEYS
+    merged = C.merge(C.merge(C.DEFAULTS, {"github": {"repos": ["a/*", "b/*"]}}), {"github": {"repos": ["a/x"]}})
+    assert "github.repos" in C.REPLACE_LIST_KEYS and merged["github"]["repos"] in (["a/x"], ["a/*", "b/*", "a/x"])
+
+
+# --- a whole connection, with a stand-in for GitHub ------------------------------
+
+@pytest.fixture(scope="module")
+def pki(tmp_path_factory) -> Tuple[Path, ssl.SSLContext, ssl.SSLContext]:
+    """A CA for the stand-in of GitHub, and the box's side made by `make_certificates`."""
+    if not os.path.exists(G.OPENSSL):
+        pytest.skip("no /usr/bin/openssl")
+    base = tmp_path_factory.mktemp("pki")
+    (base / "run").mkdir()
+    server = G.make_certificates(base / "keys", base / "run")
+    assert not (base / "keys" / "ca.key").exists() and not (base / "keys" / "leaf.key").exists()
+    # the stand-in for GitHub: a certificate of its own CA, which the relay is told to trust
+    up = base / "up"
+    up.mkdir()
+    subprocess.run([G.OPENSSL, "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+                    "-nodes", "-keyout", "k.pem", "-out", "c.pem", "-days", "2", "-subj", "/CN=github.com",
+                    "-addext", "subjectAltName=DNS:github.com,DNS:api.github.com,DNS:codeload.github.com"],
+                   cwd=up, check=True, capture_output=True, env={})
+    github_side = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    github_side.load_cert_chain(str(up / "c.pem"), str(up / "k.pem"))
+    relay_client = ssl.create_default_context(cafile=str(up / "c.pem"))
+    return base, server, (github_side, relay_client)    # type: ignore[return-value]
+
+
+class FakeGitHub:
+    """Accepts TLS connections, records each request and answers with a fixed response."""
+
+    def __init__(self, ctx: ssl.SSLContext, response: bytes = b"HTTP/1.1 200 OK\r\nSet-Cookie: s=1\r\n"
+                                                                  b"Content-Length: 5\r\n\r\nhello") -> None:
+        self.ctx, self.response, self.seen = ctx, response, []  # type: ignore[var-annotated]
+
+    def connect(self, host: str, port: int) -> Tuple[socket.socket, bytes]:
+        a, b = socket.socketpair()
+
+        def serve() -> None:
+            with self.ctx.wrap_socket(b, server_side=True) as s:
+                data = b""
+                while b"\r\n\r\n" not in data:
+                    data += s.recv(65536)
+                headers = data.split(b"\r\n\r\n")[0].lower()
+                if b"content-length:" in headers:
+                    n = int(headers.split(b"content-length:")[1].split(b"\r\n")[0])
+                    while len(data.split(b"\r\n\r\n", 1)[1]) < n:
+                        data += s.recv(65536)
+                elif b"transfer-encoding: chunked" in headers:
+                    while not data.endswith(b"0\r\n\r\n"):
+                        data += s.recv(65536)
+                self.seen.append(data)
+                s.sendall(self.response)
+        threading.Thread(target=serve, daemon=True).start()
+        return a, b""
+
+
+def through(pki, request: bytes, host: str = "api.github.com", scope: G.Scope = OWN,
+            fake: FakeGitHub = None) -> Tuple[bytes, List[bytes]]:  # type: ignore[assignment]
+    base, server, (github_side, relay_client) = pki
+    fake = fake or FakeGitHub(github_side)
+    notes: List[Tuple] = []
+    gh = G.GitHub(scope, "gho_SECRETTOKEN", server, fake.connect, client=relay_client,
+                  note=lambda *a: notes.append(a))
+    box, relay_end = socket.socketpair()
+    t = threading.Thread(target=gh.handle, args=(relay_end, host), daemon=True)
+    t.start()
+    ctx = ssl.create_default_context(cafile=str(base / "run" / G.BUNDLE_NAME))
+    with ctx.wrap_socket(box, server_hostname=host) as tls:
+        assert tls.selected_alpn_protocol() in (None, "http/1.1")
+        tls.sendall(request)
+        out = b""
+        while True:
+            chunk = tls.recv(65536)
+            if not chunk:
+                break
+            out += chunk
+    t.join(5)
+    return out, fake.seen
+
+
+def test_a_read_goes_through_with_the_token_and_without_cookies(pki) -> None:
+    out, seen = through(pki, b"GET /repos/alice/x HTTP/1.1\r\nHost: evil.example\r\nAuthorization: token mine\r\n"
+                             b"Accept: */*\r\n\r\n")
+    assert out.startswith(b"HTTP/1.1 200 OK") and out.endswith(b"hello") and b"Set-Cookie" not in out
+    assert len(seen) == 1 and b"Authorization: Bearer gho_SECRETTOKEN" in seen[0] and b"mine" not in seen[0]
+    assert b"Host: api.github.com\r\n" in seen[0] and b"gho_SECRETTOKEN" not in out
+
+
+def test_a_write_never_reaches_github(pki) -> None:
+    out, seen = through(pki, b"POST /repos/alice/x/issues HTTP/1.1\r\nHost: api.github.com\r\n"
+                             b"Content-Length: 2\r\n\r\n{}")
+    assert out.startswith(b"HTTP/1.1 403 walls relay") and b"walls: POST on api.github.com" in out and seen == []
+
+
+def test_a_second_request_on_the_connection_is_never_sent(pki) -> None:
+    out, seen = through(pki, b"GET /user HTTP/1.1\r\nHost: api.github.com\r\n\r\n"
+                             b"POST /repos/alice/x/issues HTTP/1.1\r\nHost: api.github.com\r\nContent-Length: 2\r\n\r\n{}")
+    assert len(seen) == 1 and b"issues" not in seen[0] and out.count(b"HTTP/1.1 ") == 1
+
+
+def test_a_mutation_never_reaches_github(pki) -> None:
+    body = b'{"query":"mutation{addStar(input:{starrableId:\\"R\\"}){clientMutationId}}"}'
+    out, seen = through(pki, b"POST /graphql HTTP/1.1\r\nHost: api.github.com\r\nContent-Type: application/json\r\n"
+                             b"Content-Length: %d\r\n\r\n%s" % (len(body), body))
+    assert b"403" in out.split(b"\r\n")[0] and seen == []
+
+
+def test_a_query_is_sent_as_written_out_again(pki) -> None:
+    body = b'{"query":"{viewer{login}}","variables":{"x":"\\u003c"}}'
+    out, seen = through(pki, b"POST /graphql HTTP/1.1\r\nHost: api.github.com\r\nContent-Type: application/json; "
+                             b"charset=utf-8\r\nTransfer-Encoding: chunked\r\n\r\n%x\r\n%s\r\n0\r\n\r\n"
+                             % (len(body), body))
+    assert out.startswith(b"HTTP/1.1 200") and len(seen) == 1
+    sent = seen[0].split(b"\r\n\r\n", 1)
+    assert b"Content-Length: %d" % len(sent[1]) in sent[0] and json.loads(sent[1])["variables"]["x"] == "<"
+
+
+def test_a_gzipped_chunked_fetch_is_streamed(pki) -> None:
+    import gzip
+
+    data = gzip.compress(b"0011command=fetch0000" * 100)
+    pieces = b"".join(b"%x\r\n%s\r\n" % (len(data[i:i + 500]), data[i:i + 500]) for i in range(0, len(data), 500))
+    out, seen = through(pki, b"POST /alice/x.git/git-upload-pack HTTP/1.1\r\nHost: github.com\r\n"
+                             b"Content-Type: application/x-git-upload-pack-request\r\nContent-Encoding: gzip\r\n"
+                             b"Git-Protocol: version=2\r\nExpect: 100-continue\r\nTransfer-Encoding: chunked\r\n\r\n"
+                        + pieces + b"0\r\n\r\n", host="github.com")
+    assert out.startswith(b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK")
+    sent = seen[0]
+    assert b"Content-Encoding: gzip" in sent and b"Authorization: Basic " in sent and b"git-protocol: version=2" in sent
+    body = sent.split(b"\r\n\r\n", 1)[1]
+    assert b"".join(G._dechunk(body)) == data
+
+
+def test_a_stranger_s_public_repository_is_read_without_the_token(pki) -> None:
+    out, seen = through(pki, b"GET /stranger/x/info/refs?service=git-upload-pack HTTP/1.1\r\nHost: github.com\r\n\r\n",
+                        host="github.com", scope=PUBLIC)
+    assert out.startswith(b"HTTP/1.1 200") and b"authorization" not in seen[0].lower()
+    out, seen = through(pki, b"GET /stranger/x/info/refs?service=git-upload-pack HTTP/1.1\r\nHost: github.com\r\n\r\n",
+                        host="github.com", scope=OWN)
+    assert b"403" in out.split(b"\r\n")[0] and seen == []
+
+
+def test_the_relay_hands_github_hosts_to_the_filter_before_the_list(pki, tmp_path: Path) -> None:
+    from walls import relay as R
+
+    relay = R.Relay(["api.github.com:443", "github.com:22"])
+    handled = []
+
+    class Stub:
+        def handle(self, conn, host):
+            handled.append(host)
+            conn.close()
+    relay.github = Stub()
+    for request, expect in ((b"CONNECT api.github.com:443 HTTP/1.1\r\n\r\n", b"200"),
+                            (b"CONNECT github.com:22 HTTP/1.1\r\n\r\n", b"403"),
+                            (b"CONNECT API.GitHub.com.:443 HTTP/1.1\r\n\r\n", b"200")):
+        a, b = socket.socketpair()
+        relay._slots.acquire()
+        t = threading.Thread(target=relay._handle, args=(b,))
+        t.start()
+        a.sendall(request)
+        assert expect in a.recv(100)
+        a.close()
+        t.join(5)
+    assert handled == ["api.github.com", "api.github.com"]
+
+
+def test_the_box_is_told_what_github_allows() -> None:
+    from walls import info as I
+
+    base = dict(folder="/p", folder_in_box="/p", network="relay", allow=["pypi.org:443"])
+    text = I.render(I.Facts(**base, github="list", github_repos=["lab/*"]))
+    assert "GitHub, read-only" in text and '"lab/*"' in text and "Everything that writes is refused" in text
+    assert "Other repositories are refused" in text and text.isascii()
+    assert "GitHub, read-only" not in I.render(I.Facts(**base))
+    assert "Other public repositories are read" in I.render(I.Facts(**base, github="own", github_public=True))

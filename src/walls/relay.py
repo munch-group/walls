@@ -303,6 +303,9 @@ def log_path() -> Path:
     return walls_home() / "net" / "relay.log"
 
 
+#: The hosts read and filtered when ``github.read`` is on (`walls.ghread.INTERCEPTED`).
+_GITHUB_HOSTS = ("github.com", "api.github.com", "codeload.github.com")
+
 #: The reason of the refusal that allowing a target would end (the others are not about the list).
 NOT_LISTED = "not on the list (network.allow)"
 
@@ -336,7 +339,7 @@ class Log:
     def note(self, target: str, status: int, reason: str) -> None:
         """Record that *target* (``host:port``, or empty when the request named none) was answered *status*."""
         with self._lock:
-            key = (target, status)
+            key = (target, status, reason)
             if key in self._seen or len(self._seen) > MAX_LOGGED:
                 return
             self._seen.add(key)
@@ -400,6 +403,9 @@ class Relay:
     def __init__(self, allow: Sequence[str], proxy: Optional[Proxy] = None, no_proxy: str = "",
                  own: Sequence[str] = (), resolve=socket.getaddrinfo, log: Optional[Log] = None) -> None:
         self.log = log
+        #: Read-only GitHub (`walls.ghread.GitHub`), when ``github.read`` is on: its hosts are then
+        #: read and filtered, never tunnelled, whatever the list says.
+        self.github = None
         self.allow = frozenset(allow)
         self.proxy = proxy
         self.no_proxy = no_proxy
@@ -462,6 +468,14 @@ class Relay:
             header, rest = _read_header(conn, HEADER_DEADLINE)
             host, port = parse_connect(header)
             target = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+            if self.github is not None and host in _GITHUB_HOSTS:
+                if port != 443:
+                    raise Refused(403, "GitHub is reached on port 443 only")
+                if rest:
+                    raise Refused(400, "bytes were sent before the connection was made")
+                conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                self.github.handle(conn, host)
+                return
             onward, first = self.open(host, port)
             conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n" + first)
             if rest:
@@ -497,10 +511,15 @@ class Relay:
             403 when the target is not on the list (the same answer for
             every such target), 502 when the connection cannot be made.
         """
-        literal = ":" in host or re.fullmatch(r"[0-9.]+", host) is not None
         entry = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
         if entry not in self.allow:
             raise Refused(403, NOT_LISTED)
+        return self.connect(host, port)
+
+    def connect(self, host: str, port: int) -> Tuple[socket.socket, bytes]:
+        """Connect onward to *host*:*port* without looking at the list (see `open`)."""
+        literal = ":" in host or re.fullmatch(r"[0-9.]+", host) is not None
+        entry = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
         if self.proxy is not None and not bypasses_proxy(host, self.no_proxy):
             return self._through_proxy(entry)
         return self._direct(host, port, literal), b""
@@ -657,10 +676,24 @@ def main(config_fd: int) -> None:
             return
         line += chunk
     settings = json.loads(line)
+    from . import ghread
+
+    ghread.harden()                         # before a token is read: no core file, no ptrace
     proxy = parse_proxy(settings["proxy"]) if settings.get("proxy") else None
     log = Log(settings["log"], settings.get("folder", "")) if settings.get("log") else None
     relay = Relay(settings["allow"], proxy, settings.get("no_proxy", ""), own_addresses(), log=log)
     path = settings["socket"]
+    if settings.get("github"):
+        def onward(host: str, port: int) -> Tuple[socket.socket, bytes]:
+            return relay.connect(host, port)
+
+        try:
+            relay.github = ghread.setup(settings["github"], Path(path).parent.parent, onward, relay._note)
+        except (ghread.SetupError, Refused, OSError) as exc:
+            reason = exc.reason if isinstance(exc, Refused) else str(exc) or type(exc).__name__
+            sys.stdout.write("error " + json.dumps(reason) + "\n")
+            sys.stdout.flush()
+            os._exit(1)
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     old = os.umask(0o077)
     try:
@@ -751,7 +784,8 @@ def make_folder(avoid: Sequence[str] = ()) -> Path:
 
 
 def start(allow: Sequence[str], environ: Dict[str, str], avoid: Sequence[str] = (),
-          log: Optional[os.PathLike] = None, box_folder: str = "") -> Running:
+          log: Optional[os.PathLike] = None, box_folder: str = "",
+          github: Optional[Dict[str, object]] = None) -> Running:
     """Start the relay beside a box that is about to be started.
 
     Parameters
@@ -765,6 +799,10 @@ def start(allow: Sequence[str], environ: Dict[str, str], avoid: Sequence[str] = 
     log, box_folder
         The file refusals are recorded in (see `Log`), and the walled
         folder of the box, which each line names.
+    github
+        The settings for read-only GitHub (see `walls.ghread.setup`), or
+        None.  The relay reads the token and makes the certificates itself,
+        so the token is never in walls' own process.
 
     Raises
     ------
@@ -795,11 +833,19 @@ def start(allow: Sequence[str], environ: Dict[str, str], avoid: Sequence[str] = 
     os.set_inheritable(write_end, False)
     running = Running(process, folder, write_end)
     settings = {"socket": str(running.run / SOCKET_NAME), "allow": entries, "proxy": proxy, "no_proxy": no_proxy,
-                "log": str(log) if log is not None else None, "folder": box_folder}
+                "log": str(log) if log is not None else None, "folder": box_folder, "github": github}
     try:
         os.write(write_end, (json.dumps(settings) + "\n").encode())
-        ready, _, _ = select.select([process.stdout], [], [], START_TIMEOUT)
-        if not ready or process.stdout.readline().strip() != b"ready":     # type: ignore[union-attr]
+        wait = START_TIMEOUT + (120.0 if github else 0.0)  # the login is checked with GitHub first
+        ready, _, _ = select.select([process.stdout], [], [], wait)
+        said = process.stdout.readline().strip() if ready else b""      # type: ignore[union-attr]
+        if said.startswith(b"error "):
+            try:
+                reason = str(json.loads(said[6:].decode("utf-8", "replace")))
+            except ValueError:
+                reason = "the reason could not be read"
+            raise RelayError(f"read-only GitHub could not be set up: {reason}")
+        if said != b"ready":
             raise RelayError("apptainer.network is 'relay', but the relay did not start")
     except (OSError, RelayError) as exc:
         running.close()

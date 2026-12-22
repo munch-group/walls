@@ -116,6 +116,12 @@ class Facts:
     version: str = ""
     #: Host ``PATH`` folders mounted without the folder they lie in.
     path_alone: List[str] = field(default_factory=list)
+    #: Read-only GitHub (`walls.ghread`): ``own``, ``list``, or empty when it is off.
+    github: str = ""
+    #: With ``list``: the entries of ``github.repos``.
+    github_repos: List[str] = field(default_factory=list)
+    #: Whether public repositories outside the scope are read without the login.
+    github_public: bool = False
 
 
 def quoted(value: object) -> str:
@@ -258,6 +264,27 @@ def render(facts: Facts) -> str:
         add("The user runs these in a terminal outside the box. After the change the")
         add("user quits Claude and closes its box, then starts it again the same way")
         add("with --continue added (claude --continue): that is a new box.")
+        if f.github:
+            add("")
+            add("GitHub, read-only. git clone, fetch and pull, gh's reads (repo, pr,")
+            add("issue: view and list; gh api with GET) and release and archive downloads")
+            if f.github == "own":
+                add("work for the repositories of the user's own GitHub account, with the")
+                add("user's login. The box does not hold that login: the relay adds it.")
+            else:
+                add("work for these repositories, with the user's login, which the box does")
+                add("not hold (the relay adds it):")
+                out.extend(_listed(f.github_repos) if f.github_repos else ["    (none)"])
+            if f.github_public:
+                add("Other public repositories are read without a login.")
+            else:
+                add("Other repositories are refused (git and the REST API); gh's GraphQL")
+                add("queries can read what the login can.")
+            add("Everything that writes is refused with 403, and always will be in this")
+            add("box: git push, gh pr create, comments, issues, stars, forks, gists, and")
+            add("gh auth login. Do not try other ways to write; tell the user what you")
+            add("would push, and the user pushes from outside the box ('walls push').")
+            add("SSH remotes (git@github.com:) are fetched over https here.")
     else:
         if f.job:
             add("None. The box of a job has no network when the box that submitted it")

@@ -104,6 +104,20 @@ DEFAULTS: Config = {
     "network": {
         "allow": [],
     },
+    # Read-only GitHub through the relay (see walls.ghread).  read: "off",
+    # "own" (the login's own repositories) or "list" (those in repos, as
+    # owner/name or owner/*).  public: read public repositories outside that
+    # anonymously.  login: the GitHub account the token must belong to.
+    # token_file: a token to use in place of gh's login (best a fine-grained,
+    # read-only one).  gh: the gh that gives the login ("auto": the host PATH).
+    "github": {
+        "read": "off",
+        "repos": [],
+        "public": False,
+        "login": "",
+        "token_file": "",
+        "gh": "auto",
+    },
     # walls push.  allow_old_git: run it with a git older than the security
     # release of May 2024 (for a distribution that patched its older git).
     "push": {
@@ -139,17 +153,17 @@ PATH_LIST_KEYS = {"mounts.ro", "mounts.rw"}
 PATH_KEYS = {"paths.home", "paths.work", "paths.images"}
 #: Keys that may not be overridden per folder.
 GLOBAL_ONLY_KEYS = {"paths.home", "paths.work", "paths.images", "slurm.bin_dir", "slurm.keep_days",
-                    "push.allow_old_git",
+                    "push.allow_old_git", "github.login", "github.token_file", "github.gh",
                     "slurm.user_max_jobs", "slurm.user_max_submissions_per_day"}
 #: Keys that hold a whole number or ``"auto"``, with the folder setting that
 #: ``auto`` is worked out from (see `user_caps`).
 AUTO_KEYS = {"slurm.user_max_jobs": "slurm.max_jobs",
              "slurm.user_max_submissions_per_day": "slurm.max_submissions_per_day"}
 #: Keys that take one of a few words, with the words.
-CHOICES = {"apptainer.network": ("host", "none", "relay")}
+CHOICES = {"apptainer.network": ("host", "none", "relay"), "github.read": ("off", "own", "list")}
 #: List keys where a folder's list replaces the global one instead of adding
 #: to it (an allowlist must be narrowable per folder).
-REPLACE_LIST_KEYS = {"slurm.partitions"}
+REPLACE_LIST_KEYS = {"slurm.partitions", "github.repos"}
 
 
 class ConfigError(Exception):
@@ -272,6 +286,16 @@ def _check_format(key: str, value: str) -> None:
             raise slurm.PolicyError("it must be an absolute path")
     except slurm.PolicyError as exc:
         raise ConfigError(f"{key}: {exc}") from exc
+    if key in ("github.repos", "github.login"):
+        from . import ghread
+
+        try:
+            (ghread.check_repo_entry if key == "github.repos" else ghread.check_login)(value)
+        except ValueError as exc:
+            raise ConfigError(str(exc)) from None
+    if key in ("github.token_file", "github.gh") and value and value != "auto" and \
+            not os.path.expanduser(value).startswith("/"):
+        raise ConfigError(f"{key}: it must be an absolute path")
     if key == "network.allow":
         from . import relay
 

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import re
+
 import pytest
 from click.testing import CliRunner
 
@@ -25,7 +27,8 @@ def test_the_choices_are_the_ones_the_check_takes() -> None:
         section, name = C.split_key(key)
         for word in words:
             C.validate_table({section: {name: word}}, "test")
-        with pytest.raises(C.ConfigError, match="must be 'host', 'none' or 'relay'"):
+        said = ", ".join(repr(w) for w in words[:-1]) + f" or {words[-1]!r}"
+        with pytest.raises(C.ConfigError, match=re.escape(f"must be {said}")):
             C.validate_table({section: {name: "something"}}, "test")
         assert S.kind(key) == "choice" and C.default_of(key) in words
 
