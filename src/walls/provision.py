@@ -413,6 +413,19 @@ def _identity_check(cfg: C.Config, cwd: Path) -> Tuple[Optional[bool], str]:
     return True, f"git in a box: commits are made as {walled.printable(who.name)} <{walled.printable(who.email)}>"
 
 
+def _identity_overridden(cfg: C.Config) -> Optional[str]:
+    """What to say when ``shell.env_pass`` hands over variables that git puts above every name, or None."""
+    from . import identity
+
+    names = [n for n in cfg["shell"]["env_pass"] if n in identity.OVERRIDING]
+    if not names or not cfg["git"]["identity"]:
+        return None
+    return (f"git in a box: {', '.join(names)} on shell.env_pass: where they are set in your shell, git puts them "
+            "above every other name and email, also those set in a project. walls hands over your name and email "
+            f"without them: walls config remove shell.env_pass {' '.join(names)} (with --global if they are on the "
+            "list for all folders)")
+
+
 def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
     """Run health checks and return ``(ok, message)`` pairs.
 
@@ -479,6 +492,9 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
                            "launch.allow_shared_keyring true (for this folder; --global: for all)")
                         + " The checks that run a program of the image were left out."))
         out.append(_identity_check(cfg, launch.cwd))
+        overridden = _identity_overridden(cfg)
+        if overridden:
+            out.append((None, overridden))
         for w in launch.warnings:
             # A folder of the host PATH that is left out is dealt with: a note.  Its programs are
             # missing in a box, nothing else; on most hosts ~/.local/bin is one (it would hide the

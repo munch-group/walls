@@ -205,6 +205,16 @@ def test_doctor_says_what_a_commit_is_made_as_or_why_not(env: dict) -> None:
     assert "git.identity is off" in said({"git": {"identity": False}})[1]
 
 
+def test_doctor_names_variables_that_come_before_every_name(env: dict) -> None:
+    def said(**raw: Any) -> Any:
+        return P._identity_overridden(C.effective(raw, str(env["proj"])))
+
+    assert said() is None
+    listed = {"env_pass": ["TERM", "GIT_AUTHOR_NAME", "GIT_COMMITTER_EMAIL"]}
+    assert "walls config remove shell.env_pass GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL (" in said(shell=listed)
+    assert said(shell=listed, git={"identity": False}) is None          # then they are the way to do it
+
+
 def test_turning_it_on_is_said_to_show_the_name(env: dict) -> None:
     assert C.DEFAULTS["git"]["identity"] is True and S.SETTINGS["git.identity"].menu is False
     assert "name and email" in (S.loosens("git.identity", False, True) or "")

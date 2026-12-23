@@ -5,6 +5,16 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-23: name and email for git in a box (`git.identity`, branch `git-identity`)
+
+By the user, on a compute node with the branch installed in an environment of
+its own; the outcomes as the user reported them. A commit in a new repository
+in a box carried the name and email of the host's git settings, and after
+`git config user.name` in that repository the name set there. At first the
+project's name did not count: `GIT_AUTHOR_*` and `GIT_COMMITTER_*`, exported
+in the host's `.bashrc` as the workaround of before, were still handed to the
+box, and git puts them above every setting. Without them it was as described.
+
 ## 2026-12-23: `github.read = public` through the relay, against real GitHub (branch `github-read-public`)
 
 By Claude, inside a box of walls 0.4.24 that had the GitHub hosts on its

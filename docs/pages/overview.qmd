@@ -195,6 +195,7 @@ Good to know:
 - Commits that Claude makes carry your name, and walls adds nothing that marks them as Claude's.
 - Claude can see your name and email, and a box with a network can send them out. `walls config set git.identity false --global` turns this off.
 - A project that sets only a name gets your email with it.
+- `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` and the two `GIT_COMMITTER_` variables come before every name, also one set in the project. If you put them on `shell.env_pass` earlier, take them off; `walls doctor` names them.
 - Commits are not signed.
 - Git in the box has to be 2.32 or newer; an older one asks for a name as before. The system-wide settings of a git from conda or pixi are not read in a box (those in the image's `/etc/gitconfig` are).
 - An older walls refuses the settings file once `git.identity` is in it: run `walls config unset git.identity` (with `--global` if you set it there) before you go back to one.

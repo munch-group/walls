@@ -28,6 +28,9 @@ MAX_OUTPUT = 64 * 1024
 #: Seconds git may take: it reads a few small files.
 TIMEOUT = 5.0
 
+#: Variables git puts above every setting; some hand them over with ``shell.env_pass``.
+OVERRIDING = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL")
+
 _WANTED = r"^(user\.(name|email)$|includeif\.)"
 
 
