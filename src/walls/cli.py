@@ -611,6 +611,7 @@ def net_allow(names: Sequence[str], yes: bool, global_: bool, folder: Optional[s
         click.echo("Nothing to add.")
         _net_note(network)
         return
+    _github_guard(C.add_values, folder, "network.allow", adding)       # before the question, not after a yes
     if ask and not yes:
         click.echo("Every box of every folder could send data there, also folders with other data than this one."
                    if folder is None else
@@ -691,6 +692,8 @@ def net_list(show_presets: bool) -> None:
                 click.echo(f"    {entry}")
             if PR.state(name, allow) != "all":
                 click.echo(f"  walls net allow {name}")
+            if name == "github":
+                click.echo("  To only read from GitHub, without this: walls config set github.read public")
         return
     said = {"host": "everything this machine reaches (apptainer.network is 'host'; the list below counts for nothing)",
             "none": "nothing (apptainer.network is 'none'; the list below counts for nothing)",
@@ -699,8 +702,8 @@ def net_list(show_presets: bool) -> None:
     click.echo(f"(boxes started in {W.printable(C.folder_key(os.getcwd()))}: what is set for this folder and "
                "for all folders)")
     left = list(allow)
-    for name, preset in PR.PRESETS.items():
-        st = PR.state(name, allow)
+    for name in PR.offered(allow):
+        preset, st = PR.PRESETS[name], PR.state(name, allow)
         if st == "none":
             continue
         click.echo(f"{name} ({preset.label})" + ("" if st == "all" else
@@ -711,7 +714,7 @@ def net_list(show_presets: bool) -> None:
                 if entry in left:
                     left.remove(entry)
     if left:
-        click.echo("in no preset (added by hand):")
+        click.echo("added by hand:" if any(PR.presets_of(e) for e in left) else "in no preset (added by hand):")
         for entry in left:
             click.echo(f"    {_shown(entry)}")
     if not allow:
@@ -719,7 +722,7 @@ def net_list(show_presets: bool) -> None:
     for entry, preset, version, why in PR.retired(allow):
         click.echo(f"{entry} is no longer in the preset '{preset}' (since {version}: {why}). "
                    f"To take it off: walls net remove {entry}")
-    missing = [n for n in PR.PRESETS if PR.state(n, allow) == "none"]
+    missing = [n for n in PR.offered(allow) if PR.state(n, allow) == "none"]
     if missing:
         click.echo(f"Not on the list: {', '.join(missing)}  ('walls net list --presets' shows what each opens)")
 
@@ -769,8 +772,8 @@ def _net_summary(entries: Sequence[dict]) -> List[str]:
     and a command is named for a preset only, never for a host: a box cannot
     put its own choice in front of the owner as something to approve.
 
-    With ``github.read`` on, a GitHub host on the list stops a box from
-    starting: the preset is then not offered.
+    The preset ``github`` is never offered: for the hosts of GitHub that
+    ``github.read`` covers, that setting is named.
     """
     from . import ghread as G
     from . import presets as PR
@@ -800,7 +803,7 @@ def _net_summary(entries: Sequence[dict]) -> List[str]:
                "README, a package): before you allow a site it asks for, check that you know the site and "
                "why the work needs it.")
     offered: List[str] = []
-    unknown = False
+    unknown = github = False
     for target in sorted(targets):
         said, preset = PR.describe(target, allow)
         host = target.rpartition(":")[0]
@@ -811,6 +814,8 @@ def _net_summary(entries: Sequence[dict]) -> List[str]:
                 said, preset = "GitHub: read with github.read, and need not be on the list while it is on", None
             elif host in G.EXEMPT:
                 said, preset = "a download host of GitHub: may be on the list by itself with github.read on", None
+        elif preset == "github":
+            said, preset, github = "GitHub: can be read without being on the list (see below)", None, True
         where = targets[target]
         # the box that installs runs programs from the box home, which any box may have left there:
         # only for a host walls knows does "the installer asked" say anything
@@ -823,6 +828,9 @@ def _net_summary(entries: Sequence[dict]) -> List[str]:
     for name in offered:
         click.echo(f"To allow the preset '{name}': walls net allow {name}    ('walls net list --presets' "
                    "shows what it opens)")
+    if github:
+        click.echo("To let boxes read public repositories on GitHub, without a login and without being able to "
+                   "upload: walls config set github.read public    (or the screen GitHub in 'walls permissions')")
     if unknown:
         # fixed words: never a command that holds a name a box chose
         click.echo("A host walls does not know: if you recognise the site and it is spelled right, "
@@ -1403,11 +1411,9 @@ def _setup_network(new: bool, flag: Optional[str], yes: bool, ask: bool = True) 
     raw = _load_raw()
     unset = _network_unset(raw)
     choice = flag
-    asked = False
     if choice is None and not unset:
         return
     if choice is None and _at_terminal() and not yes and ask:
-        asked = True
         click.echo("\nHow much of the network may Claude use in a box?\n"
                    "  1. Only Anthropic's service, which Claude needs to work. No packages, no web pages.\n"
                    "  2. Also Python and conda packages (PyPI, conda-forge, bioconda). Still no web pages, "
@@ -1442,17 +1448,11 @@ def _setup_network(new: bool, flag: Optional[str], yes: bool, ask: bool = True) 
     click.echo("Network: Claude reaches only " + ", ".join(PR.PRESETS[name].label for name in wanted)
                + (_shown(", and what was on the list before: " + ", ".join(others)) if others else "")
                + ".\n  Jobs that Claude submits to Slurm get no network.")
-    if asked and PR.state("github", have + adding) != "all":
-        github = PR.PRESETS["github"]
-        click.echo("\nGitHub is not included, so Claude cannot clone or download from GitHub.\n"
-                   "If you allow it, Claude could also upload anything it can read to any GitHub account.\n"
-                   "You can publish your own work either way: 'walls push', run outside the box.")
-        if click.confirm("Also let boxes reach GitHub?", default=False):
-            more = [e for e in github.entries if e not in have + adding]
-            _edit(C.add_values, None, "network.allow", more)
-            click.echo("added: github")
-        else:
-            click.echo("Not added. To add it later: walls net allow github")
+    if PR.state("github", have + adding) != "all" and C.effective(raw)["github"]["read"] == "off":
+        click.echo("\nGitHub is not included. Claude can be allowed to read from it, without being able to upload:\n"
+                   "    walls config set github.read public --global    (public repositories, no login)\n"
+                   "or in 'walls permissions', on the screen GitHub, where your own repositories can be chosen too.\n"
+                   "To publish your work: 'walls push', run outside the box.")
 
 
 @walls.command()
@@ -1709,7 +1709,6 @@ def _github_settings(cfg: C.Config, probe: Any, apptainer: str) -> Optional[Dict
     """
     from . import broker as B
     from . import ghread
-    from . import walled as W
 
     if not ghread.in_force(cfg):
         return None
@@ -1718,27 +1717,15 @@ def _github_settings(cfg: C.Config, probe: Any, apptainer: str) -> Optional[Dict
         return {"mode": "public"}
     environ = dict(os.environ)
     writable = [str(probe.cwd)] + [m for m, mode in probe.mounts.items() if mode == "rw"]
-    settings: Dict[str, Any] = {"mode": gh_cfg["read"], "repos": list(gh_cfg["repos"]),
-                                "public": bool(gh_cfg["public"]), "login": gh_cfg["login"],
-                                "home": os.path.expanduser("~"), "gh_config": ghread.gh_config_dir(environ),
-                                "gh": "", "token_file": ""}
     try:
-        if gh_cfg["token_file"]:
-            settings["token_file"] = os.path.realpath(os.path.expanduser(gh_cfg["token_file"]))
-            checked = {"github.token_file": settings["token_file"]}
-        else:
-            settings["gh"] = ghread.resolve_gh(cfg, environ)
-            checked = {"the gh that gives the GitHub login": settings["gh"],
-                       "the folder of gh's login": settings["gh_config"]}
+        source, checked = ghread.login_source(cfg, environ)
     except ghread.SetupError as exc:
         raise LaunchError(str(exc)) from None
-    for what, path in checked.items():
-        place = W.writable_place(path, cfg, also=writable)
-        if place:
-            raise LaunchError(f"github.read is on, but {what} ({path}) is inside or reached through {place}, "
-                              "which a box can write to. walls runs it outside any box to get the token, so "
-                              "a box could put its own there. Set github.gh or github.token_file to a path "
-                              "outside it.")
+    for obstacle in ghread.written_by_a_box(checked, cfg, writable):
+        raise LaunchError(obstacle.said)
+    settings: Dict[str, Any] = {"mode": gh_cfg["read"], "repos": list(gh_cfg["repos"]),
+                                "public": bool(gh_cfg["public"]), "login": gh_cfg["login"],
+                                "home": os.path.expanduser("~"), **source}
     private, said = B.pid_namespace_is_private(apptainer, probe.image, cfg["apptainer"].get("extra_args", []),
                                                env=probe.env())
     if not private:
@@ -2065,9 +2052,36 @@ def config_get(key: str, folder: Optional[str]) -> None:
     click.echo("\n".join(val) if isinstance(val, list) else str(val).lower() if isinstance(val, bool) else val)
 
 
+def _github_guard(fn, folder: Optional[str], *args) -> None:
+    """Refuse a change after which boxes would not start because of ``github.read`` (see `walls.ghstate`).
+
+    A change for all folders that stops the boxes of single folders, by
+    settings of their own, is made, and those folders are named.
+    """
+    from . import ghstate as GS
+
+    raw = _load_raw()
+
+    def edit(table: C.Config) -> None:
+        fn(table, *args, folder)
+
+    found = GS.effect(raw, edit, folder, GS.for_typed)
+    if found.refused:
+        _fail("not changed: a box would not start afterwards. " + found.refused[0].said)
+    if folder is not None:
+        return
+    for other in sorted(raw.get("folders", {})):
+        if os.path.isdir(other):
+            stopped = GS.effect(raw, edit, other, GS.for_typed).refused
+            if stopped:
+                click.echo(_shown(f"Warning: a box in {other}, which has settings of its own, will not start: "
+                                  + stopped[0].said))
+
+
 def _edit(fn, folder: Optional[str], *args) -> object:
     raw = _load_raw()
     try:
+        _github_guard(fn, folder, *args)
         result = fn(raw, *args, folder)
         C.save_raw(raw)
     except C.ConfigError as exc:
@@ -2077,9 +2091,10 @@ def _edit(fn, folder: Optional[str], *args) -> object:
 
 @config.command("set")
 @click.argument("key")
-@click.argument("values", nargs=-1, required=True)
+@click.argument("values", nargs=-1)
+@click.option("--empty", is_flag=True, help="Set a list to no entries, in place of VALUES.")
 @_scope_options
-def config_set(key: str, values: Sequence[str], global_: bool, folder: Optional[str]) -> None:
+def config_set(key: str, values: Sequence[str], empty: bool, global_: bool, folder: Optional[str]) -> None:
     """Set KEY to VALUES (lists take several values and replace the list).
 
     \b
@@ -2089,10 +2104,14 @@ def config_set(key: str, values: Sequence[str], global_: bool, folder: Optional[
       walls config set shell.import_aliases true --global
     """
     folder = _scope(global_, folder, check=True)
+    if bool(values) == empty:
+        _fail("give the new value (or, for a list, --empty for no entries), and not both")
     try:
-        value = C.parse_value(key, list(values))
+        value = [] if empty and isinstance(C.default_of(key), list) else C.parse_value(key, list(values))
     except C.ConfigError as exc:
         _fail(str(exc))
+    if empty and value != []:
+        _fail(f"{key} is not a list: --empty is for lists")
     _check_setting(key, values)
     before = _cfg(folder)
     _edit(C.set_value, folder, key, value)

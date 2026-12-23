@@ -37,7 +37,11 @@ def pictures(tmp_path: Path) -> Dict[str, str]:
     proj = top / "proj"
     proj.mkdir()
     assert len(str(proj)) == len(FOLDER)
-    m = T.local(str(home / ".walls"), str(proj), home=str(home))
+    tools = tmp_path / "tools"                                     # a gh, so that the GitHub screen is the same everywhere
+    tools.mkdir()
+    (tools / "gh").write_text("#!/bin/sh\n")
+    (tools / "gh").chmod(0o755)
+    m = T.local(str(home / ".walls"), str(proj), home=str(home), env={"PATH": f"{tools}:/usr/bin:/bin"})
     got: Dict[str, str] = {}
 
     def keep(name: str, screen: str) -> None:
@@ -59,6 +63,8 @@ def pictures(tmp_path: Path) -> Dict[str, str]:
         keep("network, with a list", m.send(LEFT, then="No network"))
         m.send(LEFT, then="Show what was refused")
         keep("first, after changes", m.screen())
+        keep("github", m.send(DOWN, RIGHT, then="The list of repositories"))
+        m.send(LEFT, then="Show what was refused")
         keep("folders", m.send(DOWN, RIGHT, then="Add a folder a box can write"))
         m.send(DOWN, DOWN, ENTER, then="as a path")
         m.send(b"/usr/share\r", then="No, leave it as it is")

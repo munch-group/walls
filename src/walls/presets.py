@@ -304,6 +304,26 @@ def presets_of(entry: str) -> List[str]:
     return [name for name, preset in PRESETS.items() if entry in preset.entries]
 
 
+#: The hosts of the preset ``github`` by which a box can upload: with one of them on the list the preset is shown.
+GITHUB_CORE = ("api.github.com:443", "codeload.github.com:443", "github.com:443")
+
+
+def offered(allow: Iterable[str]) -> List[str]:
+    """The presets to show for the list *allow*: ``github`` only when it is in use.
+
+    To fetch from GitHub a box needs ``github.read`` and no host on the
+    list.  ``walls net allow github`` still works, for who needs more.
+    """
+    have = set(allow)
+    return [name for name in PRESETS if name != "github" or any(e in have for e in GITHUB_CORE)]
+
+
+def holders(entry: str, allow: Iterable[str]) -> List[str]:
+    """The presets shown for the list *allow* that hold *entry* (see `offered`)."""
+    names = offered(allow)
+    return [name for name in presets_of(entry) if name in names]
+
+
 def removable(name: str, allow: Iterable[str]) -> Tuple[List[str], List[str]]:
     """What removing preset *name* takes off the list, and what it leaves.
 

@@ -122,6 +122,8 @@ class Facts:
     github_repos: List[str] = field(default_factory=list)
     #: Whether public repositories outside the scope are read without the login.
     github_public: bool = False
+    #: Whether the user could let the box read GitHub: it does not now.
+    github_offered: bool = False
 
 
 def quoted(value: object) -> str:
@@ -253,6 +255,10 @@ def render(facts: Facts) -> str:
             add("Hosts for common work come in presets. Not on the list now:")
             for name, label in f.presets:
                 add(f"    walls net allow {name:<8}  {label}")
+        if f.github_offered:
+            add("To read public repositories on GitHub (clone, fetch, download) no host is")
+            add("needed. The user runs:")
+            add("    walls config set github.read public")
         add("For a single host the user runs:")
         add("    walls net allow HOST")
         add("Run in this folder, either counts for the boxes of this folder (with")

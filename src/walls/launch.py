@@ -396,6 +396,127 @@ def _shadows_home(target: Path, box_home: str, claude_home: Path) -> Optional[st
 # Main builder
 # --------------------------------------------------------------------------
 
+@dataclass
+class Mounts:
+    """What a box gets mounted beside its own folders (see `work_out_mounts`)."""
+
+    rw: List[Path] = field(default_factory=list)
+    ro: List[Path] = field(default_factory=list)
+    path_mounts: List[str] = field(default_factory=list)
+    path_append: List[str] = field(default_factory=list)
+    alone: List[tuple] = field(default_factory=list)
+    warnings: List[str] = field(default_factory=list)
+    #: With *keep_going*: ``(setting, entry, why)`` for each mount that cannot be made.
+    refused: List[Tuple[str, str, str]] = field(default_factory=list)
+    #: ``(setting, entry as written, real path)`` for each mount that is asked for.
+    asked: List[Tuple[str, str, str]] = field(default_factory=list)
+
+
+def work_out_mounts(cfg: Config, cwd: Path, environ: Dict[str, str], user: Optional[str] = None,
+                    extra_rw: Sequence[str] = (), extra_ro: Sequence[str] = (), keep_going: bool = False) -> Mounts:
+    """The folders a box started in *cwd* gets mounted: those asked for, and those of the host ``PATH``.
+
+    Parameters
+    ----------
+    extra_rw, extra_ro
+        Mounts of the command line, beside those of the configuration.
+    keep_going
+        Note a mount that cannot be made in ``refused`` and go on, for the
+        menu, which looks at settings without starting a box.
+
+    Raises
+    ------
+    LaunchError
+        For the first mount that cannot be made, unless *keep_going*.
+    """
+    home = Path(os.path.realpath(environ.get("HOME") or os.path.expanduser("~")))
+    box_home = f"/home/{user or getpass.getuser()}"
+    claude_home = Path(os.path.realpath(expand(cfg["paths"]["home"])))
+    work_root = Path(os.path.realpath(expand(cfg["paths"]["work"])))
+    out = Mounts()
+    warnings, path_mounts, alone = out.warnings, out.path_mounts, out.alone
+
+    def refuse(key: str, entry: str, why: str) -> None:
+        if not keep_going:
+            raise LaunchError(why)
+        if not any((k, e) == (key, entry) for k, e, _ in out.refused):
+            out.refused.append((key, entry, why))
+
+    for key, what, given, found in (("mounts.rw", "read-write folder", [*cfg["mounts"]["rw"], *extra_rw], out.rw),
+                                    ("mounts.ro", "read-only folder", [*cfg["mounts"]["ro"], *extra_ro], out.ro)):
+        for p in given:
+            try:
+                real = _resolve_existing(p, what)
+            except LaunchError as exc:
+                refuse(key, str(p), str(exc))
+                continue
+            found.append(real)
+            out.asked.append((key, str(p), str(real)))
+    rw, ro = out.rw, out.ro
+    for key, entry, path in out.asked:
+        if key == "mounts.rw":
+            try:
+                check_writable(Path(path), cfg, home, "read-write mount")
+            except LaunchError as exc:
+                refuse(key, entry, str(exc))
+    # A box of this launch can write its read-write mounts as well: a link
+    # there is no better than one in the walled folder.
+    for key, entry, _path in out.asked:
+        why = mount_problem(entry, cfg, also=[cwd, *rw])
+        if why:
+            refuse(key, entry, f"cannot mount {walled.printable(entry)}: {why}")
+    for key, entry, path in out.asked:
+        why = _shadows_home(Path(path), box_home, claude_home)
+        if why:
+            refuse(key, entry, f"cannot mount {path}: {why}")
+
+    # --- host PATH --------------------------------------------------------
+    if cfg["path"]["mount_host_path"]:
+        followed: List[str] = []
+        for raw in environ.get("PATH", "").split(os.pathsep):
+            if not raw or not os.path.isabs(raw) or raw in followed:
+                continue
+            shown = walled.printable(raw)
+            bad = walled.bad_character(raw) or walled.bad_character(os.path.realpath(raw))
+            if bad:
+                if os.path.isdir(raw):
+                    warnings.append(f"host PATH: skipped {shown}: it has {bad} in its path")
+                continue
+            place = walled.leaves_its_place(raw, cfg, also=[cwd, *rw])
+            if place:
+                warnings.append(
+                    f"host PATH: skipped {shown}: it is a link, or goes through one, that leads out "
+                    f"of {place}, a folder a box can write to. A box could have made the link, and "
+                    f"walls would mount where it leads ({walled.printable(os.path.realpath(raw))})")
+                continue
+            followed.append(raw)
+        candidates, entries = host_path_mounts(
+            os.pathsep.join(followed),
+            cfg["path"]["exclude"],
+            str(cwd),
+            never_prefix=[str(home), _account_home(), box_home, str(claude_home), str(work_root)],
+            parents=[os.path.realpath(str(expand(p))) for p in cfg["path"]["parents"]],
+            left_out=alone,
+        )
+        for m in candidates:
+            why = _shadows_home(Path(m), box_home, claude_home)
+            if why:
+                warnings.append(f"host PATH: skipped {m}: {why}")
+                continue
+            near = walled.forbidden(m)
+            if near:
+                warnings.append(f"host PATH: skipped {m}: it is, is inside, or contains {near}, "
+                                "which is never put into a box")
+                continue
+            path_mounts.append(m)
+        covered = [str(cwd)] + [str(p) for p in rw + ro] + path_mounts
+        # a parent that is mounted anyway (asked for, or with another entry) is not missing
+        out.alone = [(e, parent) for e, parent in alone
+                     if e in path_mounts and not any(_is_within(parent, m) for m in covered)]
+        out.path_append = [e for e in entries if any(_is_within(e, m) for m in covered)]
+    return out
+
+
 def build_command(
     cfg: Config,
     cwd: os.PathLike | str,
@@ -512,71 +633,11 @@ def build_command(
         if path and not path.startswith("<"):       # a dry run names a placeholder
             _plain(path, "the folder of the Slurm commands for the box")
 
-    # --- user mounts ------------------------------------------------------
-    asked_rw = [*cfg["mounts"]["rw"], *extra_rw]
-    asked_ro = [*cfg["mounts"]["ro"], *extra_ro]
-    rw = [_resolve_existing(p, "read-write folder") for p in asked_rw]
-    ro = [_resolve_existing(p, "read-only folder") for p in asked_ro]
-    for p in rw:
-        check_writable(p, cfg, home, "read-write mount")
-    # A box of this launch can write its read-write mounts as well: a link
-    # there is no better than one in the walled folder.
-    for p in [*asked_rw, *asked_ro]:
-        why = mount_problem(p, cfg, also=[cwd, *rw])
-        if why:
-            raise LaunchError(f"cannot mount {walled.printable(str(p))}: {why}")
-    for p in rw + ro:
-        why = _shadows_home(p, box_home, claude_home)
-        if why:
-            raise LaunchError(f"cannot mount {p}: {why}")
-
-    # --- host PATH --------------------------------------------------------
-    path_mounts: List[str] = []
-    path_append: List[str] = []
-    alone: List[tuple] = []
-    if cfg["path"]["mount_host_path"]:
-        followed: List[str] = []
-        for raw in environ.get("PATH", "").split(os.pathsep):
-            if not raw or not os.path.isabs(raw) or raw in followed:
-                continue
-            shown = walled.printable(raw)
-            bad = walled.bad_character(raw) or walled.bad_character(os.path.realpath(raw))
-            if bad:
-                if os.path.isdir(raw):
-                    warnings.append(f"host PATH: skipped {shown}: it has {bad} in its path")
-                continue
-            place = walled.leaves_its_place(raw, cfg, also=[cwd, *rw])
-            if place:
-                warnings.append(
-                    f"host PATH: skipped {shown}: it is a link, or goes through one, that leads out "
-                    f"of {place}, a folder a box can write to. A box could have made the link, and "
-                    f"walls would mount where it leads ({walled.printable(os.path.realpath(raw))})")
-                continue
-            followed.append(raw)
-        candidates, entries = host_path_mounts(
-            os.pathsep.join(followed),
-            cfg["path"]["exclude"],
-            str(cwd),
-            never_prefix=[str(home), _account_home(), box_home, str(claude_home), str(work_root)],
-            parents=[os.path.realpath(str(expand(p))) for p in cfg["path"]["parents"]],
-            left_out=alone,
-        )
-        for m in candidates:
-            why = _shadows_home(Path(m), box_home, claude_home)
-            if why:
-                warnings.append(f"host PATH: skipped {m}: {why}")
-                continue
-            near = walled.forbidden(m)
-            if near:
-                warnings.append(f"host PATH: skipped {m}: it is, is inside, or contains {near}, "
-                                "which is never put into a box")
-                continue
-            path_mounts.append(m)
-        covered = [str(cwd)] + [str(p) for p in rw + ro] + path_mounts
-        # a parent that is mounted anyway (asked for, or with another entry) is not missing
-        alone = [(e, parent) for e, parent in alone
-                 if e in path_mounts and not any(_is_within(parent, m) for m in covered)]
-        path_append = [e for e in entries if any(_is_within(e, m) for m in covered)]
+    # --- user mounts and host PATH ------------------------------------------
+    worked = work_out_mounts(cfg, cwd, environ, user=user, extra_rw=extra_rw, extra_ro=extra_ro)
+    rw, ro, path_mounts, path_append = worked.rw, worked.ro, worked.path_mounts, worked.path_append
+    alone = worked.alone
+    warnings += worked.warnings
     # An entry inside the walled folder is at another path in the box when the
     # folder is not mounted at its own path.
     work_mount = cfg["mounts"]["workdir"]
@@ -764,11 +825,12 @@ def build_command(
         network="none" if job and no_network else network,
         allow=[e for e in listed if e not in filtered] if network == "relay" and not job else [],
         presets=[(name, preset.label) for name, preset in PRESETS.PRESETS.items()
-                 if PRESETS.state(name, listed) != "all" and not (name == "github" and ghread.in_force(cfg))]
+                 if name != "github" and PRESETS.state(name, listed) != "all"]
         if network == "relay" and not job else [],
         github=cfg["github"]["read"] if reads_github else "",
         github_repos=list(cfg["github"]["repos"]) if cfg["github"]["read"] == "list" else [],
         github_public=bool(cfg["github"]["public"]),
+        github_offered=relayed and not job and not reads_github and PRESETS.state("github", listed) != "all",
         slurm=bool(slurm_bin) and not job, job=job,
         private_pid=bool(cfg["apptainer"]["private_pid"]),
         image=img.name, version=__version__, path_alone=[str(entry) for entry, _parent in alone])

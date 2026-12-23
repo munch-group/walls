@@ -230,6 +230,91 @@ def _overlaps(a: str, b: str) -> bool:
     return a == b or a.startswith(b.rstrip("/") + "/") or b.startswith(a.rstrip("/") + "/")
 
 
+@dataclass(frozen=True)
+class Obstacle:
+    """One thing in the settings, or on this machine, with which a box with ``github.read`` on does not start."""
+
+    #: The setting it lies in; empty when it lies in none.
+    key: str
+    #: What the start says: the setting and what to change, with commands.
+    said: str
+    #: The same in a few words, without commands, for the menu.
+    short: str
+    #: The entries of a list that are in the way, as written.
+    entries: Tuple[str, ...] = ()
+    #: A box would not start for this reason with ``github.read`` off either.
+    other: bool = False
+
+    @property
+    def parts(self) -> List[Tuple[str, str]]:
+        """What it is about, to compare two lists of obstacles by: one part for each entry."""
+        return [(self.key, e) for e in self.entries] or [(self.key, self.short)]
+
+
+def in_the_way(cfg: Dict[str, Any], environ: Dict[str, str], seen: Sequence[Tuple[str, str, str]],
+               env_pass: Sequence[str], allow: Sequence[str]) -> Iterator[Obstacle]:
+    """What keeps a box with the ``github.read`` of *cfg* from starting, in the order the start names it.
+
+    Parameters
+    ----------
+    seen
+        Every host path the box gets: ``(setting, entry as written, path)``.
+    env_pass, allow
+        ``shell.env_pass`` and ``network.allow``.
+    """
+    login = cfg["github"]["read"] != "public"       # with public there is no login to protect
+    if login and cfg["apptainer"].get("network", "host") != "relay":
+        yield Obstacle("apptainer.network",
+                       "github.read is on, but apptainer.network is not 'relay'. Read-only GitHub works "
+                       "through the relay only: set apptainer.network to relay, or github.read to off.",
+                       "reading with your login works only when a box reaches nothing but the hosts on the list")
+    bad = refused_entries(allow)
+    if bad:
+        yield Obstacle("network.allow",
+                       f"github.read is on, and network.allow has {', '.join(bad)}. A GitHub host or an IP address on "
+                       "the list would be a plain tunnel past the read-only filter. Take it off the list (for the "
+                       "preset: 'walls net remove github'), or set github.read to off.",
+                       f"the list of hosts has {', '.join(bad)}, which would be a way around the filter", tuple(bad))
+    names = refused_env_pass(env_pass)
+    if names:
+        yield Obstacle("shell.env_pass",
+                       f"github.read is on, and shell.env_pass has {', '.join(names)}. Such a variable could hand the "
+                       "box a GitHub token or another CA. Take it out of shell.env_pass.",
+                       f"the variable {', '.join(names)} could hand a box a GitHub token or other certificates",
+                       tuple(names))
+    if not os.path.isfile(OPENSSL):
+        yield Obstacle("", f"github.read is on, but {OPENSSL} is not on this host. walls makes a box's certificates "
+                           "with it. Install openssl, or set github.read to off.",
+                       f"{OPENSSL}, which makes a box's certificates, is not on this machine")
+    try:
+        host_bundle_path()
+    except SetupError as exc:
+        yield Obstacle("", str(exc), "this machine's CA certificates were not found")
+    if not login:
+        return
+    for key, entry, place in seen:
+        for secret in secret_places(cfg, environ):
+            if place and _overlaps(os.path.realpath(place), secret):
+                yield Obstacle(key, f"github.read is on, and the box would see {place}, which holds or is inside "
+                                    f"{secret}, where the GitHub login is kept. The box could read the token. "
+                                    "Remove the mount.",
+                               f"a box sees {place}, and could read the GitHub login kept in {secret}", (entry,))
+                break
+    token_file = cfg.get("github", {}).get("token_file", "")
+    if token_file:
+        path = os.path.realpath(os.path.expanduser(token_file))
+        try:
+            st = os.stat(path)
+        except OSError:
+            yield Obstacle("github.token_file", f"github.token_file: {token_file} cannot be read.",
+                           f"the token file {token_file} cannot be read")
+            return
+        if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077 or st.st_uid != os.getuid():
+            yield Obstacle("github.token_file", f"github.token_file: {token_file} must be a file of yours with mode "
+                                                "0600.",
+                           f"the token file {token_file} must be a file of yours that only you can read")
+
+
 def check_box(cfg: Dict[str, Any], environ: Dict[str, str], seen: Sequence[str], env_pass: Sequence[str],
               allow: Sequence[str]) -> None:
     """Refuse a box with ``github.read`` on whose settings would undo it.
@@ -245,46 +330,42 @@ def check_box(cfg: Dict[str, Any], environ: Dict[str, str], seen: Sequence[str],
     Raises
     ------
     SetupError
-        Naming the setting and what to change.
+        With the first of `in_the_way`.
     """
     if not in_force(cfg):
         return
-    login = cfg["github"]["read"] != "public"       # with public there is no login to protect
-    if cfg["apptainer"].get("network", "host") != "relay":
-        raise SetupError("github.read is on, but apptainer.network is not 'relay'. Read-only GitHub works "
-                         "through the relay only: set apptainer.network to relay, or github.read to off.")
-    bad = refused_entries(allow)
-    if bad:
-        raise SetupError(
-            f"github.read is on, and network.allow has {', '.join(bad)}. A GitHub host or an IP address on the "
-            "list would be a plain tunnel past the read-only filter. Take it off the list (for the preset: "
-            "'walls net remove github'), or set github.read to off.")
-    names = refused_env_pass(env_pass)
-    if names:
-        raise SetupError(
-            f"github.read is on, and shell.env_pass has {', '.join(names)}. Such a variable could hand the box "
-            "a GitHub token or another CA. Take it out of shell.env_pass.")
-    if not os.path.isfile(OPENSSL):
-        raise SetupError(f"github.read is on, but {OPENSSL} is not on this host. walls makes a box's certificates "
-                         "with it. Install openssl, or set github.read to off.")
-    host_bundle_path()
-    if not login:
-        return
-    for secret in secret_places(cfg, environ):
-        for place in seen:
-            if place and _overlaps(os.path.realpath(place), secret):
-                raise SetupError(
-                    f"github.read is on, and the box would see {place}, which holds or is inside {secret}, "
-                    "where the GitHub login is kept. The box could read the token. Remove the mount.")
-    token_file = cfg.get("github", {}).get("token_file", "")
-    if token_file:
-        path = os.path.realpath(os.path.expanduser(token_file))
-        try:
-            st = os.stat(path)
-        except OSError:
-            raise SetupError(f"github.token_file: {token_file} cannot be read.") from None
-        if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077 or st.st_uid != os.getuid():
-            raise SetupError(f"github.token_file: {token_file} must be a file of yours with mode 0600.")
+    for obstacle in in_the_way(cfg, environ, [("", p, p) for p in seen], env_pass, allow):
+        raise SetupError(obstacle.said)
+
+
+def login_source(cfg: Dict[str, Any], environ: Dict[str, str]) -> Tuple[Dict[str, str], Dict[str, str]]:
+    """Where the token comes from: the parts for `setup`, and the paths no box may write, by what they are.
+
+    Raises
+    ------
+    SetupError
+        When there is no ``gh`` and no ``github.token_file``.
+    """
+    out = {"gh": "", "token_file": "", "gh_config": gh_config_dir(environ)}
+    if cfg["github"]["token_file"]:
+        out["token_file"] = os.path.realpath(os.path.expanduser(cfg["github"]["token_file"]))
+        return out, {"github.token_file": out["token_file"]}
+    out["gh"] = resolve_gh(cfg, environ)
+    return out, {"the gh that gives the GitHub login": out["gh"], "the folder of gh's login": out["gh_config"]}
+
+
+def written_by_a_box(checked: Dict[str, str], cfg: Dict[str, Any], writable: Sequence[str]) -> Iterator[Obstacle]:
+    """An obstacle for each path of `login_source` that a box could write."""
+    from . import walled as W
+
+    for what, path in checked.items():
+        place = W.writable_place(path, cfg, also=writable)
+        if place:
+            yield Obstacle("", f"github.read is on, but {what} ({path}) is inside or reached through {place}, "
+                               "which a box can write to. walls runs it outside any box to get the token, so "
+                               "a box could put its own there. Set github.gh or github.token_file to a path "
+                               "outside it.",
+                           f"{what} ({path}) lies in {place}, which a box can write to")
 
 
 def resolve_gh(cfg: Dict[str, Any], environ: Dict[str, str]) -> str:

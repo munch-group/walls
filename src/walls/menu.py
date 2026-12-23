@@ -914,6 +914,78 @@ def _asked(title: str, text: Sequence[str], yes: str, no: str) -> bool:
     return answer is True
 
 
+def _github_effect(edit: Callable[[C.Config], Any]) -> Optional[List[str]]:
+    """What a change of the current folder does to read-only GitHub (see `walls.ghstate`).
+
+    Parameters
+    ----------
+    edit
+        Makes the change in the dictionary of the config file it is given.
+
+    Returns
+    -------
+    :
+        None when boxes would not start afterwards: that is said, and the
+        change must not be made.  Otherwise what to say in the question
+        when GitHub comes into force by it, or nothing.
+    """
+    from . import ghstate as GS
+
+    raw = _raw()
+    try:
+        found = GS.effect(raw, edit, os.getcwd())
+    except C.ConfigError:
+        return []                               # the command that makes the change says what is wrong
+    if found.refused:
+        _say("  Not changed. GitHub is on for the boxes of this folder, and a box would not start afterwards: "
+             if found.before.mode == found.after.mode else
+             "  Not changed. A box would not start with it: ")
+        for obstacle in found.refused:
+            _say(f"  - {_safe(obstacle.short)}.")
+        if found.before.mode == found.after.mode:
+            _say("  To make this change, turn GitHub off first (the screen GitHub).")
+        return None
+    if not found.brings:
+        return []
+    new = C.effective_after(raw, edit, os.getcwd())
+    return _github_brings(new, found.after.in_force)
+
+
+def _github_brings(cfg: C.Config, in_force: bool) -> List[str]:
+    """What boxes can read from GitHub under *cfg*, and what that means, for a question."""
+    github = cfg["github"]
+    mode = github["read"]
+    public = "any public repository on GitHub, without a login"
+    if mode == "public":
+        what = f"Boxes can then read {public}."
+    else:
+        listed = [_safe(e) for e in github["repos"]]
+        which = (f"the repositories of the account {_safe(github['login'])}" if mode == "own" else
+                 "the repositories on the list (" + (", ".join(listed) or "none yet") + ")")
+        what = (f"Boxes can then read {which} on GitHub with your login, which itself never enters a box"
+                + (f", and {public}" if github["public"] else "") + ".")
+    text = [what]
+    if mode != "public":
+        text.append("The program gh can then read everything your login can read, also what is not named here.")
+    text.append("Nothing can be uploaded to GitHub. Small signals can still get out: GitHub shows how often a public "
+                "repository is cloned or a file downloaded, and a box chooses what it fetches. What it fetches may "
+                "be code from strangers.")
+    if not in_force:
+        text.append("No effect yet: it counts when a box reaches only the hosts on the list (the screen Network).")
+    return text
+
+
+def _github_question(brings: Sequence[str]) -> bool:
+    """Ask about a change by which GitHub comes into force, where the change itself takes no question."""
+    text = ["GitHub is on for this folder, and comes into force by this change.", *brings]
+    if _Mode.arrows:
+        return _asked("Let boxes read GitHub?", text, "Yes, let the boxes of this folder read GitHub.",
+                      "No, leave it as it is")
+    for line in text:
+        _say("  " + line)
+    return confirmed("boxes can read GitHub")
+
+
 def confirmed(reason: Optional[str]) -> bool:
     """With numbers: whether a change may be written. At once when it gives nothing away, else after ``yes``."""
     if not reason:
@@ -935,13 +1007,19 @@ def apply(key: str, old: Any, new: Any, args: Sequence[str], what: str = "") -> 
     *args* is the ``walls`` command that makes the change; it is not shown.
     """
     place = f"For boxes started in this folder ({_safe(_here())})."
+    brings = _github_effect(lambda raw: _make(raw, key, new, args))
+    if brings is None:
+        return
     reason = S.loosens(key, old, new)
+    if brings and not reason:
+        reason = "boxes can read GitHub, which comes into force by this change"
     s = S.SETTINGS[key]
     change = f"{s.label} ({key}): now {_shown(old)}, afterwards {_shown(new)}."
     if _Mode.arrows:
         text = [change, *([what] if what else []), "",
                 (reason if reason == S.UNKNOWN else f"This weakens the wall: {reason}") + ".",
-                s.help, "", place + " It counts from their next start."]
+                *([s.help] if key != "github.read" else []), *brings, "",
+                place + " It counts from their next start."]
         if reason and not _asked("Weaken the wall of this folder?", text,
                                  "Yes, I know what this lets a box do and that it is in my best interest.",
                                  "No, leave it as it is"):
@@ -951,6 +1029,8 @@ def apply(key: str, old: Any, new: Any, args: Sequence[str], what: str = "") -> 
         _say("  " + place)
         if what:
             _say("  " + what)
+        for line in brings:
+            _say("  " + line)
         if not confirmed(reason):
             return
     if not done(args):
@@ -963,6 +1043,18 @@ def apply(key: str, old: Any, new: Any, args: Sequence[str], what: str = "") -> 
         changed(said[:1].upper() + said[1:] + ";" if said else f"New value {key} = {_shown(new)}")
     else:
         changed(f"New value {key} = {_shown(new)}")
+
+
+def _make(raw: C.Config, key: str, new: Any, args: Sequence[str]) -> None:
+    """Make in *raw* the change of the current folder that ``walls ARGS`` makes in the config file."""
+    op, folder = args[1], os.getcwd()
+    if op == "unset":
+        C.unset_value(raw, key, folder)
+    elif op in ("add", "remove"):
+        values = C.parse_value(key, list(args[4:]))
+        (C.add_values if op == "add" else C.remove_values)(raw, key, values, folder)
+    else:
+        C.set_value(raw, key, new, folder)
 
 
 def _so_already() -> None:
@@ -1199,8 +1291,8 @@ def _on_the_list(allow: Sequence[str]) -> str:
     from . import presets as PR
 
     parts = [name if PR.state(name, allow) == "all" else f"part of {name}"
-             for name in PR.PRESETS if PR.state(name, allow) != "none"]
-    other = [e for e in allow if not PR.presets_of(e)]
+             for name in PR.offered(allow) if PR.state(name, allow) != "none"]
+    other = [e for e in allow if not PR.holders(e, allow)]
     if other:
         parts.append(f"{len(other)} host(s) added by hand")
     return ", ".join(parts) if parts else "nothing yet: Claude needs the preset claude"
@@ -1238,6 +1330,8 @@ def _allow(names: Sequence[str]) -> bool:
     new += [h for h in hosts if h not in allow and h not in new]
     if not new:
         _say("  On the list already.")
+        return True
+    if _github_effect(lambda raw: C.add_values(raw, "network.allow", new, os.getcwd())) is None:
         return True
     if _Mode.arrows:
         if _allow_asked(wanted, hosts, new, mode, allow):
@@ -1284,6 +1378,15 @@ def _allowed(names: Sequence[str]) -> None:
 
 def _taken_off(names: Sequence[str]) -> bool:
     """Take presets or hosts off the list of the current folder (``walls net remove``); whether it was done."""
+    from . import cli
+    from . import presets as PR
+
+    allow = _network_now()[1]
+    going = [e for n in names for e in (PR.removable(n, allow)[0] if n in PR.PRESETS else [n])]
+    written = cli._as_written(going, os.getcwd())
+    brings = _github_effect(lambda raw: C.remove_values(raw, "network.allow", written, os.getcwd()))
+    if brings is None or (brings and not _github_question(brings)):
+        return False
     return _net_changed(captured(["net", "remove", "--", *names]), "removed from")
 
 
@@ -1420,7 +1523,10 @@ def hosts() -> None:
                         "ticked here or not.")
         rows: List[Row] = []
         width = max(len(n) for n in PR.PRESETS) + 2
-        for name, preset in PR.PRESETS.items():
+        if any(e in PR.PRESETS["github"].entries for e in asked_of_presets) and not read:
+            text.append("A box asked for GitHub. To let boxes read from it, use the screen GitHub, not this list.")
+        for name in PR.offered(allow):
+            preset = PR.PRESETS[name]
             state = PR.state(name, allow)
             held = [e for e in preset.entries if e in allow]
             note = (f"{len(held)} of its {len(preset.entries)} hosts allowed; this row allows the rest"
@@ -1448,13 +1554,13 @@ def hosts() -> None:
                                     note="a box asked for it" if entry in asked_of_presets else "",
                                     act=lambda entry=entry: _allow([entry])))
         for entry in allow:
-            if not PR.presets_of(entry) and entry in for_all:
+            if not PR.holders(entry, allow) and entry in for_all:
                 rows.append(Row("check", _host(entry), on=True, note="added by hand; " + ALL_FOLDERS))
-            elif not PR.presets_of(entry):
+            elif not PR.holders(entry, allow):
                 rows.append(Row("check", _host(entry), on=True, note="added by hand",
                                 act=lambda entry=entry: take_off(entry)))
         for entry in gone:
-            if entry not in allow and not PR.presets_of(entry):
+            if entry not in allow and not PR.holders(entry, allow):
                 rows.append(Row("check", _host(entry), on=False, note="removed just now", quiet=True,
                                 act=lambda entry=entry: _allow([entry])))
         new = [entry for entry in asked if entry not in gone]
@@ -1491,6 +1597,159 @@ def network() -> None:
             Row("radio", "Only the hosts on the list", on=mode == "relay", note=f"({_on_the_list(allow)})",
                 act=lambda: _network_mode("relay", hosts), open=hosts, open_label="edit the list"),
         ])
+
+    loop(screen)
+
+
+#: The page that says how to put right what keeps GitHub from being turned on.
+GITHUB_PAGE = "https://munch-group.org/walls/pages/overview.html#when-github-cannot-be-turned-on"
+
+#: The modes of ``github.read``, as the menu names them.
+GITHUB_MODES = {"public": "Public repositories, no login", "own": "Repositories under your own account",
+                "list": "Only the repositories listed"}
+
+#: The screen on which a setting that is in the way of GitHub is changed.
+_CHANGED_ON = {"apptainer.network": "Network", "network.allow": "Network, then the list of hosts",
+               "shell.env_pass": "Variables", "mounts.ro": "Folders", "mounts.rw": "Folders",
+               "path.mount_host_path": "Folders", "paths.own_home": "Box home"}
+
+
+def _changed_where(obstacle: Any) -> str:
+    """Where what is in the way of GitHub can be changed: a screen of the menu, or the page that has the commands."""
+    screen = _CHANGED_ON.get(obstacle.key)
+    if screen and obstacle.key in ("network.allow", "shell.env_pass", "mounts.ro", "mounts.rw"):
+        own = _own_list(obstacle.key, True)
+        if obstacle.key == "network.allow":
+            from . import presets as PR
+
+            own += PR.normal(own)
+        if any(e not in own for e in obstacle.entries):
+            return f"It is set for all folders and cannot be changed here: see {GITHUB_PAGE}"
+    return f"Change it on the screen {screen}." if screen else f"It cannot be changed here: see {GITHUB_PAGE}"
+
+
+def _github_words() -> str:
+    """What boxes of the current folder read from GitHub, for the first screen."""
+    from . import ghstate as GS
+
+    cfg = C.effective(_raw(), os.getcwd())
+    now = GS.look(cfg, os.getcwd())
+    github = cfg["github"]
+    if now.mode == "off":
+        return "off"
+    if now.obstacles:
+        return "on, but a box does not start"
+    if not now.in_force:
+        return "public repositories, not in force with this network"
+    if now.mode == "public":
+        return "public repositories"
+    repos = [_safe(e) for e in github["repos"]]
+    which = ("your own repositories" if now.mode == "own" else
+             "no repository listed" if not repos else
+             ", ".join(repos[:2]) + (f" and {len(repos) - 2} more" if len(repos) > 2 else ""))
+    return which + (", and public ones" if github["public"] else "")
+
+
+def _github_list(new: List[str], what: str = "") -> None:
+    """Write *new* as this folder's own list of repositories."""
+    key = "github.repos"
+    if not _own(key) and value_at(key):
+        what = " ".join(filter(None, [what, "This folder gets a list of its own by it: a later change of the list "
+                                            "for all folders no longer counts here."]))
+    apply(key, value_at(key), new, ["config", "set", key, *(["--", *new] if new else ["--empty"])], what)
+
+
+def github_repos() -> None:
+    """The repositories boxes of this folder read, each a box to tick."""
+    key = "github.repos"
+    gone: List[str] = []
+
+    def add(entry: str) -> bool:
+        if not _checked(key, [entry]):
+            return False
+        now = value_at(key)
+        if entry in now:
+            _say("  On the list already.")
+        else:
+            _github_list([*now, entry])
+        return True
+
+    def take_off(entry: str) -> None:
+        _github_list([e for e in value_at(key) if e != entry])
+        if entry not in gone:
+            gone.append(entry)
+
+    def screen() -> Any:
+        now, for_all = value_at(key), value_at(key, everywhere=True)
+        text = ["Each entry is owner/name, or owner/* for everything of an account or organization."]
+        if _own(key):
+            text.append("This folder has a list of its own, in place of the one for all folders.")
+        elif for_all:
+            text.append("This is the list for all folders. A change here makes a list of its own for this folder, "
+                        "and a later change of the list for all folders no longer counts here.")
+        if value_at("github.read") != "list":
+            text.append("Not in force now: it counts with 'Only the repositories listed' (one screen back).")
+        rows = [Row("check", _safe(e), on=True, note="" if _own(key) else ALL_FOLDERS, act=lambda e=e: take_off(e))
+                for e in now]
+        rows += [Row("check", _safe(e), on=False, note="removed just now" if e in gone else "on the list for all folders",
+                     act=lambda e=e: add(e)) for e in dict.fromkeys([*for_all, *gone]) if e not in now]
+        if not now:
+            rows.insert(0, Row("text", "none: no repository is read with your login by git"))
+        rows.append(action("Add a repository", lambda: _typed("Repository to add, as owner/name or owner/*", add)))
+        if _own(key):
+            rows.append(action("Reset to the value for all folders", lambda: _unset(key)))
+        return choose("Repositories on the list", text, rows)
+
+    loop(screen)
+
+
+def github() -> None:
+    """The GitHub screen: what boxes read from GitHub, as one of four, and what is in the way."""
+    from . import ghstate as GS
+
+    key = "github.read"
+
+    def screen() -> Any:
+        cfg = C.effective(_raw(), os.getcwd())
+        now = cfg["github"]["read"]
+        states = {mode: GS.look(cfg, os.getcwd(), mode) for mode in GS.MODES}
+        text = ["What Claude can read from GitHub: clone, fetch and download. Nothing can be written to GitHub from a "
+                "box, whatever is chosen here."]
+        if now != "off" and states[now].obstacles:
+            text.append("A box does not start now, for what is said below.")
+        elif now != "off" and not states[now].in_force:
+            text.append("Not in force now: it counts when a box reaches only the hosts on the list (the screen "
+                        "Network).")
+        in_the_way: Dict[str, List[str]] = {}
+        for mode, state in states.items():
+            for obstacle in state.obstacles:
+                line = f"{_safe(obstacle.short)}. {_safe(_changed_where(obstacle))}"
+                in_the_way.setdefault(line, []).append(mode)
+        for line, modes in in_the_way.items():
+            which = ("all three" if len(modes) == len(GS.MODES) else "the two with your login"
+                     if modes == ["own", "list"] else " and ".join(f"'{GITHUB_MODES[m]}'" for m in modes))
+            text.append(f"In the way of {which}: {line}")
+        text.append("Whether your login works, and whether this machine can start such a box, is found out when a "
+                    "box starts.")
+
+        def choice(mode: str, value: str = "") -> Row:
+            blocked = bool(states[mode].obstacles) and mode != now
+            act = _so_already if mode == now else lambda: _set_to(key, mode)
+            return Row("radio", GITHUB_MODES[mode], on=mode == now, value=value, quiet=mode == now,
+                       act=None if blocked else act,
+                       note="cannot be chosen now: see above" if blocked else "")
+
+        repos = cfg["github"]["repos"]
+        rows = [Row("radio", "Off", on=now == "off", quiet=now == "off",
+                    act=_so_already if now == "off" else lambda: _set_to(key, "off")),
+                choice("public"), choice("own", _safe(cfg["github"]["login"])), choice("list")]
+        rows.append(nav("The list of repositories", github_repos,
+                        value=f"{len(repos)} on it" if repos else "none"))
+        if now in ("own", "list"):
+            rows.append(_line("github.public"))
+        if _own(key):
+            rows.append(action("Reset to the value for all folders", lambda: _unset(key)))
+        return choose("GitHub", text, rows)
 
     loop(screen)
 
@@ -1553,7 +1812,8 @@ def allowed_now() -> None:
 def refused() -> None:
     """What boxes asked for and did not get: hosts, and Slurm requests."""
     shown(["net", "log", "--here", "--summary"], "Hosts that boxes of this folder asked for:")
-    _say("  In the menu: Network, then the list of hosts. The hosts a box asked for are there to tick.")
+    _say("  In the menu: Network, then the list of hosts. The hosts a box asked for are there to tick. "
+         "For GitHub, the screen GitHub.")
     _say()
     shown(["slurm", "log", "--refused"], "Slurm requests of boxes that were refused:")
 
@@ -1622,6 +1882,7 @@ def main(numbers: bool = False) -> None:
         title = f"Permissions for box in {_safe(os.path.basename(_here()) or _here())}"
         return choose(title, [], [
             first("Network", _network_words(mode, allow), network),
+            first("GitHub", _github_words(), github),
             first("Folders", f"the folder a box is started in, and {more} more", folders),
             first("Slurm jobs", "on" if cfg["slurm"]["enabled"] else "off", slurm),
             first("Variables", (f"{len(passed)} of your shell's variables are handed to a box" if passed

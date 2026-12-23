@@ -87,7 +87,7 @@ def test_allow_list_and_remove(env: dict) -> None:
 
     shown = run("net", "list").output
     assert "only the hosts below" in shown and "python (Python packages (PyPI))" in shown and "conda (" in shown
-    assert "Not on the list: claude, github" in shown and "in no preset" not in shown
+    assert "Not on the list: claude, literature" in shown and "github" not in shown and "in no preset" not in shown
     every = run("net", "list", "--presets").output
     assert "github: GitHub: download, and upload  [not on the list]" in every and "walls net allow github" in every
     assert "python: Python packages (PyPI)  [on the list]" in every
@@ -162,10 +162,10 @@ def test_the_summary_of_what_was_refused_offers_presets_only(env: dict) -> None:
     assert "a" * 60 + ".example:443" in out                          # a long name is shown whole
     # a command is named for presets, and for nothing a box chose
     commands = [ln for ln in lines if "walls net allow" in ln]
-    assert len(commands) == 3 and all(c.startswith("To allow the preset '") for c in commands[:2])
-    assert "walls net allow HOST" in commands[2] and "evil.example" not in commands[2]      # fixed words only
+    assert len(commands) == 2 and commands[0].startswith("To allow the preset '")
+    assert "walls net allow HOST" in commands[1] and "evil.example" not in commands[1]      # fixed words only
     assert "conda (r-NAME, bioconductor-NAME)" in out and "outside the box" in lines[-1]
-    assert "walls net allow python " in commands[1] or "walls net allow python " in commands[0]
+    assert "walls net allow python " in commands[0]
     assert "evil.example" not in " ".join(commands) and "127.0.0.1" not in " ".join(commands)
     assert run("net", "allow", "python").exit_code == 0
     assert "on the list now" in run("net", "log", "--summary").output
@@ -180,7 +180,10 @@ def test_the_summary_does_not_offer_github_while_it_is_read_only(env: dict) -> N
     log.write_text("".join(json.dumps({"time": "t", "folder": "/p", "target": t, "status": 403, "reason": why}) + "\n"
                            for t, why in rows))
     out = run("net", "log", "--summary").output
-    assert "walls net allow github " in out and "refused 1 request(s)" in out
+    assert "walls net allow github" not in out and "walls config set github.read public" in out and "refused 1 request(s)" in out
+    refused = run("config", "set", "github.read", "own")
+    assert refused.exit_code != 0 and "'relay'" in refused.output               # the network is not limited yet
+    assert run("config", "set", "apptainer.network", "relay").exit_code == 0
     assert run("config", "set", "github.read", "own").exit_code == 0
     out = run("net", "log", "--summary").output
     assert "walls net allow github" not in out and "walls net allow python " in out
@@ -232,12 +235,12 @@ def test_a_new_setup_is_limited_without_being_asked(env: dict, no_box) -> None:
     assert network() == (mode, allow) and "network" not in again.output.lower().replace("no network", "")
 
 
-def test_a_person_is_asked_once_and_github_by_name(env: dict, no_box) -> None:
-    out = no_box(input="\n\n", terminal=True)                        # the default, and no to GitHub
+def test_a_person_is_asked_once_and_told_about_github(env: dict, no_box) -> None:
+    out = no_box(input="\n", terminal=True)                          # the default; GitHub takes no question
     assert out.exit_code == 0, out.output
     assert "How much of the network may Claude use in a box?" in out.output
     assert "3." not in out.output.split("Choose")[0]                 # no limits is not offered to a new setup
-    assert "upload anything it can read to any GitHub account" in out.output and "To add it later: walls net allow github" in out.output
+    assert "walls config set github.read public --global" in out.output and "net allow github" not in out.output
     assert "walls push" in out.output and "walls -- claude" in out.output.split("Done.")[1]
     mode, allow = network()
     assert mode == "relay" and "pypi.org:443" in allow and "github.com:443" not in allow
@@ -245,10 +248,9 @@ def test_a_person_is_asked_once_and_github_by_name(env: dict, no_box) -> None:
 
 
 def test_the_choices(env: dict, no_box) -> None:
-    out = no_box(input="1\ny\n", terminal=True)
+    out = no_box(input="1\n", terminal=True)
     mode, allow = network()
-    assert mode == "relay" and set(allow) == set(PR.PRESETS["claude"].entries) | set(PR.PRESETS["github"].entries)
-    assert "added: github" in out.output
+    assert mode == "relay" and set(allow) == set(PR.PRESETS["claude"].entries), out.output
     # the flag says it outright, also later and without a person
     assert no_box("--network", "packages").exit_code == 0 and "pypi.org:443" in network()[1]
     assert no_box("--network", "all").exit_code == 0 and network()[0] == "host"

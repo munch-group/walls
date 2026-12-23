@@ -691,6 +691,13 @@ def remove_values(raw: Config, key: str, values: List[str], folder: Optional[str
     return len(before) - len(after)
 
 
+def effective_after(raw: Config, edit: Any, folder: Optional[str]) -> Config:
+    """The settings in effect in *folder* once *edit* has changed a copy of *raw*."""
+    new = copy.deepcopy(raw)
+    edit(new)
+    return effective(new, folder)
+
+
 def dumps(data: Config) -> str:
     """Render a config dict as TOML text."""
     return tomli_w.dumps(_prune_empty(data))

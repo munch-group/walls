@@ -182,7 +182,7 @@ def test_a_change_that_weakens_is_asked_on_a_screen_of_its_own(at) -> None:
     """Every question before a change is yes or no by arrow keys, for this folder, and nothing asks where it counts."""
     m = at()
     m.until("Show what was refused")
-    m.send(DOWN, DOWN, RIGHT, then="Slurm jobs from a box")
+    m.send(DOWN, DOWN, DOWN, RIGHT, then="Slurm jobs from a box")
     asked = m.send(ENTER, then="No, leave it as it is")
     assert asked.startswith("\n  Weaken the wall of this folder?\n") and "$ walls" not in asked
     assert "Slurm jobs from a box (slurm.enabled): now off, afterwards on." in asked
@@ -225,7 +225,7 @@ def test_keys_sent_all_at_once_and_noise_between_them(at) -> None:
 def test_a_list_longer_than_the_terminal_is_shown_in_part(at) -> None:
     m = at(size=(14, 80))
     m.until("q quit")
-    m.send(DOWN, DOWN, RIGHT, then="Slurm jobs from a box")
+    m.send(DOWN, DOWN, DOWN, RIGHT, then="Slurm jobs from a box")
     screen = "\n".join(m.screen().splitlines()[-14:])
     assert "    ..." in screen and "> Slurm jobs from a box" in screen and "Days a finished job" not in screen
     assert all(len(line) < 80 for line in m.screen().splitlines())                     # a long text is folded
@@ -320,7 +320,7 @@ def test_the_cursor_stays_on_its_row_and_what_holds_already_does_nothing(at) -> 
     same = m.send(ENTER)                                                # (x) Same network: it holds already
     assert same.startswith("\n  Network\n") and PAUSE not in same and "It is so already" not in same
     m.send(LEFT, then="Show what was refused")
-    m.send(DOWN, DOWN, DOWN, RIGHT, then="Variables\n")
+    m.send(DOWN, DOWN, DOWN, DOWN, RIGHT, then="Variables\n")
     assert "> Add a variable" in m.screen() and "  [x] TERM             built in" in m.screen()     # fixed rows: not to choose
     m.send(ENTER, then="Name of the variable")
     m.send(b"LANG\r", then="No, leave it as it is")
@@ -358,7 +358,7 @@ def test_in_a_narrow_terminal_rows_and_text_are_folded_not_cut(at) -> None:
 def test_a_text_longer_than_the_screen_is_shown_a_screen_at_a_time(at) -> None:
     m = at(size=(12, 50))                                                              # ten lines of text at a time
     m.until("q quit")
-    m.send(DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, ENTER, then="q: enough")
+    m.send(DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, ENTER, then="q: enough")
     first = m.screen()
     assert "cannot mount" in first and "walls --dry-run" not in first and PAUSE not in first
     assert max(len(ln) for ln in first.splitlines() if "/" not in ln) <= 49             # folded; a path is left whole
@@ -411,7 +411,7 @@ def test_hosts_a_box_asked_for_are_a_list_of_their_own_below_the_others(at) -> N
     assert block in hosts and "not known to walls" not in hosts            # the names alone, as long as they are
     assert hosts.index("[ ] pathways") < hosts.index(M.ASKED_HEADING)
     assert b"\x1b[1m  " + M.ASKED_HEADING.encode() in m.out                 # the heading stands out
-    for _ in range(9):
+    for _ in range(8):
         m.send(DOWN)
     asked = m.send(ENTER, then="No, do not allow zenodo.org")              # the heading is passed over by the cursor
     time.sleep(0.7)

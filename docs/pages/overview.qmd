@@ -200,13 +200,14 @@ walls shows the commits and files of the submodule next to those of the branch a
 
 ## The permissions menu
 
-`walls permissions` shows what a box started in the current folder may do, as lists to move in: the network it reaches, the folders it reads and writes, the Slurm jobs it may submit, the variables of your shell it is handed, whether its home is the folder's own, and whether it may ever share your session keyring. It holds the settings of permissions only; how a box looks, which image it runs and where walls keeps its files are set with `walls config` ([Settings](settings.html)).
+`walls permissions` shows what a box started in the current folder may do, as lists to move in: the network it reaches, what it reads from GitHub, the folders it reads and writes, the Slurm jobs it may submit, the variables of your shell it is handed, whether its home is the folder's own, and whether it may ever share your session keyring. It holds the settings of permissions only; how a box looks, which image it runs and where walls keeps its files are set with `walls config` ([Settings](settings.html)).
 
 ```
 
   Permissions for box in myproject
 
   > Network      only the hosts on the list: claude, python, conda   →
+    GitHub       off                                                 →
     Folders      the folder a box is started in, and 0 more          →
     Slurm jobs   off                                                 →
     Variables    10 of your shell's variables are handed to a box    →
@@ -244,7 +245,6 @@ The arrow keys move, Enter chooses, the right arrow opens what a row leads to, t
   > [x] claude       Claude Code itself
     [x] python       Python packages (PyPI)
     [x] conda        conda packages (conda-forge, bioconda, Anaconda's own)
-    [ ] github       GitHub: download, and upload
 
     A box asked for these; walls does not know them:
     [ ] zenodo.org
@@ -269,6 +269,28 @@ The limits of Slurm jobs show values in their column, under the row that switche
 
   ↑↓ move   Enter switch on (asked first)   → more   ← back
 ```
+
+The screen GitHub lets boxes read from GitHub and never write to it ([Read-only GitHub](#read-only-github)):
+
+```
+
+  GitHub
+
+  What Claude can read from GitHub: clone, fetch and download. Nothing can be written to GitHub
+  from a box, whatever is chosen here.
+
+  > (x) Off
+    ( ) Public repositories, no login
+    ( ) Repositories under your own account   you
+    ( ) Only the repositories listed
+        The list of repositories              none   →
+
+  ↑↓ move   Enter choose   ← back
+```
+
+A choice with which a box would not start cannot be chosen, and the screen says what is in the way and on which screen to change it. While GitHub is on, the other screens refuse a change that would stop boxes from starting, such as a GitHub host on the list of hosts. The list of repositories can be changed for one folder: the folder then has a list of its own in place of the one for all folders, and there an entry that is set for all folders can be unticked too.
+
+The preset `github`, with which a box can also upload to GitHub, is shown only while it is in use. `walls net allow github` still turns it on, for work that needs Git LFS, the logs of GitHub Actions or writing from a box; `github.read` has to be off then.
 
 A preset is a group of hosts. When only some of them are allowed, the preset shows `[-]` and its hosts are listed under it, each with its own box, so you can see what the rest is before you allow it:
 
@@ -421,7 +443,7 @@ How much of the network may Claude use in a box?
   2. Also Python and conda packages (PyPI, conda-forge, bioconda). Still no web pages, no GitHub.
 ```
 
-Enter takes 2. Setup then asks separately whether boxes may reach GitHub; Enter says no.
+Enter takes 2. Neither includes GitHub: setup says how to let boxes read from it ([Read-only GitHub](#read-only-github)).
 
 Either way a box reaches only the hosts on a list. Hosts for common work come in presets, so you do not have to know their names:
 
@@ -439,7 +461,7 @@ walls net log --summary       # what boxes asked for and did not get
 | `claude` | Claude Code itself: its service, logging in, its own updates, its manual |
 | `python` | `pip`, `uv` and `pixi` downloading from PyPI |
 | `conda` | `conda`, `mamba` and `pixi` downloading from conda-forge, bioconda and Anaconda's repository |
-| `github` | fetching from GitHub, **and sending to it** |
+| `github` | fetching from GitHub, **and sending to it**; to only fetch, use [read-only GitHub](#read-only-github) instead |
 | `literature` | searching and reading papers: PubMed and PubMed Central, Europe PMC, bioRxiv, medRxiv, arXiv, and the citation services Crossref, DOI, OpenAlex, Semantic Scholar and Unpaywall |
 | `sequences` | sequence, structure and variant databases: NCBI, Ensembl and UCSC (web, REST interfaces and downloads), EMBL-EBI (ENA, InterPro), UniProt, the Protein Data Bank, AlphaFold, gnomAD, HGNC, and the data of the 1000 Genomes Project and the Simons Genome Diversity Project |
 | `pathways` | pathways, interactions, expression and chemistry: STRING, INDRA, Reactome, GTEx, ENCODE, the Human Protein Atlas, Expression Atlas, ChEMBL, PubChem and Open Targets |
@@ -527,9 +549,26 @@ What to know:
 - **Other people's public repositories** are refused unless `github.public` is on. They are then read without your login, for `pip install git+https://…` for example. That is code from strangers.
 - **No GitHub host may be on `network.allow`** while `github.read` is on (the `github` preset included), nor an IP address: each would be a tunnel past the filter. Four download hosts may stay. `objects.` and `avatars.githubusercontent.com` are tunnelled as before. `raw.` and `release-assets.githubusercontent.com` need not be on the list, and are filtered also when they are: raw files are read from the repositories in the scope, and others with `github.public`; a release asset only from the address GitHub has just redirected the box to.
 - **A box does not start** when it would see your `gh` settings (a mount of `~/.config` or the token file) or when `shell.env_pass` names a variable that could carry a token or another CA (`GH_*`, `GITHUB_*`, `SSL_CERT_FILE`, …).
+- **A command that would stop boxes from starting is refused** while `github.read` is on: a GitHub host or an IP address on `network.allow`, a variable that could carry a token, or leaving `apptainer.network = relay` with `own` or `list`. Turn `github.read` off first. With `--global` the settings for all folders are checked, and folders whose own settings are in the way are named.
 - A `gh` that keeps its login in a desktop keyring cannot be read by walls; log in with `gh auth login --insecure-storage`, or use `github.token_file`.
 - A repository that was renamed or moved is refused under its old name; use the new one.
 - The box of a Slurm job has no network, and so no GitHub either.
+
+#### When GitHub cannot be turned on
+
+`walls permissions` changes the settings of one folder. What it cannot change is put right with a command in a terminal outside the box:
+
+| In the way | What to do |
+|---|---|
+| The account of your login is not set | `walls config set github.login YOUR-LOGIN --global` |
+| A GitHub host or an IP address on the list for all folders | `walls net remove HOST --global` (for the whole preset: `walls net remove github --global`) |
+| A variable that is handed to all boxes | `walls config remove shell.env_pass NAME --global` |
+| A folder that all boxes see and that holds the GitHub login | `walls config remove mounts.ro FOLDER --global` (or `mounts.rw`) |
+| Boxes share this machine's processes | `walls config set apptainer.private_pid true --global` (or without `--global`, when it is set for the folder) |
+| No `gh` on this machine | Install it and run `gh auth login`, or set `github.gh` to its path, or `github.token_file`; or choose public repositories, which need none |
+| `gh`, its login or the token file lies in a folder a box can write | `walls config set github.gh PATH --global` with a `gh` outside every walled folder, or `github.token_file`. `walls config walled` lists the folders |
+| The token file | A file of yours with mode 0600: `chmod 600 FILE`, or `walls config unset github.token_file --global` |
+| `openssl` or the CA certificates are missing | They are part of the system: ask who runs this machine |
 
 ## Slurm access
 

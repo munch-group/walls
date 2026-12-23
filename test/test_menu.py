@@ -58,10 +58,10 @@ def chosen(out: str) -> list:
     return [ln for ln in out.splitlines() if re.match(r"\s+\d+\. ", ln)]
 
 
-MAIN = {"network": "1", "folders": "2", "slurm": "3", "variables": "4", "boxhome": "5", "keyring": "6", "allowed": "7",
-        "refused": "8"}
+MAIN = {"network": "1", "github": "2", "folders": "3", "slurm": "4", "variables": "5", "boxhome": "6", "keyring": "7",
+        "allowed": "8", "refused": "9"}
 NET = {"all": "1", "none": "2", "limit": "3", "list": "4"}
-HOSTS = {"claude": "1", "python": "2", "conda": "3", "github": "4"}
+HOSTS = {"claude": "1", "python": "2", "conda": "3", "literature": "4"}
 SLURM = {"enabled": "1", "enabled_more": "2", "max_jobs": "3", "max_time": "5", "partitions": "9", "account": "10"}
 
 
@@ -86,7 +86,7 @@ def test_the_first_level_and_leaving_it(env: dict) -> None:
         assert word in out.output
     assert "same network as this machine" in out.output and "Slurm jobs   off" in out.output
     assert menu().exit_code == 0 and menu("").exit_code == 0            # no answers at all, and Enter alone
-    assert "A number from 0 to 8" in menu("99", "x", "0").output
+    assert "A number from 0 to 9" in menu("99", "x", "0").output
     assert "\x1b" not in out.output                                     # no colour and no cursor movement here
 
 
@@ -102,7 +102,7 @@ def test_rows_that_do_something_are_set_apart_and_say_what_they_do(env: dict) ->
             words = line.split(". ", 1)[1].strip()
             if words[:1] in "([" or words in ("Quit", "Back"):
                 continue                                                # a row of state, or the way out
-            if not answers and words.split()[0] in ("Network", "Folders", "Slurm", "Variables", "Box", "Keyring"):
+            if not answers and words.split()[0] in ("Network", "GitHub", "Folders", "Slurm", "Variables", "Box", "Keyring"):
                 continue                                                # the screens of the first level
             if words.startswith(S.SETTINGS["path.parents"].label + ": "):
                 continue                                                # a setting with its value, which opens
@@ -126,8 +126,9 @@ def test_the_network_screens_show_what_holds(env: dict) -> None:
     assert "(x) Only the hosts on the list   (claude, python, conda, 1 host(s) added by hand)" in out
     assert "( ) Same network as this machine" in out
     out = hosts().output
-    for line in ("[x] claude", "[x] python", "[x] conda", "[ ] github", "[x] example.org   added by hand"):
+    for line in ("[x] claude", "[x] python", "[x] conda", "[x] example.org   added by hand"):
         assert line in out, line
+    assert "github" not in out                                           # offered on a screen of its own
     assert "Not in force now" not in out
     # choosing what holds already opens the list it leads to; the other two say so
     assert "Hosts on the list" in menu(MAIN["network"], NET["limit"]).output
@@ -138,7 +139,7 @@ def test_the_network_screens_show_what_holds(env: dict) -> None:
 
 def test_allowing_anything_takes_the_word_and_is_shown_first(env: dict) -> None:
     CliRunner().invoke(walls, ["config", "set", "apptainer.network", "relay", "--global"])
-    for name in ("python", "github"):
+    for name in ("python", "literature"):
         for answer in ("", "y", "no"):
             out = hosts(HOSTS[name], answer)
             assert "This weakens the wall: boxes can reach the new hosts, and send data there." in out.output
@@ -402,14 +403,14 @@ def test_the_menu_holds_the_settings_of_permissions_and_no_command_to_type(env: 
     """What a box may read, write, reach and submit is in the menu; nothing in it is a command to type."""
     screens = {"main": menu("0").output, "network": menu(MAIN["network"]).output, "hosts": hosts().output,
                "folders": menu(MAIN["folders"]).output, "slurm": menu(MAIN["slurm"]).output,
-               "variables": menu(MAIN["variables"]).output}
+               "variables": menu(MAIN["variables"]).output, "github": menu(MAIN["github"]).output}
     everything = "\n".join(screens.values())
     assert "by command" not in everything and "walls config set" not in everything and "--global" not in everything
     for key, s in S.SETTINGS.items():
         if not s.menu:
             assert s.label not in everything, key
     in_menu = [k for k, s in S.SETTINGS.items() if s.menu]
-    assert in_menu == ["apptainer.network", "network.allow", "mounts.ro", "mounts.rw", "path.mount_host_path",
+    assert in_menu == ["apptainer.network", "network.allow", "github.read", "github.repos", "github.public", "mounts.ro", "mounts.rw", "path.mount_host_path",
                        "path.parents", "slurm.enabled", "slurm.max_jobs", "slurm.max_submissions_per_day", "slurm.max_time",
                        "slurm.max_cpus", "slurm.max_mem", "slurm.max_array", "slurm.partitions", "slurm.account",
                        "slurm.allow_shared_pid", "shell.env_pass", "paths.own_home", "launch.allow_shared_keyring"]
@@ -535,13 +536,13 @@ def test_text_is_folded_between_words_at_80_when_the_width_is_not_known(env: dic
     assert M._width() == 100                                            # not wider than reads well
     monkeypatch.delenv("COLUMNS")
     CliRunner().invoke(walls, ["config", "set", "apptainer.network", "relay", "--global"])
-    out = hosts(HOSTS["github"], "").output
+    out = hosts(HOSTS["literature"], "").output
     lines = out.splitlines()
     assert max(len(ln) for ln in lines if "$ walls" not in ln and str(env["proj"]) not in ln) <= 80
     # a paragraph goes on at the margin of its first line, a row under its own words
-    at = next(i for i, ln in enumerate(lines) if ln.startswith("  github: GitHub takes uploads"))
-    assert lines[at + 1].startswith("  ") and not lines[at + 1].startswith("   ") and lines[at].endswith(("d", "e", "s", ",", "t"))
-    assert "".join(ln.strip() + " " for ln in lines[at:at + 6]).startswith("github: " + PR.PRESETS["github"].danger[:150])
+    at = next(i for i, ln in enumerate(lines) if ln.startswith("  literature: These hosts belong"))
+    assert lines[at + 1].startswith("  ") and not lines[at + 1].startswith("   ") and lines[at][-1].isalpha() | (lines[at][-1] in ",(")
+    assert "".join(ln.strip() + " " for ln in lines[at:at + 6]).startswith("literature: " + PR.PRESETS["literature"].danger[:150])
     row = next(i for i, ln in enumerate(lines) if "[ ] conda" in ln)
     assert len(lines[row]) <= 80
     monkeypatch.setenv("COLUMNS", "50")

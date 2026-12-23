@@ -105,8 +105,7 @@ def test_the_whole_network_for_the_installer_leaves_read_only_github_out(
                                                                      G.enabled(cfg))) or 0)
     monkeypatch.setattr(P, "claude_installed", lambda cfg, user=None: bool(ran))
     run = CliRunner().invoke
-    assert run(walls, ["config", "set", "apptainer.network", network, "--global"]).exit_code == 0
-    assert run(walls, ["config", "set", "github.read", read, "--global"]).exit_code == 0
+    C.save_raw({"apptainer": {"network": network}, "github": {"read": read}})     # the command refuses it off the relay
     out = run(walls, ["claude", "install", "--with-network"], input="y\n")
     assert out.exit_code == 0 and ran == [("host", False)], out.output
     assert C.effective(C.load_raw(), None)["github"]["read"] == read          # for this one box only

@@ -443,6 +443,14 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
             ok = os.path.exists(os.path.expanduser(p))
             out.append((ok, f"{key}: {p}" + ("" if ok else " (does not exist)")))
 
+    from . import presets
+
+    listed = presets.normal(cfg["network"]["allow"])
+    if cfg["apptainer"].get("network", "host") == "relay" and any(e in listed for e in presets.GITHUB_CORE):
+        out.append((None, "GitHub is on the list of hosts (the preset github): a box can upload what it reads to "
+                          "any GitHub account. To only read from GitHub: walls net remove github, then "
+                          "walls config set github.read public"))
+
     try:
         launch = build_command(cfg, cwd, apptainer="apptainer", aliases=[], host_prompt="")
         out.append((True, f"this folder can be walled: {launch.cwd} (box '{launch.box}')"))

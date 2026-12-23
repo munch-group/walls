@@ -146,17 +146,17 @@ SETTINGS: Dict[str, Setting] = {
         "list: of those in github.repos instead. Writing "
         "to GitHub is refused. gh's GraphQL reads reach whatever the login can read. No GitHub host may "
         "then be on network.allow.",
-        "network", _github_read, menu=False),
+        "network", _github_read),
     "github.repos": Setting(
         "The repositories boxes read on GitHub",
         "With github.read = list: owner/name or owner/* entries (owner/*: all of an account or "
         "organization). A folder's list replaces the global one.",
-        "network", _when_added("boxes can read the added repositories"), menu=False),
+        "network", _when_added("boxes can read the added repositories")),
     "github.public": Setting(
         "Public GitHub repositories outside the list",
         "With github.read = own or list: true lets boxes fetch and download any public repository, without your "
         "login. That is code from strangers.",
-        "network", _when_on("boxes can fetch and install code from any public GitHub repository"), menu=False),
+        "network", _when_on("boxes can fetch and install code from any public GitHub repository")),
     "github.login": Setting(
         "The GitHub account of the login",
         "The account the gh login (or github.token_file) must belong to; a box does not start otherwise.",

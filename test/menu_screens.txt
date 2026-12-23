@@ -3,6 +3,7 @@
   Permissions for box in proj
 
   > Network      same network as this machine                       →
+    GitHub       off                                                →
     Folders      the folder a box is started in, and 0 more         →
     Slurm jobs   off                                                →
     Variables    10 of your shell's variables are handed to a box   →
@@ -52,7 +53,6 @@
   > [ ] claude       Claude Code itself
     [ ] python       Python packages (PyPI)
     [ ] conda        conda packages (conda-forge, bioconda, Anaconda's own)
-    [ ] github       GitHub: download, and upload
     [ ] literature   Papers: PubMed, Europe PMC, preprints, citations
     [ ] sequences    Sequence, structure and variant databases
     [ ] pathways     Pathways, interactions, expression and chemistry
@@ -98,7 +98,6 @@
         [ ] platform.claude.com
     [x] python       Python packages (PyPI)
     [ ] conda        conda packages (conda-forge, bioconda, Anaconda's own)
-    [ ] github       GitHub: download, and upload
     [ ] literature   Papers: PubMed, Europe PMC, preprints, citations
     [ ] sequences    Sequence, structure and variant databases
     [ ] pathways     Pathways, interactions, expression and chemistry
@@ -131,6 +130,7 @@
   Permissions for box in proj
 
   > Network      only the hosts on the list: part of claude, python   →
+    GitHub       off                                                  →
     Folders      the folder a box is started in, and 0 more           →
     Slurm jobs   off                                                  →
     Variables    10 of your shell's variables are handed to a box     →
@@ -141,6 +141,26 @@
     Show what was refused
 
   ↑↓ move   Enter choose   → open   q quit
+
+=== github ===
+
+  GitHub
+
+  • What Claude can read from GitHub: clone, fetch and download. Nothing can be written to GitHub
+    from a box, whatever is chosen here.
+  • In the way of the two with your login: walls was not told which GitHub account your login
+    belongs to. It cannot be changed here: see
+    https://munch-group.org/walls/pages/overview.html#when-github-cannot-be-turned-on
+  • Whether your login works, and whether this machine can start such a box, is found out when a
+    box starts.
+
+  > (x) Off
+    ( ) Public repositories, no login
+    ( ) Repositories under your own account   cannot be chosen now: see above
+    ( ) Only the repositories listed   cannot be chosen now: see above
+        The list of repositories   none   →
+
+  ↑↓ move   Enter choose   ← back
 
 === folders ===
 
@@ -296,7 +316,8 @@
   Hosts that boxes of this folder asked for:
 
   Nothing recorded.
-  In the menu: Network, then the list of hosts. The hosts a box asked for are there to tick.
+  In the menu: Network, then the list of hosts. The hosts a box asked for are there to tick. For
+  GitHub, the screen GitHub.
 
   Slurm requests of boxes that were refused:
 

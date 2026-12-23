@@ -1,6 +1,16 @@
 # Testing read-only GitHub (`github.read`, walls 0.4.24)
 
-This feature has unit tests only (`test/test_ghread.py`). These are the runs against real GitHub that are still missing. Do them on a compute node: a box under the relay needs a process namespace of its own, which the front end does not give.
+**Still to run, in one session (2026-12-23):** install walls from the branch `github-read-public` on the host first, then:
+
+1. Section 1, then section 2 (several commands are now refused by themselves).
+2. Section 4, the part on raw files and release assets of a private repository.
+3. Section 6, with `$OTHER` and `github.public` on, and the reason shown for a private repository off the list.
+4. Section 7: `raw` and `release-assets` now answer `walls:`.
+5. Section 10: `github.read = public`, with pip, conda and Node.
+6. Section 11: the menu.
+7. Section 9, for refusals that should not be there.
+
+The other sections passed on 2026-12-23 with walls 0.4.24. Do them on a compute node: a box under the relay needs a process namespace of its own, which the front end does not give.
 
 Where each step runs:
 
@@ -59,16 +69,16 @@ Each of these should stop before a box starts and name the reason. Undo each cha
 |---|---|---|
 | 2.1 | none yet: `github.login` is not set | the login gh has, and the command `walls config set github.login LOGIN --global` |
 | 2.2 | `walls config set github.login someone-else --global` | both logins |
-| 2.3 | `walls config set github.login LOGIN --global` and `walls net allow github` | `network.allow`, the GitHub hosts, `walls net remove github` |
-| 2.4 | `walls config add network.allow ghcr.io:443 --global` | `ghcr.io:443` |
-| 2.5 | `walls config add network.allow 140.82.121.4:443 --global` | the address |
+| 2.3 | `walls config set github.login LOGIN --global` and `walls net allow github` | *the command itself is refused*: `network.allow`, the GitHub hosts |
+| 2.4 | `walls config add network.allow ghcr.io:443 --global` | *the command itself is refused*: `ghcr.io:443` |
+| 2.5 | `walls config add network.allow 140.82.121.4:443 --global` | *the command itself is refused*: the address |
 | 2.6 | `walls --ro ~/.config` | `~/.config/gh`, where the login is kept |
-| 2.7 | `walls config add shell.env_pass GITHUB_TOKEN` | `GITHUB_TOKEN` |
-| 2.8 | `walls config add shell.env_pass SSL_CERT_FILE` | `SSL_CERT_FILE` |
+| 2.7 | `walls config add shell.env_pass GITHUB_TOKEN` | *the command itself is refused*: `GITHUB_TOKEN` |
+| 2.8 | `walls config add shell.env_pass SSL_CERT_FILE` | *the command itself is refused*: `SSL_CERT_FILE` |
 | 2.9 | `walls config set github.token_file ~/gh-token --global`, with that file at mode 0644 | `0600` |
 | 2.10 | on the front end (not in a job): `walls` | a process namespace of its own |
 
-For each one: `walls -- true`, then look at the message and undo the change. Undo 2.3 with `walls net remove github`, 2.4 and 2.5 with `walls config remove network.allow ENTRY --global`, 2.7 and 2.8 with `walls config remove shell.env_pass NAME`, and 2.9 with `walls config unset github.token_file --global`.
+For each one: `walls -- true`, then look at the message and undo the change. Where the command itself is refused nothing was written, and there is nothing to undo or start. Undo 2.9 with `walls config unset github.token_file --global`.
 
 Run `walls config --help` if a subcommand name differs from these.
 
@@ -342,6 +352,45 @@ Claude Code itself should start and answer in this box as before.
 walls config set apptainer.network none
 walls -- env | grep -c SSL_CERT                  # the box starts; 0
 walls config unset apptainer.network
+walls config unset github.read
+```
+
+---
+
+## 11. Host: GitHub in `walls permissions`
+
+In a terminal outside the box, in `~/ghtest`. Start from a clean folder and no GitHub setting for all folders:
+
+```bash
+cd ~/ghtest
+walls config unset github.read; walls config unset github.repos; walls config unset github.public
+walls config set github.read off --global
+time walls permissions --numbers < /dev/null     # the first screen: well under a second or two?
+walls permissions
+```
+
+| # | Do | Expected |
+|---|---|---|
+| 11.1 | Look at the first screen | a row `GitHub   off` below Network |
+| 11.2 | GitHub, Public repositories, No | a question that names public repositories and that nothing can be uploaded; nothing is written |
+| 11.3 | The same, Yes | the mark moves; the first screen says `public repositories` |
+| 11.4 | Network, the list of hosts | no row `github` |
+| 11.5 | There: Add another host, `github.com` | refused: a box would not start |
+| 11.6 | GitHub, Repositories under your own account, Yes | the question names your account and that `gh` reads all the login can |
+| 11.7 | Network, Same network as this machine | refused: turn GitHub off first |
+| 11.8 | GitHub, The list of repositories, Add `OWN`; then Only the repositories listed | the first screen names the repository |
+| 11.9 | Quit, start a box, `git fetch` in `~/ghtest`; `git ls-remote` of a repository off the list | works; refused |
+| 11.10 | GitHub, Off | written at once, without a question |
+| 11.11 | `walls config unset github.login --global`, then GitHub | the two with your login cannot be chosen, and the page it names opens (after the docs are published) |
+
+Set `github.login` again. Then the preset:
+
+```bash
+walls net list                                   # no github
+walls net allow github && walls net list         # asks; with a yes it is shown
+walls doctor | grep GitHub                       # says that a box can upload
+walls permissions                                # the hosts have the row github; GitHub cannot be turned on
+walls net remove github
 walls config unset github.read
 ```
 
