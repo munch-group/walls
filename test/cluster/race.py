@@ -4,11 +4,13 @@ Two or more hosts try to make the claim of the same folders at the same moments.
 
 Usage: race.py ROLE BASE N START TEXT [HOLD]
 
-Each folder BASE/<i> is tried at START + i * 0.02 s (epoch seconds).  The
+Each folder BASE/<i> is tried at START + i * 0.02 s (epoch seconds), and up
+to 0.008 s later by chance, so that no host is always the first.  The
 results go to BASE/result-ROLE.json.  With HOLD, the ledger lock of BASE is
 then held for HOLD seconds (BASE/held-ROLE marks the time).
 """
 import json
+import random
 import socket
 import sys
 import time
@@ -21,7 +23,7 @@ hold = float(sys.argv[6]) if len(sys.argv) > 6 else 0.0
 late = time.time() - start
 won = []
 for i in range(n):
-    delay = start + i * 0.02 - time.time()
+    delay = start + i * 0.02 + random.uniform(0, 0.008) - time.time()
     if delay > 0:
         time.sleep(delay)
     try:

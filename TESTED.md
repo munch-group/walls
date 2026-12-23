@@ -15,6 +15,23 @@ project's name did not count: `GIT_AUTHOR_*` and `GIT_COMMITTER_*`, exported
 in the host's `.bashrc` as the workaround of before, were still handed to the
 box, and git puts them above every setting. Without them it was as described.
 
+By Claude, in a box of walls 0.4.26 on a compute node with Slurm access and
+`github.read = public`: a commit from a Slurm job (14399310) carried the
+user's name, and after `git config user.name` in the repository that one.
+`git ls-remote` of a public repository over https worked with every git
+there, also the two from pixi (2.49.0): no certificate error with
+`GIT_CONFIG_SYSTEM` set. A git from conda itself was not tried.
+
+## 2026-12-23: the claim and the lock across hosts, again (`test/cluster/race.sh`)
+
+By Claude, from the same box, the box's node in the place of the front end.
+Three runs of 300 folders with chance in the moment of each attempt: every
+folder had one winner, its text in the claim and no other file, and each of
+the three processes won between 84 and 123. Two runs were on two hosts, the
+last on three (cn-1004, cn-1050, cn-1059). The lock held in the job was
+refused to the other host, naming the holder, and given after the release.
+A run before these, without the chance, had one winner for all 300.
+
 ## 2026-12-23: `github.read = public` through the relay, against real GitHub (branch `github-read-public`)
 
 By Claude, inside a box of walls 0.4.24 that had the GitHub hosts on its
