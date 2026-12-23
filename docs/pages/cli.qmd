@@ -112,6 +112,11 @@ Show and change settings in \~/.walls/config.toml.
 Network:
   apptainer.network                   How much of the network a box has  (host or none or relay)
   network.allow                       The hosts a box can reach
+  github.read                         Read-only GitHub for boxes  (off or public or own or list)
+  github.repos                        The repositories boxes read on GitHub
+  github.public                       Public GitHub repositories outside the list
+  github.login                        The GitHub account of the login  (global)
+  github.token_file                   A GitHub token for boxes to read with  (global)
 Folders:
   mounts.ro                           More folders a box can read
   mounts.rw                           More folders a box can write
@@ -140,12 +145,14 @@ The shell in a box:
   shell.prompt                        The prompt in a box
   shell.prompt_prefix                 What marks the prompt of a box
   shell.env_pass                      Environment variables a box gets
+  git.identity                        Your name and email for commits in a box
 Image and Claude Code:
   image.default                       The image boxes start from
   image.source                        Where the first image comes from
   image.source_name                   The name the first image is kept under
   claude.instructions                 Tell Claude that it is in a box
 Checks of walls, and where it keeps its files:
+  github.gh                           The gh program that gives the login  (global)
   slurm.allow_shared_pid              Slurm in a box that shares the machine's processes
   apptainer.private_pid               A process list of its own for a box
   apptainer.binary                    The apptainer program
@@ -248,7 +255,7 @@ Takes `KEY` and `VALUES...`.
 #### `walls config set` {#walls-config-set}
 
 ```console
-walls config set [OPTIONS] KEY VALUES...
+walls config set [OPTIONS] KEY [VALUES]...
 ```
 
 Set KEY to VALUES (lists take several values and replace the list).
@@ -260,10 +267,11 @@ Examples:
   walls config set shell.import_aliases true --global
 ```
 
-Takes `KEY` and `VALUES...`.
+Takes `KEY` and `[VALUES]...`.
 
 | Option | |
 |---|---|
+| `--empty` | Set a list to no entries, in place of VALUES. |
 | `--global` | Apply globally instead of to the current folder. |
 | `--folder DIR` | Apply to the folder DIR instead of the current folder. |
 
