@@ -478,6 +478,24 @@ def test_the_relay_hands_github_hosts_to_the_filter_before_the_list(pki, tmp_pat
     assert handled == ["api.github.com", "api.github.com"]
 
 
+def test_a_private_repository_asked_for_without_the_login_says_so(pki) -> None:
+    def ask(host: str, path: bytes, status: bytes, scope: G.Scope = PUBLIC) -> bytes:
+        fake = FakeGitHub(pki[2][0], b"HTTP/1.1 " + status + b"\r\nWWW-Authenticate: Basic realm=\"GitHub\"\r\n"
+                                     b"Content-Length: 2\r\n\r\nno")
+        return through(pki, b"GET " + path + b" HTTP/1.1\r\nHost: x\r\n\r\n", host, scope, fake)[0]
+
+    fetch = b"/lab/x.git/info/refs?service=git-upload-pack"
+    out = ask("github.com", fetch, b"401 Unauthorized")
+    assert out.startswith(b"HTTP/1.1 403 ") and b"WWW-Authenticate" not in out
+    assert b"without the login" in out and b"github.repos lab/x'" in out
+    out = ask("api.github.com", b"/repos/lab/x", b"404 Not Found")
+    assert out.startswith(b"HTTP/1.1 404 ") and b"without the login" in out
+    json.loads(out.split(b"\r\n\r\n", 1)[1])
+    out = ask("github.com", b"/alice/x.git/info/refs?service=git-upload-pack", b"401 Unauthorized")
+    assert out.startswith(b"HTTP/1.1 403 ") and b"gh auth status" in out
+    assert ask("api.github.com", b"/repos/alice/x/pulls/9", b"404 Not Found").endswith(b"no")
+
+
 def test_a_refusal_is_json_for_the_api_and_text_for_git() -> None:
     def sent(host: str) -> Tuple[bytes, bytes]:
         a, b = socket.socketpair()

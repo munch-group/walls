@@ -168,6 +168,24 @@ def test_the_summary_of_what_was_refused_offers_presets_only(env: dict) -> None:
     assert "on the list now" in run("net", "log", "--summary").output
 
 
+def test_the_summary_does_not_offer_github_while_it_is_read_only(env: dict) -> None:
+    log = R.log_path()
+    log.parent.mkdir(parents=True)
+    rows = [("github.com:443", R.NOT_LISTED), ("gist.github.com:443", R.NOT_LISTED),
+            ("raw.githubusercontent.com:443", R.NOT_LISTED), ("pypi.org:443", R.NOT_LISTED),
+            ("api.github.com:443", "/user/repos: POST on api.github.com is not passed on: only reading is")]
+    log.write_text("".join(json.dumps({"time": "t", "folder": "/p", "target": t, "status": 403, "reason": why}) + "\n"
+                           for t, why in rows))
+    out = run("net", "log", "--summary").output
+    assert "walls net allow github " in out and "refused 1 request(s)" in out
+    assert run("config", "set", "github.read", "own").exit_code == 0
+    out = run("net", "log", "--summary").output
+    assert "walls net allow github" not in out and "walls net allow python " in out
+    said = {ln.split()[0]: ln for ln in out.splitlines() if ln.startswith("  ")}
+    assert "may not be on the list" in said["github.com:443"] and "may not be on the list" in said["gist.github.com:443"]
+    assert "by itself" in said["raw.githubusercontent.com:443"] and "refused 1 request(s)" in out
+
+
 # --- walls setup: how much of the network ------------------------------------------
 
 @pytest.fixture

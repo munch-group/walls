@@ -768,11 +768,22 @@ def _net_summary(entries: Sequence[dict]) -> List[str]:
     The targets were chosen in a box.  They are sorted by name, shown whole,
     and a command is named for a preset only, never for a host: a box cannot
     put its own choice in front of the owner as something to approve.
+
+    With ``github.read`` on, a GitHub host on the list stops a box from
+    starting: the preset is then not offered.
     """
+    from . import ghread as G
     from . import presets as PR
     from . import relay as R
 
     _network, allow = _net_state()
+    reads_github = G.enabled(_cfg(os.getcwd()))
+    intercepted = {f"{h}:443" for h in G.INTERCEPTED}
+    read_only = sum(1 for e in entries if e.get("target") in intercepted and e.get("status") == 403
+                    and e.get("reason") != R.NOT_LISTED)
+    if read_only:
+        click.echo(f"Read-only GitHub (github.read) refused {read_only} request(s) as well. They are not below: "
+                   "'walls net log' shows them with path and reason.")
     targets: Dict[str, set] = {}
     for e in entries:
         if e.get("reason") != R.NOT_LISTED or not isinstance(e.get("target"), str):
@@ -792,6 +803,12 @@ def _net_summary(entries: Sequence[dict]) -> List[str]:
     unknown = False
     for target in sorted(targets):
         said, preset = PR.describe(target, allow)
+        host = target.rpartition(":")[0]
+        if reads_github and target not in allow:
+            if G.family(host):
+                said, preset = "GitHub: may not be on the list while github.read is on", None
+            elif host in G.EXEMPT:
+                said, preset = "a download host of GitHub: may be on the list by itself with github.read on", None
         where = targets[target]
         # the box that installs runs programs from the box home, which any box may have left there:
         # only for a host walls knows does "the installer asked" say anything

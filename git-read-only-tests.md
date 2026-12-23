@@ -221,7 +221,7 @@ walls config add github.repos "$TAGS"
 walls config remove github.repos "$OWN"      # only if you added it in section 1
 ```
 
-In a new box: `git ls-remote https://github.com/$TAGS.git` works, and `git fetch` in `~/ghtest` (that is `OWN`, which is not on the list) is refused. Back on the host: `walls config unset github.read` and `walls config unset github.repos` for the folder.
+In a new box: `git ls-remote https://github.com/$TAGS.git` works, and `git fetch` in `~/ghtest` (that is `OWN`, which is not on the list) is refused with a line starting `walls:`. If it says that the repository was asked for without the login (before the fix: `could not read Username`), `github.public` is still on: check with `walls config get github.public`. Back on the host: `walls config unset github.read` and `walls config unset github.repos` for the folder.
 
 ---
 
@@ -229,13 +229,27 @@ In a new box: `git ls-remote https://github.com/$TAGS.git` works, and `git fetch
 
 These four may stay on `network.allow` and are tunnelled, not read. Check that none of them can be used to reach the API:
 
+On the host:
+
 ```bash
-# on the host first:  walls net allow raw.githubusercontent.com   then start a new box
-curl -s --connect-to api.github.com:443:raw.githubusercontent.com:443 https://api.github.com/user | head -c 300
-curl -s -H 'Host: api.github.com' https://raw.githubusercontent.com/user | head -c 300
+cd ~/ghtest
+for h in raw release-assets objects avatars; do walls net allow $h.githubusercontent.com; done
 ```
 
-Expected: an error (certificate mismatch, 4xx, or Fastly's "unknown domain"). It must **not** be a JSON answer from the GitHub API. If it is, write it down at once: the plan then intercepts these hosts too.
+In a new box:
+
+```bash
+for h in raw release-assets objects avatars; do
+  H=$h.githubusercontent.com
+  echo "=== $h"
+  curl -sS --connect-to api.github.com:443:$H:443 https://api.github.com/user 2>&1 | head -c 200; echo
+  curl -sS -H 'Host: api.github.com' https://$H/user 2>&1 | head -c 200; echo
+done
+```
+
+Expected: an error or an HTML page (certificate mismatch, 4xx, "unknown domain", "Site not found"). It must **not** be a JSON answer from the GitHub API (a `"login"`, or `"message": "Requires authentication"`). If it is, write it down at once: the plan then intercepts these hosts too. A `walls` refusal means the host was not on the list, and the test did not count.
+
+Afterwards, on the host: `for h in raw release-assets objects avatars; do walls net remove $h.githubusercontent.com; done`
 
 ---
 
@@ -244,9 +258,11 @@ Expected: an error (certificate mismatch, 4xx, or Fastly's "unknown domain"). It
 In the box:
 
 ```bash
-sbatch --wrap 'env | grep -E "^(GH_|GIT_CONFIG|SSL_CERT)" ; git -C ~/ghtest fetch 2>&1 | tail -1' -o /tmp/job.out
-# when it is done:
-cat /tmp/job.out
+cd ~/ghtest                    # not /tmp for the output: a job has a /tmp of its own
+sbatch --wrap 'env | grep -E "^(GH_|GIT_CONFIG|SSL_CERT)" ; timeout 60 git -C ~/ghtest fetch 2>&1 | tail -5 ; echo done' -o ghtest-job.out
+squeue                         # PD: waiting in the queue; R: running; gone: finished
+cat ghtest-job.out             # when it is done
+walls-job-log JOBID            # what Slurm and walls said, if there is no output
 ```
 
 Expected: none of the variables, and the fetch fails for want of a network (a job's box has none).
@@ -256,7 +272,8 @@ Expected: none of the variables, and the fetch fails for want of a network (a jo
 ## 9. Host: afterwards
 
 ```bash
-walls net log --summary            # the refusals of sections 5 to 7, with method and path
+cd ~/ghtest
+walls net log --here -n 200        # the refusals of sections 4 to 7, with path and reason (--summary leaves them out)
 grep -c . ~/.walls/net/relay.log
 ```
 

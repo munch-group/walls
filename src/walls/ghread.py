@@ -333,6 +333,27 @@ def _outside(owner: str, name: str, scope: Scope) -> str:
             "global one: a folder's list replaces it), and starts a new box.")
 
 
+def explain(host: str, path: str, status: int, token: bool, scope: Scope) -> Optional[Tuple[int, str]]:
+    """walls' own status and reason in place of an answer of GitHub that would mislead, or None.
+
+    Git takes a 401 as a question for a user name, which a box cannot answer.
+    A private repository read without the login is a 401 for git and a 404
+    elsewhere, as one that does not exist is.
+    """
+    if token:
+        if status == 401 and host == "github.com":
+            return 403, ("GitHub did not accept the login of the host. The user checks it on the host with "
+                         "'gh auth status' (or github.token_file), and starts a new box.")
+        return None
+    prefix = "/repos" if host == "api.github.com" else ""
+    m = re.match(rf"{prefix}/({_OWNER})/({_REPO})(?:/|$)", path)
+    if not m or status not in (401, 404):
+        return None
+    return (403 if status == 401 else 404), (
+        "GitHub did not find this, or it is private: it was asked for without the login (github.public is on). "
+        + _outside(m[1], _bare_repo(m[2]), scope))
+
+
 def decide(host: str, method: str, path: str, query: str, scope: Scope) -> Decision:
     """The rule for one request, from the host it was sent to, its method and target.
 
@@ -803,7 +824,7 @@ class GitHub:
                 else:
                     for piece in reader.exactly(length or 0):
                         _send_all(up, piece)
-            self._response(up, tls)
+            self._response(up, tls, host, path, decision.token)
         except Refusal as exc:
             self.note(f"{host}:443", 403, f"{path[:200]}: {exc}")
         finally:
@@ -812,7 +833,7 @@ class GitHub:
             except OSError:
                 pass
 
-    def _response(self, up: ssl.SSLSocket, tls: ssl.SSLSocket) -> None:
+    def _response(self, up: ssl.SSLSocket, tls: ssl.SSLSocket, host: str, path: str, token: bool) -> None:
         """Pass GitHub's answer back, streamed, with its header rewritten."""
         reader = Reader(up)
         while True:
@@ -822,6 +843,12 @@ class GitHub:
                 return
             if not re.match(rb"HTTP/1\.[01] 1[0-9][0-9]", head):
                 break                                   # an interim answer is not passed on
+        got = re.match(rb"HTTP/1\.[01] ([0-9]{3})", head)
+        own = explain(host, path, int(got[1]), token, self.scope) if got else None
+        if own:
+            self.note(f"{host}:443", own[0], f"{path[:200]}: {own[1]}")
+            answer(tls, own[0], own[1], host)
+            return
         _send_all(tls, rewrite_response_header(head))
         if reader.buf:
             _send_all(tls, reader.buf)
