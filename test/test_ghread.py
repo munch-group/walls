@@ -300,6 +300,21 @@ def test_the_box_may_not_see_the_login(tmp_path: Path) -> None:
         G.check_box(cfg(), {**environ, "GH_CONFIG_DIR": str(other)}, [str(tmp_path)], [], [])
 
 
+def test_the_login_is_found_where_the_link_of_its_file_leads(tmp_path: Path) -> None:
+    home, dots = tmp_path / "home", tmp_path / "home" / "dotfiles"
+    folder = home / ".config" / "gh"
+    folder.mkdir(parents=True)
+    (dots / "gh").mkdir(parents=True)
+    (dots / "gh" / "hosts.yml").write_text("fake")
+    (home / "hop").symlink_to(dots / "gh" / "hosts.yml")
+    (folder / "hosts.yml").symlink_to(home / "hop")
+    environ = {"HOME": str(home)}
+    for seen in (dots, dots / "gh", dots / "gh" / "hosts.yml", folder):
+        with pytest.raises(G.SetupError, match="where the GitHub login is kept"):
+            G.check_box(cfg(), environ, [str(seen)], [], [])
+    G.check_box(cfg(), environ, [str(home / "project")], [], [])
+
+
 def test_the_token_file_is_private_and_unseen(tmp_path: Path) -> None:
     token = tmp_path / "secret" / "token"
     token.parent.mkdir()
@@ -346,7 +361,7 @@ def test_public_starts_without_gh_a_token_or_a_question_to_github(tmp_path: Path
     def never(*args, **kw):
         raise AssertionError("called")
 
-    for name in ("read_token", "fetch_login", "resolve_gh"):
+    for name in ("read_token", "fetch_login", "_gh_as_named"):
         monkeypatch.setattr(G, name, never)
     settings = cli._github_settings(cfg(read="public"), None, "apptainer")
     assert settings == {"mode": "public"}

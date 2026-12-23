@@ -374,3 +374,21 @@ def test_doctor_says_when_a_box_can_upload(env: dict) -> None:
     assert not said()
     settings(apptainer={"network": "relay"}, network={"allow": ["github.com:443"]})
     assert len(said()) == 1 and "walls config set github.read public" in said()[0]
+
+
+@pytest.mark.parametrize("name", ["hosts.yml", "config.yml"])
+def test_a_file_of_gh_that_leads_where_a_box_can_write_is_an_obstacle(env: dict, name: str) -> None:
+    (env["proj"] / name).write_text("fake")
+    (env["home"] / ".config" / "gh" / name).symlink_to(env["proj"] / name)
+    cfg = C.effective(C.load_raw(), os.getcwd())
+    said = [o.said for o in GS.look(cfg, os.getcwd(), "own").obstacles]
+    assert any(f"gh's file {name}" in s and "which a box can write to" in s for s in said), said
+
+
+def test_a_link_on_the_way_to_gh_counts_also_when_it_leads_out_again(env: dict) -> None:
+    planted = env["proj"] / "gh"
+    planted.symlink_to(env["tmp"] / "tools" / "gh")
+    settings(apptainer={"network": "relay"}, github={"login": "alice", "gh": str(planted)})
+    cfg = C.effective(C.load_raw(), os.getcwd())
+    said = [o.said for o in GS.look(cfg, os.getcwd(), "own").obstacles]
+    assert any("the gh that gives the GitHub login" in s for s in said), said

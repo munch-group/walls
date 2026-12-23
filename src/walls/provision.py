@@ -13,7 +13,7 @@ from typing import Callable, List, Optional, Sequence, Tuple
 
 from . import config as C
 from . import glibc as G
-from . import hostenv, walled
+from . import gitsettings, hostenv, walled
 from . import launch as launch_module
 from .launch import (
     NO_PRIVATE_PID,
@@ -413,6 +413,19 @@ def _identity_check(cfg: C.Config, cwd: Path) -> Tuple[Optional[bool], str]:
     return True, f"git in a box: commits are made as {walled.printable(who.name)} <{walled.printable(who.email)}>"
 
 
+def _git_settings_check(cfg: C.Config, cwd: os.PathLike | str) -> List[str]:
+    """What of the user's git settings a box can write: ``walls push`` and ``walls fetch`` refuse to run then."""
+    try:
+        found = gitsettings.exposed(hostenv.find("git", [cwd]), hostenv.build("git", [cwd]),
+                                    lambda path: walled.writable_place(path, cfg, also=[cwd]))
+    except hostenv.HostProgramError:
+        return []                               # no git: nothing reads them
+    except gitsettings.Unreadable as exc:
+        return [f"git settings: {exc}; 'walls push' and 'walls fetch' do not run"]
+    return [f"git settings: {e.said}. They can name programs for git to run on the host, so 'walls push' and "
+            "'walls fetch' do not run until it is kept elsewhere" for e in found]
+
+
 def _identity_overridden(cfg: C.Config) -> Optional[str]:
     """What to say when ``shell.env_pass`` hands over variables that git puts above every name, or None."""
     from . import identity
@@ -507,12 +520,13 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
             out.append((None, "these variables of the container program are set in your shell and are not "
                               f"handed on to it: {', '.join(unused)}. They have no effect on a box; use "
                               "walls' own settings (mounts.ro, shell.env_pass)"))
-        for dotfile in ("~/.bashrc", "~/.bash_profile", "~/.gitconfig", "~/.config/git", "~/.ssh/config"):
+        for dotfile in ("~/.bashrc", "~/.bash_profile", "~/.ssh/config"):
             place = walled.writable_place(os.path.expanduser(dotfile), cfg, also=[launch.cwd])
             if place and os.path.lexists(os.path.expanduser(dotfile)):
                 out.append((None, f"{dotfile} leads into {place}, which a box can write to. walls reads it "
-                                  "on the host (bash for aliases and prompt, git for 'walls push'): a box "
+                                  "on the host (bash for aliases and prompt, ssh for 'walls push'): a box "
                                   "can change what runs there"))
+        out += [(None, line) for line in _git_settings_check(cfg, launch.cwd)]
         out.append(_process_check(launch.private_pid))
         if os.path.isdir(os.path.join(launch.cwd, ".git")):
             from . import push as push_module

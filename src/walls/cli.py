@@ -2346,6 +2346,7 @@ def prune_command(folders: Tuple[str, ...], older_than: Optional[str], dry_run: 
     """
     from . import moved as M
     from . import prune as R
+    from .push import PushError
 
     seed_record()
     raw = _load_raw()
@@ -2364,7 +2365,10 @@ def prune_command(folders: Tuple[str, ...], older_than: Optional[str], dry_run: 
                 _fail(f"{_shown(key)} is still there. 'walls home remove' deletes its box home; with --older-than "
                       "AGE this command deletes what is kept for a folder that went unused.")
             only.append(key)
-    found = R.find(raw, seconds, only)
+    try:
+        found = R.find(raw, seconds, only)
+    except PushError as exc:                    # git is asked about the push clones
+        _fail(f"nothing was deleted: {exc}")
     aside = [] if folders else R.put_aside()
     if aside:
         found.append(R.Kept("", R.GONE, None, aside))
@@ -2548,7 +2552,10 @@ def moved(old: Optional[str], new: Optional[str], replace: bool, yes: bool) -> N
         problem = str(exc)
     if problem:
         _fail(f"walls starts no box in {to}: {problem}")
-    made = M.plan(key, to, raw)
+    try:
+        made = M.plan(key, to, raw)
+    except PushError as exc:                    # git is asked about the push clone
+        _fail(f"nothing was changed: {exc}")
     if not made.settings and not made.moves:
         _fail(f"walls keeps nothing for {key} that could be carried over")
     for move in made.moves:

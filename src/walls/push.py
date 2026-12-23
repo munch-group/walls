@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from . import config as C
-from . import hostenv
+from . import gitsettings, hostenv, walled
 
 #: Paths whose change is worth a second look before it reaches the remote:
 #: they are run or obeyed by GitHub, by an editor, or by a tool on entering
@@ -180,12 +180,44 @@ def _git_env() -> dict:
     ``GIT_SSH_COMMAND``, ``GIT_CONFIG_*`` and the like are not on it, and
     ``PATH`` has no entry a box can write: git runs ``ssh``, credential
     helpers and ``gpg`` by name.
+
+    Raises
+    ------
+    PushError
+        If a box can write the user's git settings (`walls.gitsettings`).
     """
     env = {k: v for k, v in hostenv.build("git").items() if k not in _GIT_ENV_DROPPED}
     # the walled repository may name a "promisor" remote: git never fetches from it for walls
     env["GIT_NO_LAZY_FETCH"] = "1"
     env.update(hostenv.GIT_NO_TRACE)
+    _check_settings(env)
     return env
+
+
+#: The surroundings `_check_settings` has found to be in order in this process.
+_SETTINGS_CHECKED: set = set()
+
+
+def _check_settings(env: dict) -> None:
+    """Refuse to run git under settings a box can write: they name programs, and git runs them."""
+    key = (env.get("HOME"), env.get("XDG_CONFIG_HOME"), os.getcwd(), str(C.walls_home()))
+    if key in _SETTINGS_CHECKED:
+        return
+    try:
+        # the current folder counts as one a box can write, unless the home folder lies in it:
+        # 'walls moved' and 'walls prune' are run from anywhere
+        home = os.path.realpath(env["HOME"])
+        found = gitsettings.exposed(_git_program(), env,
+                                    hostenv.checker(cwd=not walled.is_within(home, os.path.realpath(os.getcwd()))))
+    except gitsettings.Unreadable as exc:
+        raise PushError(f"walls could not check your git settings: {exc}") from exc
+    if found:
+        raise PushError(
+            "a box could make git run a program here. " + "; ".join(e.said for e in found[:5])
+            + ". git reads this on the host with your keys and login. Keep it where no box can write: copy it "
+            "to another place and change the line that names it, or put a copy where the link is. If no box is "
+            "to write there any more and you have looked at what is in it: walls config walled --drop DIR")
+    _SETTINGS_CHECKED.add(key)
 
 
 #: The security release of May 2024 (CVE-2024-32002, -32004, -32020, -32021,

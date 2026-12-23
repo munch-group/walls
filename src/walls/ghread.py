@@ -207,18 +207,27 @@ def refused_env_pass(names: Sequence[str]) -> List[str]:
     return [n for n in names if any(fnmatch.fnmatchcase(n, p) for p in ENV_PASS_REFUSED)]
 
 
-def gh_config_dir(environ: Dict[str, str]) -> str:
-    """The folder ``gh`` keeps its login in on the host (as gh itself finds it)."""
+def _gh_config_dir_as_named(environ: Dict[str, str]) -> str:
     if environ.get("GH_CONFIG_DIR"):
-        return os.path.realpath(os.path.expanduser(environ["GH_CONFIG_DIR"]))
+        return os.path.abspath(os.path.expanduser(environ["GH_CONFIG_DIR"]))
     base = environ.get("XDG_CONFIG_HOME") or os.path.join(environ.get("HOME") or os.path.expanduser("~"),
                                                           ".config")
-    return os.path.realpath(os.path.join(os.path.expanduser(base), "gh"))
+    return os.path.abspath(os.path.join(os.path.expanduser(base), "gh"))
+
+
+def gh_config_dir(environ: Dict[str, str]) -> str:
+    """The folder ``gh`` keeps its login in on the host (as gh itself finds it), as a real path."""
+    return os.path.realpath(_gh_config_dir_as_named(environ))
 
 
 def secret_places(cfg: Dict[str, Any], environ: Dict[str, str]) -> List[str]:
-    """The paths a box must not see: the gh login and ``github.token_file``."""
-    places = [gh_config_dir(environ)]
+    """The paths a box must not see: the gh login and ``github.token_file``.
+
+    ``hosts.yml``, with the token, can itself be a link out of gh's folder:
+    some tools that manage dotfiles link single files.
+    """
+    folder = gh_config_dir(environ)
+    places = list(dict.fromkeys([folder, os.path.realpath(os.path.join(folder, "hosts.yml"))]))
     token_file = cfg.get("github", {}).get("token_file", "")
     if token_file:
         places.append(os.path.realpath(os.path.expanduser(token_file)))
@@ -349,9 +358,14 @@ def login_source(cfg: Dict[str, Any], environ: Dict[str, str]) -> Tuple[Dict[str
     out = {"gh": "", "token_file": "", "gh_config": gh_config_dir(environ)}
     if cfg["github"]["token_file"]:
         out["token_file"] = os.path.realpath(os.path.expanduser(cfg["github"]["token_file"]))
-        return out, {"github.token_file": out["token_file"]}
-    out["gh"] = resolve_gh(cfg, environ)
-    return out, {"the gh that gives the GitHub login": out["gh"], "the folder of gh's login": out["gh_config"]}
+        return out, {"github.token_file": os.path.abspath(os.path.expanduser(cfg["github"]["token_file"]))}
+    gh = _gh_as_named(cfg, environ)
+    out["gh"] = os.path.realpath(gh)
+    folder = _gh_config_dir_as_named(environ)
+    # as named, not resolved: a link on the way may lie where a box can write
+    checked = {"the gh that gives the GitHub login": gh, "the folder of gh's login": folder}
+    checked.update({f"gh's file {name}": os.path.join(folder, name) for name in ("hosts.yml", "config.yml")})
+    return out, checked
 
 
 def written_by_a_box(checked: Dict[str, str], cfg: Dict[str, Any], writable: Sequence[str]) -> Iterator[Obstacle]:
@@ -368,8 +382,8 @@ def written_by_a_box(checked: Dict[str, str], cfg: Dict[str, Any], writable: Seq
                            f"{what} ({path}) lies in {place}, which a box can write to")
 
 
-def resolve_gh(cfg: Dict[str, Any], environ: Dict[str, str]) -> str:
-    """The real path of the ``gh`` that gives the token (``github.gh``, or ``gh`` on the host PATH)."""
+def _gh_as_named(cfg: Dict[str, Any], environ: Dict[str, str]) -> str:
+    """The ``gh`` that gives the token (``github.gh``, or ``gh`` on the host PATH), its links not followed."""
     import shutil
 
     name = cfg.get("github", {}).get("gh", "auto")
@@ -378,7 +392,7 @@ def resolve_gh(cfg: Dict[str, Any], environ: Dict[str, str]) -> str:
         raise SetupError("github.read is on, but no gh was found to take the GitHub login from. Install gh "
                          "and log in on the host ('gh auth login'), or set github.gh to its path, or set "
                          "github.token_file.")
-    return os.path.realpath(found)
+    return os.path.abspath(found)
 
 
 def box_env(run_in_box: str) -> Dict[str, str]:
