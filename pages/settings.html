@@ -47,7 +47,7 @@ ul.task-list li input[type="checkbox"] {
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-c93025ad43199b37c97217bfed81a3d5.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-294c318918178e6644cc5b7826cf49fd.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-eda6d349c1577040fd99b649042f7ccb.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -225,17 +225,17 @@ ul.task-list li input[type="checkbox"] {
 <tr class="odd">
 <td><code>github.read</code></td>
 <td><code>off</code></td>
-<td>Read-only GitHub for boxes. Counts with apptainer.network = relay. own: git fetch and gh reads of your own repositories, with the gh login of this machine, which the box never holds; list: of those in github.repos. Writing to GitHub is refused. gh’s GraphQL reads reach whatever the login can read. No GitHub host may then be on network.allow. One of: off, own, list. Not in <code>walls permissions</code>.</td>
+<td>Read-only GitHub for boxes. Counts with apptainer.network = relay. public: git fetch and downloads of any public repository, without a login. own: git fetch, downloads and gh reads of the repositories under your own account (not an organization’s), with the gh login of this machine, which the box never holds; list: of those in github.repos instead. Writing to GitHub is refused. gh’s GraphQL reads reach whatever the login can read. No GitHub host may then be on network.allow. One of: off, public, own, list.</td>
 </tr>
 <tr class="even">
 <td><code>github.repos</code></td>
 <td><code>(none)</code></td>
-<td>The repositories boxes read on GitHub. With github.read = list: owner/name or owner/* entries. A folder’s list replaces the global one. Not in <code>walls permissions</code>.</td>
+<td>The repositories boxes read on GitHub. With github.read = list: owner/name or owner/* entries (owner/*: all of an account or organization). A folder’s list replaces the global one.</td>
 </tr>
 <tr class="odd">
 <td><code>github.public</code></td>
 <td><code>false</code></td>
-<td>Public GitHub repositories outside the list. With github.read on: true lets boxes fetch and download any public repository, without your login. That is code from strangers. Not in <code>walls permissions</code>.</td>
+<td>Public GitHub repositories outside the list. With github.read = own or list: true lets boxes fetch and download any public repository, without your login. That is code from strangers.</td>
 </tr>
 <tr class="even">
 <td><code>github.login</code></td>
