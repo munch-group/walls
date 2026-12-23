@@ -536,6 +536,18 @@ def test_a_box_with_the_relay(env: dict) -> None:
     assert interactive.argv[at + 1:at + 4] == ["perl", f"{R.BIN_IN_BOX}/walls-net", "bash"]
 
 
+def test_public_github_counts_in_a_box_with_the_relay_only(env: dict) -> None:
+    listed = ["raw.githubusercontent.com:443", "pypi.org:443"]
+    raw = {"github": {"read": "public"}, "network": {"allow": listed}}
+    box = launch(env, {**raw, "apptainer": {"network": "relay"}}, net_bin="/b", net_run="/r", command=["true"])
+    assert any(k.endswith("GIT_SSL_CAINFO") for k in box.env())
+    for network in ("host", "none"):
+        box = launch(env, {**raw, "apptainer": {"network": network}}, command=["true"])
+        assert not [k for k in box.env() if k.endswith(("GIT_SSL_CAINFO", "GH_TOKEN"))], network
+    with pytest.raises(LaunchError, match="github.read is on"):
+        launch(env, {"github": {"read": "own"}, "apptainer": {"network": "none"}}, command=["true"])
+
+
 def test_without_a_relay_such_a_box_has_no_network(env: dict) -> None:
     """What the box of a job gets (R5), and every box walls starts for itself."""
     box = launch(env, {"apptainer": {"network": "relay"}}, {"https_proxy": "http://proxy:3128"}, command=["true"])

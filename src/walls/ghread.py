@@ -1,21 +1,26 @@
 """Read-only GitHub for a box: the relay reads and filters what goes to GitHub.
 
-With ``github.read`` set (``own`` or ``list``) and ``apptainer.network =
-relay``, the relay (see `walls.relay`) does not tunnel ``github.com``,
-``api.github.com`` and ``codeload.github.com``.  It ends the TLS of the box
-itself, with a certificate from a CA made for this box alone, reads exactly
-one HTTP request per connection, checks it against the rules of this module,
-and sends a request it builds itself onward, with the host's GitHub token
-added.  The box never holds the token.
+With ``github.read`` set (``public``, ``own`` or ``list``) and
+``apptainer.network = relay``, the relay (see `walls.relay`) does not tunnel
+the hosts in `INTERCEPTED`.  It ends the TLS of the box itself, with a
+certificate from a CA made for this box alone, reads exactly one HTTP
+request per connection, checks it against the rules of this module, and
+sends a request it builds itself onward, with ``own`` and ``list`` with the
+host's GitHub token added.  The box never holds the token.  With ``public``
+there is none: only what anyone can read is read.
 
 What the rules let through only reads:
 
 - ``github.com``: git's fetch (``info/refs?service=git-upload-pack`` and
-  ``git-upload-pack``), release downloads and archives;
+  ``git-upload-pack``), release downloads, archives and raw files;
 - ``codeload.github.com``: archives;
+- ``raw.githubusercontent.com``: files of a repository;
+- ``release-assets.githubusercontent.com``: its addresses name no
+  repository, so only those GitHub redirected this box to are passed on;
 - ``api.github.com``: ``GET``/``HEAD`` under ``/repos/OWNER/REPO``, a few
   paths about the login itself, and GraphQL documents that contain neither
-  ``mutation`` nor ``subscription``.
+  ``mutation`` nor ``subscription`` (GraphQL and the login's own paths not
+  with ``public``: GitHub answers them to a login only).
 
 Repositories outside the scope (``github.read``, ``github.repos``) are
 refused, or with ``github.public`` read without any token.  GraphQL is not
@@ -37,22 +42,26 @@ import socket
 import ssl
 import stat
 import subprocess
+import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 #: The hosts the relay reads requests of, instead of tunnelling them.
-INTERCEPTED = ("github.com", "api.github.com", "codeload.github.com")
+RAW = "raw.githubusercontent.com"
+ASSETS = "release-assets.githubusercontent.com"
+INTERCEPTED = ("github.com", "api.github.com", "codeload.github.com", RAW, ASSETS)
 
 #: Name endings that belong to GitHub.  With ``github.read`` on, none may
 #: be on ``network.allow`` (it would be a tunnel around the filter), except
 #: the download hosts in `EXEMPT`.
 GITHUB_DOMAINS = ("github.com", "githubusercontent.com", "ghcr.io", "github.io", "githubapp.com",
                   "githubassets.com", "githubcopilot.com", "github.ai", "github.dev", "ghe.com")
-#: GitHub hosts that only serve downloads, and may stay on the list.
-EXEMPT = ("release-assets.githubusercontent.com", "objects.githubusercontent.com",
-          "raw.githubusercontent.com", "avatars.githubusercontent.com")
+#: GitHub hosts that only serve downloads, and may stay on the list.  The
+#: first two are filtered all the same: the relay looks at `INTERCEPTED` first.
+EXEMPT = (ASSETS, RAW, "objects.githubusercontent.com", "avatars.githubusercontent.com")
 
 #: Where the box finds the CA bundle (the relay's ``run`` folder in the box).
 BUNDLE_NAME = "ca-bundle.pem"
@@ -71,7 +80,7 @@ ENV_PASS_REFUSED = ("GH_*", "GITHUB_*", "GIT_CONFIG*", "GIT_ASKPASS", "*_CA_BUND
 
 #: Request headers that are passed on (lower case).  Everything else is dropped.
 FORWARDED = ("accept", "accept-encoding", "content-type", "git-protocol", "user-agent", "x-github-api-version",
-             "graphql-features", "time-zone")
+             "graphql-features", "time-zone", "range", "if-range")
 
 #: Limits on what a box sends.
 MAX_HEADER = 16384
@@ -82,6 +91,9 @@ HEADER_DEADLINE = 30.0
 IDLE = 600.0
 #: A response header from GitHub is at most this long.
 MAX_RESPONSE_HEADER = 65536
+#: So many addresses of release assets are remembered, each at most so long.
+MAX_ASSETS = 500
+MAX_ASSET = 8000
 
 _OWNER = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})"
 _REPO = r"[A-Za-z0-9._-]{1,100}"
@@ -109,9 +121,10 @@ class Scope:
     Parameters
     ----------
     mode
-        ``own`` (the login's own account, not its organizations) or ``list``.
+        ``own`` (the login's own account, not its organizations), ``list``,
+        or ``public``: nothing is read with a token, and `public` is true.
     login
-        The GitHub login of the token.
+        The GitHub login of the token (empty with ``public``).
     repos
         With ``list``: ``owner/name`` or ``owner/*``.
     public
@@ -125,6 +138,8 @@ class Scope:
 
     def covers(self, owner: str, repo: str) -> bool:
         """Whether *owner*/*repo* is in the scope (compared in lower case)."""
+        if self.mode == "public":
+            return False
         owner, repo = owner.lower(), _bare_repo(repo).lower()
         if self.mode == "own":
             return owner == self.login.lower()
@@ -150,6 +165,17 @@ def check_login(text: str) -> None:
 def enabled(cfg: Dict[str, Any]) -> bool:
     """Whether read-only GitHub is on for this configuration."""
     return cfg.get("github", {}).get("read", "off") != "off"
+
+
+def in_force(cfg: Dict[str, Any]) -> bool:
+    """Whether it counts for a box: ``public`` counts with the relay only, as ``network.allow`` does.
+
+    With ``own`` and ``list`` a box without the relay is refused instead
+    (`check_box`): there is a login to keep from it.
+    """
+    if not enabled(cfg):
+        return False
+    return cfg["github"]["read"] != "public" or cfg["apptainer"].get("network", "host") == "relay"
 
 
 def family(host: str) -> bool:
@@ -221,6 +247,9 @@ def check_box(cfg: Dict[str, Any], environ: Dict[str, str], seen: Sequence[str],
     SetupError
         Naming the setting and what to change.
     """
+    if not in_force(cfg):
+        return
+    login = cfg["github"]["read"] != "public"       # with public there is no login to protect
     if cfg["apptainer"].get("network", "host") != "relay":
         raise SetupError("github.read is on, but apptainer.network is not 'relay'. Read-only GitHub works "
                          "through the relay only: set apptainer.network to relay, or github.read to off.")
@@ -235,6 +264,12 @@ def check_box(cfg: Dict[str, Any], environ: Dict[str, str], seen: Sequence[str],
         raise SetupError(
             f"github.read is on, and shell.env_pass has {', '.join(names)}. Such a variable could hand the box "
             "a GitHub token or another CA. Take it out of shell.env_pass.")
+    if not os.path.isfile(OPENSSL):
+        raise SetupError(f"github.read is on, but {OPENSSL} is not on this host. walls makes a box's certificates "
+                         "with it. Install openssl, or set github.read to off.")
+    host_bundle_path()
+    if not login:
+        return
     for secret in secret_places(cfg, environ):
         for place in seen:
             if place and _overlaps(os.path.realpath(place), secret):
@@ -321,8 +356,16 @@ class Decision:
     body: str = "none"
 
 
+#: What to do when the address of a release asset is not (or no longer) taken.
+_AGAIN = "Start again from the github.com address of the release, which redirects to a new one."
+
+
 def _outside(owner: str, name: str, scope: Scope) -> str:
     """Why a repository is refused and which setting would take it (one line: it is logged too)."""
+    if scope.mode == "public":
+        return ("github.read is 'public', which uses no login. To read a private repository, the user sets "
+                "github.read on the host to 'own' (the repositories of their own account) or 'list' (with "
+                f"'walls config add github.repos {owner}/{name}'), and starts a new box.")
     if scope.mode == "own":
         return (f"{owner}/{name} is outside github.read's scope: 'own' covers the repositories of the account "
                 f"{scope.login} only, not those of an organization. To allow it, the user runs on the host "
@@ -340,6 +383,10 @@ def explain(host: str, path: str, status: int, token: bool, scope: Scope) -> Opt
     A private repository read without the login is a 401 for git and a 404
     elsewhere, as one that does not exist is.
     """
+    if host == ASSETS:
+        if status in (401, 403, 404, 410):
+            return (403 if status == 401 else status), "the address of this release asset has expired. " + _AGAIN
+        return None
     if token:
         if status == 401 and host == "github.com":
             return 403, ("GitHub did not accept the login of the host. The user checks it on the host with "
@@ -350,7 +397,8 @@ def explain(host: str, path: str, status: int, token: bool, scope: Scope) -> Opt
     if not m or status not in (401, 404):
         return None
     return (403 if status == 401 else 404), (
-        "GitHub did not find this, or it is private: it was asked for without the login (github.public is on). "
+        "GitHub did not find this, or it is private: it was asked for without the login"
+        + (". " if scope.mode == "public" else " (github.public is on). ")
         + _outside(m[1], _bare_repo(m[2]), scope))
 
 
@@ -380,16 +428,25 @@ def decide(host: str, method: str, path: str, query: str, scope: Scope) -> Decis
         m = re.fullmatch(rf"/({_OWNER})/({_REPO})/git-upload-pack", path)
         if m and method == "POST" and not query:
             return Decision(repo(*m.groups()), "pack")
-        m = re.fullmatch(rf"/({_OWNER})/({_REPO})/(?:releases/download|archive)/[^?]+", path)
+        m = re.fullmatch(rf"/({_OWNER})/({_REPO})/(?:releases/(?:latest/)?download|archive|raw)/[^?]+", path)
         if m and reading:
             return Decision(repo(*m.groups()))
-        raise Refusal("on github.com only git's fetch, release downloads and archives are passed on")
+        raise Refusal("on github.com only git's fetch, release downloads, archives and raw files are passed on")
     if host == "codeload.github.com":
         m = re.fullmatch(rf"/({_OWNER})/({_REPO})(?:/[^?]*)?", path)
         if m and reading:
             return Decision(repo(*m.groups()))
         raise Refusal("on codeload.github.com only archives are passed on")
+    if host == RAW:
+        m = re.fullmatch(rf"/({_OWNER})/({_REPO})/[^?]+", path)
+        if m and reading:
+            return Decision(repo(*m.groups()))
+        raise Refusal(f"on {RAW} only files of a repository are passed on")
     if host == "api.github.com":
+        if scope.mode == "public" and path in ("/graphql", "/user"):
+            raise Refusal("this needs a GitHub login, and github.read is 'public', which uses none. Most gh "
+                          "commands need one; git, downloads and 'gh api repos/OWNER/REPO' do not. The user "
+                          "sets github.read to 'own' or 'list' on the host to read with their login.")
         if path == "/graphql":
             if method != "POST" or query:
                 raise Refusal("GraphQL is taken as a POST without a query string only")
@@ -397,7 +454,7 @@ def decide(host: str, method: str, path: str, query: str, scope: Scope) -> Decis
         if not reading:
             raise Refusal(f"{method} on api.github.com is not passed on: only reading is")
         if path in ("/", "/user", "/rate_limit", "/meta"):
-            return Decision(True)
+            return Decision(scope.mode != "public")
         m = re.fullmatch(rf"/repos/({_OWNER})/({_REPO})(?:/[^?]*)?", path)
         if m:
             return Decision(repo(*m.groups()))
@@ -710,10 +767,74 @@ def build_request(req: Request, host: str, path: str, query: str, auth: Optional
 
 
 def authorization(host: str, token: str) -> str:
-    """The ``Authorization`` value for *host*: Basic for git on github.com and codeload, a bearer for the API."""
+    """The ``Authorization`` value for *host*: Basic for git on github.com and codeload, a bearer for the API.
+
+    Raw files take ``token``, the form in wide use for them.
+    """
     if host == "api.github.com":
         return f"Bearer {token}"
+    if host == RAW:
+        return f"token {token}"
     return "Basic " + base64.b64encode(f"x-access-token:{token}".encode()).decode("ascii")
+
+
+def one_form(target: str) -> str:
+    """*target* with its percent-encodings in one form: unreserved characters plain, the rest upper case.
+
+    Programs rewrite the address of a redirect in this way (requests does).
+    """
+    def one(m: "re.Match[str]") -> str:
+        char = chr(int(m[1], 16))
+        return char if re.match(r"[A-Za-z0-9._~-]", char) else m[0].upper()
+
+    return re.sub(r"%([0-9A-Fa-f]{2})", one, target)
+
+
+class Assets:
+    """The addresses of release assets that GitHub redirected this box to.
+
+    They name no repository and are signed for a few minutes.  A box gets
+    one from github.com or the API, for a repository it may read; only
+    those are passed on.  When there are `MAX_ASSETS` the oldest is dropped.
+    """
+
+    def __init__(self) -> None:
+        self._known: "OrderedDict[str, str]" = OrderedDict()
+        self._lock = threading.Lock()           # each connection of the box has a thread of its own
+
+    def learn(self, host: str, path: str, head: bytes) -> None:
+        """Remember the address in *head*, GitHub's answer to a request for *path* on *host*."""
+        asked = {"github.com": rf"/{_OWNER}/{_REPO}/releases/download/.+",
+                 "api.github.com": rf"/repos/{_OWNER}/{_REPO}/releases/assets/[0-9]+"}.get(host)
+        if not asked or not re.fullmatch(asked, path) or not re.match(rb"HTTP/1\.[01] 30[12378]", head):
+            return
+        found = re.findall(rb"(?im)^location:[ \t]*([^\r\n]*?)[ \t]*\r?$", head)
+        start = f"https://{ASSETS}/".encode()
+        if len(found) != 1 or not found[0].startswith(start):
+            return
+        target = found[0][len(start) - 1:]
+        if len(target) > MAX_ASSET or not re.fullmatch(rb"[!-\"$-~]+", target):      # visible ASCII, no '#'
+            return
+        text = target.decode("ascii")
+        with self._lock:
+            self._known.pop(one_form(text), None)
+            self._known[one_form(text)] = text
+            while len(self._known) > MAX_ASSETS:
+                self._known.popitem(last=False)
+
+    def find(self, target: str) -> str:
+        """The remembered address *target* stands for, as GitHub wrote it.
+
+        Raises
+        ------
+        Refusal
+            When GitHub did not redirect this box to it.
+        """
+        with self._lock:
+            known = self._known.get(one_form(target))
+        if known is None:
+            raise Refusal(f"on {ASSETS} only an address that GitHub redirected this box to is passed on. " + _AGAIN)
+        return known
 
 
 @dataclass
@@ -725,7 +846,7 @@ class GitHub:
     scope
         See `Scope`.
     token
-        The token; it never leaves this process except to GitHub.
+        The token; it never leaves this process except to GitHub.  Empty with ``public``.
     server
         The TLS context the box's connections are ended with.
     onward
@@ -743,6 +864,7 @@ class GitHub:
     onward: Callable[[str, int], Tuple[socket.socket, bytes]]
     client: ssl.SSLContext = field(default_factory=ssl.create_default_context)
     note: Callable[[str, int, str], None] = lambda target, status, reason: None
+    assets: Assets = field(default_factory=Assets)
 
     def handle(self, conn: socket.socket, host: str) -> None:
         """Serve one connection of the box to *host* (already answered 200 to its CONNECT)."""
@@ -772,8 +894,19 @@ class GitHub:
         path = ""
         try:
             req = parse_request(reader.header(MAX_HEADER, HEADER_DEADLINE))
-            path, query = check_target(req.target)
-            decision = decide(host, req.method, path, query, self.scope)
+            if host == ASSETS:
+                path = req.target.partition("?")[0]         # what follows is a signature: not for the log
+                if req.method not in ("GET", "HEAD"):
+                    raise Refusal(f"{req.method} on {ASSETS} is not passed on: only reading is")
+                path, _, query = self.assets.find(req.target).partition("?")
+                decision = Decision(False)
+            else:
+                path, query = check_target(req.target)
+                decision = decide(host, req.method, path, query, self.scope)
+                if host == RAW:
+                    query = ""              # a token of another's making: the relay adds the login where it may
+            if decision.token and not self.token:
+                raise Refusal("this needs a GitHub login, and there is none")
             length, chunked = body_kind(req, decision)
             if decision.body == "graphql":
                 check_media_type(req.headers.get("content-type", ""))
@@ -843,6 +976,7 @@ class GitHub:
                 return
             if not re.match(rb"HTTP/1\.[01] 1[0-9][0-9]", head):
                 break                                   # an interim answer is not passed on
+        self.assets.learn(host, path, head)             # before the box can follow the redirect
         got = re.match(rb"HTTP/1\.[01] ([0-9]{3})", head)
         own = explain(host, path, int(got[1]), token, self.scope) if got else None
         if own:
@@ -879,7 +1013,7 @@ def _openssl(args: List[str], cwd: str) -> None:
 
 
 def make_certificates(keys: Path, run: Path) -> ssl.SSLContext:
-    """Make this box's CA and one certificate for the three hosts; return the server context.
+    """Make this box's CA and one certificate for the hosts in `INTERCEPTED`; return the server context.
 
     The CA is limited to GitHub's names (name constraints).  Its key is
     deleted once the certificate is signed, and the certificate's key once
@@ -928,14 +1062,16 @@ def make_certificates(keys: Path, run: Path) -> ssl.SSLContext:
 
 def host_bundle() -> str:
     """The host's CA certificates, as one PEM text."""
+    return Path(host_bundle_path()).read_text()
+
+
+def host_bundle_path() -> str:
+    """The file that holds the host's CA certificates."""
     paths = ssl.get_default_verify_paths()
     for candidate in (paths.cafile, paths.openssl_cafile, "/etc/pki/tls/certs/ca-bundle.crt",
                       "/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem"):
-        if candidate and os.path.isfile(candidate):
-            try:
-                return Path(candidate).read_text()
-            except OSError:
-                continue
+        if candidate and os.path.isfile(candidate) and os.access(candidate, os.R_OK):
+            return candidate
     raise SetupError("the host's CA certificates were not found, so a CA bundle for the box cannot be made")
 
 
@@ -1004,6 +1140,9 @@ def _dechunk(data: bytes) -> Iterator[bytes]:
 def setup(settings: Dict[str, Any], folder: Path, onward: Callable[[str, int], Tuple[socket.socket, bytes]],
           note: Callable[[str, int, str], None]) -> GitHub:
     """Everything the relay does at start for read-only GitHub; raises `SetupError` with the reason."""
+    if settings["mode"] == "public":            # no token: gh is not run, and GitHub is not asked who it is
+        return GitHub(Scope("public", "", public=True), "", make_certificates(folder / "keys", folder / "run"),
+                      onward, note=note)
     token = read_token(settings)
     login = fetch_login(token, onward)
     expected = settings.get("login", "")

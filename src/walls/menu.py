@@ -1412,6 +1412,12 @@ def hosts() -> None:
                         "this list (one screen back).")
         if mode == "none":
             text.append("Not in force now: a box has no network at all (one screen back).")
+        from . import ghread
+
+        read = [_host(f"{h}:443") for h in ghread.INTERCEPTED if f"{h}:443" in allow]
+        if mode == "relay" and read and ghread.in_force(C.effective(_raw(), os.getcwd())):
+            text.append(f"Read-only GitHub (github.read) is on. It decides what boxes read from {', '.join(read)}, "
+                        "ticked here or not.")
         rows: List[Row] = []
         width = max(len(n) for n in PR.PRESETS) + 2
         for name, preset in PR.PRESETS.items():

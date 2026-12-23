@@ -109,7 +109,7 @@ The token must not be anywhere in the box:
 T=gho_                                       # the first 4 characters printed in step 1
 grep -rs "$T" /walls ~ /proc/*/environ 2>/dev/null | head    # nothing
 ls /walls/net/run/                           # ca-bundle.pem, walls-ca.pem, relay.sock; no key
-openssl x509 -in /walls/net/run/walls-ca.pem -noout -text | grep -A4 'Name Constraints'   # the three GitHub names
+openssl x509 -in /walls/net/run/walls-ca.pem -noout -text | grep -A6 'Name Constraints'   # the five GitHub names
 grep -A25 'GitHub, read-only' /walls/info/info.txt   # the text Claude reads about it
 ```
 
@@ -140,7 +140,16 @@ gh pr checkout $PR -R $OWN                       # in ~/ghtest: fetches refs/pul
 curl -sSfL -o /tmp/a.tgz https://github.com/$OWN/archive/HEAD.tar.gz && tar tzf /tmp/a.tgz | head -3
 ```
 
-If the repository has a release with an asset, `gh release download -R $OWN -p '*' -D /tmp/rel` should work too. The download is redirected to `release-assets.githubusercontent.com`, which has to be on `network.allow`, or it fails *there*, with a refusal that names that host.
+Raw files and release assets of a **private** repository, with no host added to `network.allow`:
+
+```bash
+F=README.md; B=main                              # a file and a branch of $OWN
+curl -sSfL https://raw.githubusercontent.com/$OWN/$B/$F | head -3    # works: the login is added
+curl -sSfL https://github.com/$OWN/raw/$B/$F | head -3               # works: redirected to raw.
+gh release download -R $OWN -p '*' -D /tmp/rel                       # works, if there is a release with an asset
+```
+
+If the two `curl` lines fail with 404 but `gh api repos/$OWN` works, GitHub does not take the login in the form walls sends it to `raw.`: write that down. To make a release for the test, on the host: `gh release create v0-test somefile -R $OWN`.
 
 For the headers gh sends, run one command with the debug output, and check that nothing fails and no answer reads `walls: ...`:
 
@@ -197,6 +206,7 @@ curl -sv https://gist.github.com/ 2>&1 | grep -E 'HTTP/|walls'          # 403
 ```bash
 git ls-remote https://github.com/$OTHER.git        # refused: outside github.read's scope, and the setting to change
 gh api repos/$OTHER --jq .full_name                # refused
+curl -sS https://raw.githubusercontent.com/$OTHER/HEAD/README.md   # refused
 gh repo view $OTHER                                # WORKS: GraphQL is not limited to the scope (documented)
 ```
 
@@ -227,7 +237,7 @@ In a new box: `git ls-remote https://github.com/$TAGS.git` works, and `git fetch
 
 ## 7. Box: the four download hosts (domain fronting)
 
-These four may stay on `network.allow` and are tunnelled, not read. Check that none of them can be used to reach the API:
+These four may stay on `network.allow`. `objects.` and `avatars.` are tunnelled, not read; `raw.` and `release-assets.` are read and filtered. Check that none of them can be used to reach the API:
 
 On the host:
 
@@ -247,7 +257,7 @@ for h in raw release-assets objects avatars; do
 done
 ```
 
-Expected: an error or an HTML page (certificate mismatch, 4xx, "unknown domain", "Site not found"). It must **not** be a JSON answer from the GitHub API (a `"login"`, or `"message": "Requires authentication"`). If it is, write it down at once: the plan then intercepts these hosts too. A `walls` refusal means the host was not on the list, and the test did not count.
+Expected for `raw` and `release-assets`: a line starting `walls:`. Expected for `objects` and `avatars`: an error or an HTML page (certificate mismatch, 4xx, "unknown domain", "Site not found"). It must **not** be a JSON answer from the GitHub API (a `"login"`, or `"message": "Requires authentication"`). If it is, write it down at once: the plan then intercepts these hosts too. For `objects` and `avatars`, a 403 from the proxy means the host was not on the list, and the test did not count.
 
 Afterwards, on the host: `for h in raw release-assets objects avatars; do walls net remove $h.githubusercontent.com; done`
 
@@ -280,6 +290,60 @@ grep -c . ~/.walls/net/relay.log
 Look for a refusal you did not expect among the reads of section 4. That would mean a header or a path that gh or git needs and the rules do not take.
 
 To switch it off again: `walls config set github.read off --global`.
+
+---
+
+## 10. `github.read = public`: no login
+
+On the host, for the test folder. The login must not matter, so hide it:
+
+```bash
+cd ~/ghtest
+walls config set github.read public              # says that boxes can fetch code from any public repository
+GH_CONFIG_DIR=/nonexistent walls                 # starts, without asking GitHub who you are
+```
+
+In the box:
+
+```bash
+OWN=munch-group/ghtest                           # the private repository again
+grep -A8 'GitHub, read-only' /walls/info/info.txt                             # "without a login"
+git clone --depth 1 https://github.com/cli/cli.git /tmp/p1                    # works
+curl -sSfL https://raw.githubusercontent.com/cli/cli/trunk/README.md | head -3                 # works
+curl -sSfL https://github.com/cli/cli/raw/trunk/README.md | head -3                            # works
+U=https://github.com/cli/cli/releases/download/v2.60.0/gh_2.60.0_checksums.txt
+curl -sSfL $U | head -2                                                       # works: a release asset
+curl -sSfL -r 0-99 https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh | head -2
+gh api repos/cli/cli --jq .full_name                                          # works
+gh api rate_limit --jq .rate                                                  # limit 60
+
+git ls-remote https://github.com/$OWN.git        # refused: no login is used, and names 'own' and 'list'
+gh repo view cli/cli                             # refused: needs a GitHub login
+gh api user                                      # refused: needs a GitHub login
+curl -sS https://release-assets.githubusercontent.com/x    # refused: start again from the github.com address
+git -C /tmp/p1 push origin HEAD:refs/heads/x     # refused
+```
+
+The programs that bring their own CA certificates or HTTP client (skip what is not installed):
+
+```bash
+pip download --no-deps -d /tmp/w git+https://github.com/pypa/sampleproject
+pip download --no-deps -d /tmp/w https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.7.1/en_core_web_sm-3.7.1-py3-none-any.whl
+python -c "import urllib.request as u; print(u.urlopen('$U').status)"         # 200
+NODE_USE_ENV_PROXY=1 node -e "fetch('$U').then(r => console.log(r.status))"   # 200 (Node 24, or 22.21 and later)
+conda search -c conda-forge zlib | tail -2       # conda with the relay's CA; needs the python preset's hosts
+```
+
+Claude Code itself should start and answer in this box as before.
+
+`public` counts with the relay only. On the host:
+
+```bash
+walls config set apptainer.network none
+walls -- env | grep -c SSL_CERT                  # the box starts; 0
+walls config unset apptainer.network
+walls config unset github.read
+```
 
 ---
 

@@ -105,8 +105,9 @@ DEFAULTS: Config = {
         "allow": [],
     },
     # Read-only GitHub through the relay (see walls.ghread).  read: "off",
-    # "own" (the login's own repositories) or "list" (those in repos, as
-    # owner/name or owner/*).  public: read public repositories outside that
+    # "public" (public repositories, without a login), "own" (the login's own
+    # repositories) or "list" (those in repos, as owner/name or owner/*).
+    # public, with own and list: read public repositories outside that
     # anonymously.  login: the GitHub account the token must belong to.
     # token_file: a token to use in place of gh's login (best a fine-grained,
     # read-only one).  gh: the gh that gives the login ("auto": the host PATH).
@@ -160,7 +161,7 @@ GLOBAL_ONLY_KEYS = {"paths.home", "paths.work", "paths.images", "slurm.bin_dir",
 AUTO_KEYS = {"slurm.user_max_jobs": "slurm.max_jobs",
              "slurm.user_max_submissions_per_day": "slurm.max_submissions_per_day"}
 #: Keys that take one of a few words, with the words.
-CHOICES = {"apptainer.network": ("host", "none", "relay"), "github.read": ("off", "own", "list")}
+CHOICES = {"apptainer.network": ("host", "none", "relay"), "github.read": ("off", "public", "own", "list")}
 #: List keys where a folder's list replaces the global one instead of adding
 #: to it (an allowlist must be narrowable per folder).
 REPLACE_LIST_KEYS = {"slurm.partitions", "github.repos"}

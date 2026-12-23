@@ -80,6 +80,19 @@ def _network(old: Any, new: Any) -> Optional[str]:
             if new == "host" else "boxes reach the hosts on the list")
 
 
+def _github_read(old: Any, new: Any) -> Optional[str]:
+    """A change of ``github.read``: every mode reads something the others do not."""
+    if new == old or new == "off":
+        return None
+    if new == "public":
+        return ("boxes can fetch and install code from any public GitHub repository" if old == "off" else
+                "boxes can fetch and install code from any public GitHub repository, not only yours or those listed")
+    login = "with your GitHub login, and gh then reads whatever that login can, private repositories included"
+    if new == "own":
+        return "boxes can read all repositories of your account, " + login
+    return "boxes can read the repositories in github.repos, an organization's among them, " + login
+
+
 @dataclass(frozen=True)
 class Setting:
     """One setting, for a reader."""
@@ -127,14 +140,13 @@ SETTINGS: Dict[str, Setting] = {
         "network", _when_added("boxes can reach the new hosts, and send data there")),
     "github.read": Setting(
         "Read-only GitHub for boxes",
-        "Counts with apptainer.network = relay. own: git fetch and gh reads of the repositories under your "
+        "Counts with apptainer.network = relay. public: git fetch and downloads of any public repository, "
+        "without a login. own: git fetch, downloads and gh reads of the repositories under your "
         "own account (not an organization's), with the gh login of this machine, which the box never holds; "
         "list: of those in github.repos instead. Writing "
         "to GitHub is refused. gh's GraphQL reads reach whatever the login can read. No GitHub host may "
         "then be on network.allow.",
-        "network", lambda old, new: ("boxes can read your GitHub repositories" if old == "off" and new != "off"
-                                     else ("boxes can read all repositories of your account"
-                                           if (old, new) == ("list", "own") else None)), menu=False),
+        "network", _github_read, menu=False),
     "github.repos": Setting(
         "The repositories boxes read on GitHub",
         "With github.read = list: owner/name or owner/* entries (owner/*: all of an account or "
@@ -142,7 +154,7 @@ SETTINGS: Dict[str, Setting] = {
         "network", _when_added("boxes can read the added repositories"), menu=False),
     "github.public": Setting(
         "Public GitHub repositories outside the list",
-        "With github.read on: true lets boxes fetch and download any public repository, without your "
+        "With github.read = own or list: true lets boxes fetch and download any public repository, without your "
         "login. That is code from strangers.",
         "network", _when_on("boxes can fetch and install code from any public GitHub repository"), menu=False),
     "github.login": Setting(

@@ -732,7 +732,7 @@ def build_command(
         handed.update(R.BOX_ENV)
     from . import ghread
 
-    if ghread.enabled(cfg) and not job:
+    if ghread.in_force(cfg) and not job:
         # Nothing the box sees may hold the GitHub login, no variable passed in may carry a token
         # or another CA, and no GitHub host may be tunnelled past the filter.
         try:
@@ -751,6 +751,8 @@ def build_command(
 
     logins = sorted(name for name, value in environ.items() if hostenv.holds_login(name, value))
     listed = PRESETS.normal(cfg.get("network", {}).get("allow", []))
+    reads_github = relayed and ghread.in_force(cfg) and not job
+    filtered = {f"{h}:443" for h in ghread.INTERCEPTED} if reads_github else set()
     facts = INFO.Facts(
         folder=str(cwd), folder_in_box=work_at,
         rw=[p for p, mode in modes.items() if mode == "rw" and (p != str(cwd) or work_at != str(cwd))],
@@ -760,11 +762,11 @@ def build_command(
         ro=[p for p, mode in modes.items() if mode == "ro"],
         home_in_box=box_home, own_home=bool(cfg["paths"].get("own_home")),
         network="none" if job and no_network else network,
-        allow=listed if network == "relay" and not job else [],
+        allow=[e for e in listed if e not in filtered] if network == "relay" and not job else [],
         presets=[(name, preset.label) for name, preset in PRESETS.PRESETS.items()
-                 if PRESETS.state(name, listed) != "all" and not (name == "github" and ghread.enabled(cfg))]
+                 if PRESETS.state(name, listed) != "all" and not (name == "github" and ghread.in_force(cfg))]
         if network == "relay" and not job else [],
-        github=cfg["github"]["read"] if relayed and ghread.enabled(cfg) and not job else "",
+        github=cfg["github"]["read"] if reads_github else "",
         github_repos=list(cfg["github"]["repos"]) if cfg["github"]["read"] == "list" else [],
         github_public=bool(cfg["github"]["public"]),
         slurm=bool(slurm_bin) and not job, job=job,

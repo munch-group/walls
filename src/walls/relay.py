@@ -304,7 +304,8 @@ def log_path() -> Path:
 
 
 #: The hosts read and filtered when ``github.read`` is on (`walls.ghread.INTERCEPTED`).
-_GITHUB_HOSTS = ("github.com", "api.github.com", "codeload.github.com")
+_GITHUB_HOSTS = ("github.com", "api.github.com", "codeload.github.com", "raw.githubusercontent.com",
+                 "release-assets.githubusercontent.com")
 
 #: The reason of the refusal that allowing a target would end (the others are not about the list).
 NOT_LISTED = "not on the list (network.allow)"

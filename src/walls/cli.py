@@ -777,7 +777,7 @@ def _net_summary(entries: Sequence[dict]) -> List[str]:
     from . import relay as R
 
     _network, allow = _net_state()
-    reads_github = G.enabled(_cfg(os.getcwd()))
+    reads_github = G.in_force(_cfg(os.getcwd()))
     intercepted = {f"{h}:443" for h in G.INTERCEPTED}
     read_only = sum(1 for e in entries if e.get("target") in intercepted and e.get("status") == 403
                     and e.get("reason") != R.NOT_LISTED)
@@ -806,7 +806,9 @@ def _net_summary(entries: Sequence[dict]) -> List[str]:
         host = target.rpartition(":")[0]
         if reads_github and target not in allow:
             if G.family(host):
-                said, preset = "GitHub: may not be on the list while github.read is on", None
+                said, preset = ("GitHub: read with github.read, and may not be on the list while it is on", None)
+            elif host in G.INTERCEPTED:
+                said, preset = "GitHub: read with github.read, and need not be on the list while it is on", None
             elif host in G.EXEMPT:
                 said, preset = "a download host of GitHub: may be on the list by itself with github.read on", None
         where = targets[target]
@@ -1709,9 +1711,11 @@ def _github_settings(cfg: C.Config, probe: Any, apptainer: str) -> Optional[Dict
     from . import ghread
     from . import walled as W
 
-    if not ghread.enabled(cfg):
+    if not ghread.in_force(cfg):
         return None
     gh_cfg = cfg["github"]
+    if gh_cfg["read"] == "public":          # no login: nothing to look up, and nothing in the relay's memory to keep
+        return {"mode": "public"}
     environ = dict(os.environ)
     writable = [str(probe.cwd)] + [m for m, mode in probe.mounts.items() if mode == "rw"]
     settings: Dict[str, Any] = {"mode": gh_cfg["read"], "repos": list(gh_cfg["repos"]),
@@ -2090,8 +2094,17 @@ def config_set(key: str, values: Sequence[str], global_: bool, folder: Optional[
     except C.ConfigError as exc:
         _fail(str(exc))
     _check_setting(key, values)
+    before = _cfg(folder)
     _edit(C.set_value, folder, key, value)
     click.echo(f"{key}{_where(folder)} = {value!r}")
+    if key == "github.read":
+        from . import settings as S
+
+        gives = S.loosens(key, before["github"]["read"], value)
+        if gives:
+            click.echo(f"From the next start on, {gives}."
+                       + ("" if before["apptainer"].get("network", "host") == "relay" else
+                          " It works with apptainer.network = relay only, which is not set."))
     if key == "apptainer.network" and value == "relay":
         allowed = _cfg(folder).get("network", {}).get("allow", [])
         click.echo("From the next start on, a box has no network but the hosts in network.allow"

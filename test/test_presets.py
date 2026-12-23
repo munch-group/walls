@@ -186,7 +186,21 @@ def test_the_summary_does_not_offer_github_while_it_is_read_only(env: dict) -> N
     assert "walls net allow github" not in out and "walls net allow python " in out
     said = {ln.split()[0]: ln for ln in out.splitlines() if ln.startswith("  ")}
     assert "may not be on the list" in said["github.com:443"] and "may not be on the list" in said["gist.github.com:443"]
-    assert "by itself" in said["raw.githubusercontent.com:443"] and "refused 1 request(s)" in out
+    assert "need not be on the list" in said["raw.githubusercontent.com:443"] and "refused 1 request(s)" in out
+
+
+def test_a_change_of_the_mode_says_what_it_gives(env: dict) -> None:
+    from walls import settings as S
+
+    modes = ("public", "own", "list")
+    assert all(S.loosens("github.read", a, b) for a in ("off", *modes) for b in modes if a != b)
+    assert not any(S.loosens("github.read", a, "off") or S.loosens("github.read", a, a) for a in ("off", *modes))
+    said = " ".join(run("config", "set", "github.read", "public").output.split())
+    assert "code from any public GitHub repository" in said and "relay only, which is not set" in said
+    run("config", "set", "apptainer.network", "relay")
+    said = " ".join(run("config", "set", "github.read", "list").output.split())
+    assert "with your GitHub login" in said and "not set" not in said
+    assert "From the next start on" not in run("config", "set", "github.read", "off").output
 
 
 # --- walls setup: how much of the network ------------------------------------------

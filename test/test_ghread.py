@@ -24,6 +24,7 @@ from walls import ghread as G
 OWN = G.Scope("own", "Alice")
 LISTED = G.Scope("list", "alice", ["lab/*", "bob/tool"])
 PUBLIC = G.Scope("own", "alice", public=True)
+NOLOGIN = G.Scope("public", "", public=True)
 
 
 # --- scope and rules ---------------------------------------------------------
@@ -89,6 +90,40 @@ def test_a_repository_outside_the_scope_names_the_setting() -> None:
     assert "organization" in own and "github.read list" in own and "'alice/*'" in own
     listed = refusal(G.Scope("list", "alice", ["lab/other"]))
     assert "not in github.repos" in listed and "github.read list" not in listed
+
+
+def test_raw_files_and_the_short_download_addresses_follow_the_scope() -> None:
+    for host, path in ((G.RAW, "/alice/x/main/README.md"), (G.RAW, "/alice/x/refs/heads/a/b/dir/f%20g.txt"),
+                       ("github.com", "/alice/x/raw/main/f"), ("github.com", "/alice/x/releases/latest/download/x.sh")):
+        for method in ("GET", "HEAD"):
+            assert G.decide(host, method, path, "", OWN) == G.Decision(True), path
+            assert G.decide(host, method, path.replace("alice", "stranger"), "", PUBLIC) == G.Decision(False)
+            with pytest.raises(G.Refusal, match="outside github.read's scope"):
+                G.decide(host, method, path.replace("alice", "stranger"), "", OWN)
+        with pytest.raises(G.Refusal):
+            G.decide(host, "POST", path, "", OWN)
+    for path in ("/", "/alice", "/alice/x", "/alice/x/"):
+        with pytest.raises(G.Refusal, match="only files of a repository"):
+            G.decide(G.RAW, "GET", path, "", OWN)
+
+
+def test_public_reads_what_anyone_can_and_never_with_a_token() -> None:
+    for host, method, path, query in (
+            ("github.com", "GET", "/alice/x/info/refs", "service=git-upload-pack"),
+            ("github.com", "POST", "/alice/x/git-upload-pack", ""), ("github.com", "GET", "/alice/x/archive/m.zip", ""),
+            ("github.com", "GET", "/alice/x/releases/download/v1/f", ""), ("codeload.github.com", "GET", "/alice/x/zip/m", ""),
+            (G.RAW, "GET", "/alice/x/main/f", ""), ("api.github.com", "GET", "/repos/alice/x/releases", ""),
+            ("api.github.com", "GET", "/rate_limit", ""), ("api.github.com", "GET", "/meta", "")):
+        assert not G.decide(host, method, path, query, NOLOGIN).token, path
+    for method, path in (("POST", "/graphql"), ("GET", "/user")):
+        with pytest.raises(G.Refusal, match="needs a GitHub login.*'own' or 'list'"):
+            G.decide("api.github.com", method, path, "", NOLOGIN)
+    for host, method, path in (("api.github.com", "POST", "/repos/alice/x/issues"), ("github.com", "GET", "/alice/x"),
+                               ("github.com", "POST", "/alice/x/git-receive-pack"), ("api.github.com", "GET", "/users/alice")):
+        with pytest.raises(G.Refusal):
+            G.decide(host, method, path, "", NOLOGIN)
+    status, why = G.explain("github.com", "/alice/x/info/refs", 401, False, NOLOGIN) or (0, "")
+    assert status == 403 and "uses no login" in why and "'own'" in why and "github.public" not in why
 
 
 def test_the_api_reads_only() -> None:
@@ -285,6 +320,66 @@ def test_read_only_github_needs_the_relay() -> None:
         G.check_box(c, {}, [], [], [])
 
 
+def test_public_has_no_login_to_protect_and_counts_with_the_relay_only(tmp_path: Path,
+                                                                       monkeypatch: pytest.MonkeyPatch) -> None:
+    c = cfg(read="public", token_file="/nowhere/token")
+    seen = [str(tmp_path)]
+    G.check_box(c, {"HOME": str(tmp_path)}, seen, [], [])                 # the login may be in sight, the token file missing
+    assert G.in_force(c)
+    with pytest.raises(G.SetupError, match="network.allow has github.com:443"):
+        G.check_box(c, {}, [], [], ["github.com:443"])
+    with pytest.raises(G.SetupError, match="SSL_CERT_FILE"):
+        G.check_box(c, {}, [], ["SSL_CERT_FILE"], [])
+    monkeypatch.setattr(G, "OPENSSL", "/nowhere/openssl")
+    for read in ("public", "own"):
+        with pytest.raises(G.SetupError, match="/nowhere/openssl is not on this host"):
+            G.check_box(cfg(read=read), {"HOME": "/nowhere"}, [], [], [])
+    for network in ("host", "none"):
+        c["apptainer"]["network"] = network
+        assert G.enabled(c) and not G.in_force(c)
+        G.check_box(c, {}, [], ["SSL_CERT_FILE"], ["github.com:443"])     # it does not count: nothing is refused
+
+
+def test_public_starts_without_gh_a_token_or_a_question_to_github(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from walls import cli
+
+    def never(*args, **kw):
+        raise AssertionError("called")
+
+    for name in ("read_token", "fetch_login", "resolve_gh"):
+        monkeypatch.setattr(G, name, never)
+    settings = cli._github_settings(cfg(read="public"), None, "apptainer")
+    assert settings == {"mode": "public"}
+    (tmp_path / "run").mkdir()
+    gh = G.setup(settings, tmp_path, never, lambda *a: None)
+    assert gh.token == "" and gh.scope == NOLOGIN and (tmp_path / "run" / G.CA_NAME).exists()
+
+
+def test_the_relay_filters_the_hosts_the_certificate_names_also_when_they_are_listed() -> None:
+    from walls import relay as R
+
+    assert R._GITHUB_HOSTS == G.INTERCEPTED
+    seen: List[str] = []
+
+    class Filter:
+        def handle(self, conn: socket.socket, host: str) -> None:
+            seen.append(host)
+
+    relay = R.Relay([f"{G.RAW}:443", f"{G.ASSETS}:443"], None, "", [], log=None)
+    relay.github = Filter()  # type: ignore[assignment]
+    relay.connect = lambda host, port: pytest.fail("tunnelled")  # type: ignore[method-assign,assignment]
+    for host in (G.RAW, G.ASSETS):
+        box, relay_end = socket.socketpair()
+        relay._slots.acquire()
+        t = threading.Thread(target=relay._handle, args=(relay_end,), daemon=True)
+        t.start()
+        box.sendall(f"CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n".encode())
+        assert box.recv(1000).startswith(b"HTTP/1.1 200")
+        t.join(5)
+        box.close()
+    assert seen == [G.RAW, G.ASSETS]
+
+
 def test_the_box_environment_rewrites_ssh_remotes() -> None:
     env = G.box_env("/walls/net/run")
     assert env["GH_TOKEN"] == G.DUMMY_TOKEN and env["GIT_TERMINAL_PROMPT"] == "0"
@@ -330,7 +425,7 @@ def pki(tmp_path_factory) -> Tuple[Path, ssl.SSLContext, ssl.SSLContext]:
     up.mkdir()
     subprocess.run([G.OPENSSL, "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
                     "-nodes", "-keyout", "k.pem", "-out", "c.pem", "-days", "2", "-subj", "/CN=github.com",
-                    "-addext", "subjectAltName=DNS:github.com,DNS:api.github.com,DNS:codeload.github.com"],
+                    "-addext", "subjectAltName=" + ",".join(f"DNS:{h}" for h in G.INTERCEPTED)],
                    cwd=up, check=True, capture_output=True, env={})
     github_side = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     github_side.load_cert_chain(str(up / "c.pem"), str(up / "k.pem"))
@@ -496,6 +591,107 @@ def test_a_private_repository_asked_for_without_the_login_says_so(pki) -> None:
     assert ask("api.github.com", b"/repos/alice/x/pulls/9", b"404 Not Found").endswith(b"no")
 
 
+SIGNED = ("/github-production-release-asset/42/ab-cd?sp=r&sig=a%2Fb%3D&rscd=attachment%3B+filename%3Dx%2Etgz&jwt=e.y")
+
+
+class Session:
+    """Several connections of one box: one `GitHub`, with an answer of its own for each request."""
+
+    def __init__(self, pki, scope: G.Scope, token: str = "gho_SECRETTOKEN") -> None:
+        self.pki, self.fake, self.notes = pki, FakeGitHub(pki[2][0]), []  # type: ignore[var-annotated]
+        self.gh = G.GitHub(scope, token, pki[1], self.fake.connect, client=pki[2][1],
+                           note=lambda *a: self.notes.append(a))
+
+    def ask(self, host: str, target: str, answer: bytes = b"", method: str = "GET", more: str = "") -> bytes:
+        self.fake.response = answer or b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"
+        box, relay_end = socket.socketpair()
+        t = threading.Thread(target=self.gh.handle, args=(relay_end, host), daemon=True)
+        t.start()
+        ctx = ssl.create_default_context(cafile=str(self.pki[0] / "run" / G.BUNDLE_NAME))
+        out = b""
+        with ctx.wrap_socket(box, server_hostname=host) as tls:
+            tls.sendall(f"{method} {target} HTTP/1.1\r\nHost: {host}\r\n{more}\r\n".encode())
+            while chunk := tls.recv(65536):
+                out += chunk
+        t.join(5)
+        return out
+
+
+def redirect(target: str, host: str = G.ASSETS) -> bytes:
+    return f"HTTP/1.1 302 Found\r\nLocation: https://{host}{target}\r\nContent-Length: 0\r\n\r\n".encode()
+
+
+@pytest.mark.parametrize("host,path", [("github.com", "/alice/x/releases/download/v1/x.tgz"),
+                                       ("api.github.com", "/repos/alice/x/releases/assets/42")])
+def test_a_release_asset_is_read_from_the_address_github_gave_and_no_other(pki, host: str, path: str) -> None:
+    s = Session(pki, OWN)
+    out = s.ask(G.ASSETS, SIGNED)                                       # not redirected to it yet
+    assert out.startswith(b"HTTP/1.1 403 ") and b"Start again from the github.com address" in out and not s.fake.seen
+    assert "sig=" not in str(s.notes) and "/github-production-release-asset/42/ab-cd" in str(s.notes)
+    assert SIGNED.encode() in s.ask(host, path, redirect(SIGNED))
+    # as it is, and with the encodings as other programs write them; each time GitHub's own text is sent on
+    for target in (SIGNED, SIGNED.replace("%2F", "%2f").replace("%2E", "."), SIGNED.replace("-", "%2D")):
+        assert s.ask(G.ASSETS, target, more="Range: bytes=5-\r\nIf-Range: \"e\"\r\n").endswith(b"hello")
+        sent = s.fake.seen[-1]
+        assert sent.startswith(f"GET {SIGNED} HTTP/1.1\r\nHost: {G.ASSETS}\r\n".encode())
+        assert b"authorization" not in sent.lower() and b"range: bytes=5-" in sent and b'if-range: "e"' in sent
+    n = len(s.fake.seen)
+    for target in (SIGNED[:-1] + "z", SIGNED + "&x=1", SIGNED.partition("?")[0], SIGNED.replace("%2F", "/")):
+        assert s.ask(G.ASSETS, target).startswith(b"HTTP/1.1 403 "), target
+    assert s.ask(G.ASSETS, SIGNED, method="PUT").startswith(b"HTTP/1.1 403 ") and len(s.fake.seen) == n
+    # an address that has expired: what to do, and not a repository named by mistake
+    out = s.ask(G.ASSETS, SIGNED, b"HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\n\r\nno")
+    assert b"has expired" in out and b"github.repos" not in out and "sig=" not in str(s.notes)
+
+
+def test_only_a_release_teaches_the_relay_an_address(pki) -> None:
+    s = Session(pki, OWN)
+    s.ask("github.com", "/stranger/x/releases/download/v1/f", redirect(SIGNED))         # refused: never asked
+    s.ask("github.com", "/alice/x/raw/main/f", redirect(SIGNED))                        # not a release
+    s.ask("api.github.com", "/repos/alice/x/contents/f", redirect(SIGNED))
+    s.ask("github.com", "/alice/x/releases/download/v1/f", redirect(SIGNED, "evil.example"))
+    s.ask("github.com", "/alice/x/releases/download/v1/f", redirect("/x", G.ASSETS + "@evil.example"))
+    s.ask("github.com", "/alice/x/releases/download/v1/f", redirect(SIGNED).replace(b"302 Found", b"200 OK"))
+    s.ask("github.com", "/alice/x/releases/download/v1/f",
+          redirect(SIGNED).replace(b"Content-Length", b"Location: https://x.example/\r\nContent-Length"))
+    assert not s.gh.assets._known
+
+
+def test_the_oldest_address_is_forgotten_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(G, "MAX_ASSETS", 2)
+    known = G.Assets()
+    for name in ("a", "b", "a", "c"):                                   # a is given anew: b is the oldest then
+        known.learn("github.com", "/alice/x/releases/download/v1/f", redirect("/" + name).split(b"\r\n\r\n")[0])
+    assert known.find("/a") == "/a" and known.find("/c") == "/c"
+    with pytest.raises(G.Refusal):
+        known.find("/b")
+
+
+def test_a_raw_file_has_the_login_only_in_the_scope_and_no_query(pki) -> None:
+    s = Session(pki, PUBLIC)
+    assert s.ask(G.RAW, "/alice/x/main/f?token=OTHER").endswith(b"hello")
+    assert s.fake.seen[-1].startswith(b"GET /alice/x/main/f HTTP/1.1\r\nHost: raw.githubusercontent.com\r\n")
+    assert b"Authorization: token gho_SECRETTOKEN" in s.fake.seen[-1] and b"OTHER" not in s.fake.seen[-1]
+    s.ask(G.RAW, "/stranger/x/main/f")
+    assert b"authorization" not in s.fake.seen[-1].lower()
+    out = s.ask(G.RAW, "/stranger/x/main/f", b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\n\r\nno")
+    assert out.startswith(b"HTTP/1.1 404 ") and b"without the login" in out and b"github.repos stranger/x'" in out
+
+
+def test_public_sends_no_token_on_any_host(pki) -> None:
+    s = Session(pki, NOLOGIN, token="")
+    for host, target in (("github.com", "/alice/x/info/refs?service=git-upload-pack"), ("api.github.com", "/repos/alice/x"),
+                         ("api.github.com", "/rate_limit"), ("codeload.github.com", "/alice/x/zip/main"),
+                         (G.RAW, "/alice/x/main/f")):
+        assert s.ask(host, target, more="Authorization: token mine\r\n").endswith(b"hello"), target
+        assert b"authorization" not in s.fake.seen[-1].lower() and b"mine" not in s.fake.seen[-1]
+    n = len(s.fake.seen)
+    out = s.ask("api.github.com", "/user")
+    assert out.startswith(b"HTTP/1.1 403 ") and b"needs a GitHub login" in out and len(s.fake.seen) == n
+    s.gh.scope = OWN                                                    # were a rule ever to ask for the login
+    assert b"there is none" in s.ask("api.github.com", "/repos/alice/x") and len(s.fake.seen) == n
+
+
 def test_a_refusal_is_json_for_the_api_and_text_for_git() -> None:
     def sent(host: str) -> Tuple[bytes, bytes]:
         a, b = socket.socketpair()
@@ -520,3 +716,6 @@ def test_the_box_is_told_what_github_allows() -> None:
     assert "Other repositories are refused" in text and text.isascii()
     assert "GitHub, read-only" not in I.render(I.Facts(**base))
     assert "Other public repositories are read" in I.render(I.Facts(**base, github="own", github_public=True))
+    text = I.render(I.Facts(**base, github="public"))
+    assert "without a login" in text and "user's login" not in text and "Everything that writes is refused" in text
+    assert text.isascii()
