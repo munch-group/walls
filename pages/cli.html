@@ -366,6 +366,11 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 <pre class="text"><code>Network:
   apptainer.network                   How much of the network a box has  (host or none or relay)
   network.allow                       The hosts a box can reach
+  github.read                         Read-only GitHub for boxes  (off or public or own or list)
+  github.repos                        The repositories boxes read on GitHub
+  github.public                       Public GitHub repositories outside the list
+  github.login                        The GitHub account of the login  (global)
+  github.token_file                   A GitHub token for boxes to read with  (global)
 Folders:
   mounts.ro                           More folders a box can read
   mounts.rw                           More folders a box can write
@@ -394,12 +399,14 @@ The shell in a box:
   shell.prompt                        The prompt in a box
   shell.prompt_prefix                 What marks the prompt of a box
   shell.env_pass                      Environment variables a box gets
+  git.identity                        Your name and email for commits in a box
 Image and Claude Code:
   image.default                       The image boxes start from
   image.source                        Where the first image comes from
   image.source_name                   The name the first image is kept under
   claude.instructions                 Tell Claude that it is in a box
 Checks of walls, and where it keeps its files:
+  github.gh                           The gh program that gives the login  (global)
   slurm.allow_shared_pid              Slurm in a box that shares the machine's processes
   apptainer.private_pid               A process list of its own for a box
   apptainer.binary                    The apptainer program
@@ -572,13 +579,13 @@ Checks of walls, and where it keeps its files:
 </section>
 <section id="walls-config-set" class="level4">
 <h4 class="anchored" data-anchor-id="walls-config-set"><code>walls config set</code></h4>
-<pre class="console"><code>walls config set [OPTIONS] KEY VALUES...</code></pre>
+<pre class="console"><code>walls config set [OPTIONS] KEY [VALUES]...</code></pre>
 <p>Set KEY to VALUES (lists take several values and replace the list).</p>
 <pre class="text"><code>Examples:
   walls config set path.mount_host_path false
   walls config set mounts.ro /data/ref /data/db --folder ~/proj
   walls config set shell.import_aliases true --global</code></pre>
-<p>Takes <code>KEY</code> and <code>VALUES...</code>.</p>
+<p>Takes <code>KEY</code> and <code>[VALUES]...</code>.</p>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 50%">
@@ -592,10 +599,14 @@ Checks of walls, and where it keeps its files:
 </thead>
 <tbody>
 <tr class="odd">
+<td><code>--empty</code></td>
+<td>Set a list to no entries, in place of VALUES.</td>
+</tr>
+<tr class="even">
 <td><code>--global</code></td>
 <td>Apply globally instead of to the current folder.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>--folder DIR</code></td>
 <td>Apply to the folder DIR instead of the current folder.</td>
 </tr>

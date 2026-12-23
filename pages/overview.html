@@ -209,6 +209,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#shell-in-a-box" id="toc-shell-in-a-box" class="nav-link" data-scroll-target="#shell-in-a-box">Shell in a box</a></li>
   <li><a href="#walled-git-repos" id="toc-walled-git-repos" class="nav-link" data-scroll-target="#walled-git-repos">Walled git repos</a>
   <ul class="collapse">
+  <li><a href="#your-name-and-email-in-commits" id="toc-your-name-and-email-in-commits" class="nav-link" data-scroll-target="#your-name-and-email-in-commits">Your name and email in commits</a></li>
   <li><a href="#submodules" id="toc-submodules" class="nav-link" data-scroll-target="#submodules">Submodules</a></li>
   </ul></li>
   <li><a href="#the-permissions-menu" id="toc-the-permissions-menu" class="nav-link" data-scroll-target="#the-permissions-menu">The permissions menu</a></li>
@@ -370,6 +371,25 @@ the box wrote in .git/config and .git/hooks.
   to run it all the same:        command git pull ...</code></pre>
 <p><code>git status</code>, <code>log</code>, <code>diff</code>, <code>show</code>, <code>blame</code> and plain <code>branch</code>, <code>tag</code> and <code>remote</code> still work there; they are run with hooks, the file-system monitor, the repository’s own pager and editor, external diff programs and signature checks switched off. In every other folder git is as before. This is a help against a slip and not a wall: the function is there only in interactive bash (not in scripts, editors or other shells), <code>command git</code> goes past it, and a filter that <code>.gitattributes</code> names is still run by <code>git status</code> and <code>git diff</code>.</p>
 <p>To push somewhere else from then on, run <code>walls push --setup NEW-URL</code> again. walls names the address the folder pushes to now and asks before it changes it. The next push is compared with the new repository alone. The same goes for a submodule (<code>--setup NEW-URL --submodule PATH</code>).</p>
+<section id="your-name-and-email-in-commits" class="level3">
+<h3 class="anchored" data-anchor-id="your-name-and-email-in-commits">Your name and email in commits</h3>
+<p>Your <code>~/.gitconfig</code> is not in a box, because it can name programs and logins. walls reads two values from it when a box starts, <code>user.name</code> and <code>user.email</code>, and gives only these to git in the box and in the boxes of its Slurm jobs. A name or email set in the project (<code>git config user.name ...</code>) or in the box home comes first. <code>walls doctor</code> shows what commits are made as, or why nothing is handed over:</p>
+<ul>
+<li>one of the two is not set in your git settings: set both with <code>git config --global</code>;</li>
+<li>your git settings use <code>includeIf</code>: you may use different identities for different folders, and walls does not guess. Set the right one in the project;</li>
+<li>git could not read your settings: a box then starts with a warning.</li>
+</ul>
+<p>Good to know:</p>
+<ul>
+<li>Commits that Claude makes carry your name, and walls adds nothing that marks them as Claude’s.</li>
+<li>Claude can see your name and email, and a box with a network can send them out. <code>walls config set git.identity false --global</code> turns this off.</li>
+<li>A project that sets only a name gets your email with it.</li>
+<li><code>GIT_AUTHOR_NAME</code>, <code>GIT_AUTHOR_EMAIL</code> and the two <code>GIT_COMMITTER_</code> variables come before every name, also one set in the project. If you put them on <code>shell.env_pass</code> earlier, take them off; <code>walls doctor</code> names them.</li>
+<li>Commits are not signed.</li>
+<li>Git in the box has to be 2.32 or newer; an older one asks for a name as before. The system-wide settings of a git from conda or pixi are not read in a box (those in the image’s <code>/etc/gitconfig</code> are).</li>
+<li>An older walls refuses the settings file once <code>git.identity</code> is in it: run <code>walls config unset git.identity</code> (with <code>--global</code> if you set it there) before you go back to one.</li>
+</ul>
+</section>
 <section id="submodules" class="level3">
 <h3 class="anchored" data-anchor-id="submodules">Submodules</h3>
 <p>A branch records one commit for each submodule. When that commit was made in the box, it has to reach the submodule’s own repository too, or nobody else can check the branch out. Tell walls once where each submodule of yours is pushed, in the top folder of the main repository:</p>
