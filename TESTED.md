@@ -1190,7 +1190,7 @@ submission would be; `sbatch --wait` returning a job's own exit code 76.
 *The claim file:* a 16-task array on four nodes (all tasks ran, one claim
 `started <array job id>`, no temporary file left); `link()` raced between
 the front end and two compute nodes on 1500 folders in five runs
-(`e2e/race.py` in the test worktree: each folder had exactly one winner and
+(`race.py`, since 2026-12-23 in `test/cluster` with `race.sh`: each folder had exactly one winner and
 its text, with all three winning some); a pending job whose folder was given
 `abandoned` by hand started when its dependency ended, printed the one line,
 exited 1 (`FAILED 1:0`) and wrote nothing, and a job waiting for it with
