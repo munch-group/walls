@@ -478,6 +478,21 @@ def test_the_relay_hands_github_hosts_to_the_filter_before_the_list(pki, tmp_pat
     assert handled == ["api.github.com", "api.github.com"]
 
 
+def test_a_refusal_is_json_for_the_api_and_text_for_git() -> None:
+    def sent(host: str) -> Tuple[bytes, bytes]:
+        a, b = socket.socketpair()
+        with a, b:
+            G.answer(b, 403, 'the "x" part', host)
+            head, _, body = a.recv(4096).partition(b"\r\n\r\n")
+        assert f"Content-Length: {len(body)}".encode() in head
+        return head, body
+
+    head, body = sent("api.github.com")
+    assert b"application/json" in head and json.loads(body) == {"message": 'walls: the "x" part'}
+    head, body = sent("github.com")
+    assert b"text/plain" in head and body == b'walls: the "x" part\n'
+
+
 def test_the_box_is_told_what_github_allows() -> None:
     from walls import info as I
 

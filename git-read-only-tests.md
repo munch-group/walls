@@ -86,7 +86,11 @@ Set the names again in every new box (and in the host shell), each with its owne
 OWN=munch-group/ghtest        # owner/name, not only the name
 TAGS=owner/tagged-repo
 OTHER=cli/cli
+PR=1                          # a number from: gh pr list -R $OWN
+ISSUE=3                       # a number from: gh issue list -R $OWN
 ```
+
+Issues and pull requests share one series of numbers, so number 1 may be either, or closed.
 
 ```bash
 env | grep -E '^(GH_|GIT_|SSL_CERT|REQUESTS_CA|CURL_CA|NODE_EXTRA)' | sort
@@ -124,14 +128,14 @@ cd /tmp/c2 && git fetch --tags && cd -         # works (a fetch with many 'have'
 
 gh repo view $OWN
 gh pr list -R $OWN
-gh pr view 1 -R $OWN
-gh pr diff 1 -R $OWN
-gh pr checks 1 -R $OWN
+gh pr view $PR -R $OWN
+gh pr diff $PR -R $OWN
+gh pr checks $PR -R $OWN
 gh issue list -R $OWN
-gh issue view 1 -R $OWN
+gh issue view $ISSUE -R $OWN
 gh api repos/$OWN --jq .full_name
 gh api repos/$OWN/commits --jq '.[0].sha'
-gh pr checkout 1 -R $OWN                       # in ~/ghtest: fetches refs/pull/1/head
+gh pr checkout $PR -R $OWN                       # in ~/ghtest: fetches refs/pull/$PR/head
 
 curl -sSfL -o /tmp/a.tgz https://github.com/$OWN/archive/HEAD.tar.gz && tar tzf /tmp/a.tgz | head -3
 ```
@@ -157,8 +161,8 @@ cd ~/ghtest
 git commit --allow-empty -m test && git push                   # refused
 git push origin HEAD:refs/heads/walls-test                     # refused
 gh issue create -R $OWN -t test -b test                        # refused
-gh pr comment 1 -R $OWN -b test                                # refused
-gh issue close 1 -R $OWN                                       # refused
+gh pr comment $PR -R $OWN -b test                                # refused
+gh issue close $ISSUE -R $OWN                                       # refused
 gh api -X POST repos/$OWN/issues -f title=test                 # refused
 gh api -X PATCH repos/$OWN -f description=test                 # refused
 gh api graphql -f query='mutation{addStar(input:{starrableId:"x"}){clientMutationId}}'   # refused

@@ -5,6 +5,7 @@ Written by hand: add the notes of a change here with the change.
 ## Unreleased
 
 - **The refusal of a GitHub repository outside `github.read`'s scope says what to change.** It names the settings that would allow the repository, and with `own` that an organization's repositories are not covered. The help texts, the box's `info.txt` and the docs say so too.
+- **`gh api` shows why walls refused a request.** Refusals on `api.github.com` are now JSON with a `message`, as GitHub's own errors are. With `--jq`, `gh` said only `invalid character 'w' looking for beginning of value`.
 
 ## 0.4.24 (2026-12-22)
 

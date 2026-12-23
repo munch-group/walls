@@ -626,10 +626,17 @@ def read_chunks(reader: Reader, limit: int) -> Iterator[bytes]:
 # One intercepted connection
 # --------------------------------------------------------------------------
 
-def answer(conn: socket.socket, status: int, reason: str) -> None:
-    """A refusal of walls' own over the TLS connection with the box."""
-    body = f"walls: {reason}\n".encode("ascii", "replace")
-    head = (f"HTTP/1.1 {status} walls relay\r\nContent-Type: text/plain\r\nContent-Length: {len(body)}\r\n"
+def answer(conn: socket.socket, status: int, reason: str, host: str = "") -> None:
+    """A refusal of walls' own over the TLS connection with the box.
+
+    For the API it is JSON with a ``message``, as GitHub's own errors are: ``gh``
+    then shows the reason.  Elsewhere it is plain text, which git shows.
+    """
+    text = f"walls: {reason}".encode("ascii", "replace").decode("ascii")
+    api = host == "api.github.com"
+    kind = "application/json; charset=utf-8" if api else "text/plain"
+    body = ((json.dumps({"message": text}) if api else text) + "\n").encode("ascii")
+    head = (f"HTTP/1.1 {status} walls relay\r\nContent-Type: {kind}\r\nContent-Length: {len(body)}\r\n"
             "Connection: close\r\n\r\n").encode("ascii")
     try:
         conn.settimeout(5)
@@ -752,7 +759,7 @@ class GitHub:
         except Refusal as exc:
             shown = path if _PATH_CHARS.match(path or "") else ""
             self.note(f"{host}:443", 403, f"{shown[:200]}: {exc}" if shown else str(exc))
-            answer(tls, 403, str(exc))
+            answer(tls, 403, str(exc), host)
             return
         auth = authorization(host, self.token) if decision.token else None
         body: Optional[bytes] = None
@@ -763,14 +770,14 @@ class GitHub:
                 length, chunked = len(body), False
         except Refusal as exc:
             self.note(f"{host}:443", 403, f"{path[:200]}: {exc}")
-            answer(tls, 403, str(exc))
+            answer(tls, 403, str(exc), host)
             return
         if decision.body == "pack" and req.headers.get("expect", "").lower() == "100-continue":
             _send_all(tls, b"HTTP/1.1 100 Continue\r\n\r\n")
         try:
             raw, first = self.onward(host, 443)
         except Exception:
-            answer(tls, 502, "GitHub could not be reached")
+            answer(tls, 502, "GitHub could not be reached", host)
             return
         try:
             up = self.client.wrap_socket(raw, server_side=False, server_hostname=host,
@@ -781,7 +788,7 @@ class GitHub:
             up.do_handshake()
         except (OSError, ssl.SSLError):
             raw.close()
-            answer(tls, 502, "the TLS connection to GitHub could not be made or verified")
+            answer(tls, 502, "the TLS connection to GitHub could not be made or verified", host)
             return
         try:
             _send_all(up, build_request(req, host, path, query, auth, length, chunked))
