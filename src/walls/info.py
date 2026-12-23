@@ -35,6 +35,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional, Sequence
 
+from .identity import FILE_NAME as IDENTITY_FILE
+
 #: Where the two folders are mounted in a box.
 INFO_IN_BOX = "/walls/info"
 CLAUDE_IN_BOX = "/etc/claude-code"
@@ -106,6 +108,8 @@ class Facts:
     #: The proxy variables that were left out because their value holds a
     #: login (names of `walls.hostenv.PROXY`, never values).
     proxies_left_out: List[str] = field(default_factory=list)
+    #: git in the box has the user's name and email from walls (`walls.identity`).
+    identity: bool = False
     #: The folders above the walled folder are empty placeholders.
     parents_empty: bool = False
     slurm: bool = False
@@ -218,6 +222,8 @@ def render(facts: Facts) -> str:
         add("it, so files in it may come from a box of another project. It has no")
         add("~/.gitconfig, no ssh keys, no tokens and no settings from the real home")
         add("unless a box put them there.")
+    if f.identity:
+        add("The user's name and email for commits are given separately: see GIT.")
     if f.path_alone:
         add("Programs of the host are on PATH from read-only folders. One that needs")
         add("files beside its own folder may not start here; that is not your mistake:")
@@ -344,10 +350,17 @@ def render(facts: Facts) -> str:
     add("")
     add("GIT")
     add("")
-    add("Commit in the walled folder. Set user.name and user.email in the project")
-    add("(git config, without --global) if git asks who you are. The user's keys and")
-    add("logins are not in the box, so do not push from here: tell the user the")
-    add("branch and the commit, and the user pushes on the host with")
+    if f.identity:
+        add("Commit in the walled folder. Commits carry the user's own name and email,")
+        add("which walls gives git in this box; a name set in the project comes first.")
+        add("Do not change either. The user's keys and logins are not in the box, so do")
+        add("not push from here: tell the user the branch and the commit, and the user")
+        add("pushes on the host with")
+    else:
+        add("Commit in the walled folder. Set user.name and user.email in the project")
+        add("(git config, without --global) if git asks who you are. The user's keys and")
+        add("logins are not in the box, so do not push from here: tell the user the")
+        add("branch and the commit, and the user pushes on the host with")
     add("'walls push BRANCH' (after 'walls push --setup URL' once).")
     add("Commits made in a submodule go along with the branch that records them,")
     add("after the user has run 'walls push --setup URL --submodule PATH' once.")
@@ -371,23 +384,27 @@ def render(facts: Facts) -> str:
     return "\n".join(out) + "\n"
 
 
-def folder_for(root: os.PathLike, text: str, instructions: bool) -> Path:
+def folder_for(root: os.PathLike, text: str, instructions: bool, identity: str = "") -> Path:
     """The folder under *root* for a box with this *text*: named by what it holds."""
     digest = hashlib.sha256()
     for part in (text, SCRIPT, INSTRUCTIONS if instructions else ""):
         digest.update(part.encode("utf-8", "surrogateescape"))
         digest.update(b"\0")
+    if identity:
+        digest.update(identity.encode("utf-8"))
     return Path(root) / digest.hexdigest()[:32]
 
 
-def _files(text: str, instructions: bool) -> List[tuple]:
+def _files(text: str, instructions: bool, identity: str = "") -> List[tuple]:
     files = [("info/info.txt", text, 0o444), ("info/bin/walls-info", SCRIPT, 0o555)]
     if instructions:
         files.append(("claude/CLAUDE.md", INSTRUCTIONS, 0o444))
+    if identity:
+        files.append((f"info/{IDENTITY_FILE}", identity, 0o444))
     return files
 
 
-def write(folder: os.PathLike, text: str, instructions: bool) -> None:
+def write(folder: os.PathLike, text: str, instructions: bool, identity: str = "") -> None:
     """Make *folder* (from `folder_for`) with the files of a box, unless it is there already.
 
     It is written under another name and renamed, so that it is never seen
@@ -400,7 +417,7 @@ def write(folder: os.PathLike, text: str, instructions: bool) -> None:
         If it cannot be written, or exists with other content.
     """
     folder = Path(folder)
-    files = _files(text, instructions)
+    files = _files(text, instructions, identity)
     if not os.path.lexists(folder):
         folder.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         making = folder.with_name(f".{folder.name}.{secrets.token_hex(6)}")

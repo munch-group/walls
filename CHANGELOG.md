@@ -4,6 +4,7 @@ Written by hand: add the notes of a change here with the change.
 
 ## Unreleased
 
+- **New: commits in a box carry your name and email.** `git commit` stopped with "Author identity unknown" until a name was set in the project. walls now reads `user.name` and `user.email` from your git settings when a box starts and hands over these two, nothing else of `~/.gitconfig`. A name set in the project comes first. It is on by default: commits Claude makes carry your name with nothing that marks them as Claude's, and Claude can see your name and email. `walls config set git.identity false --global` turns it off. With `includeIf` in your git settings nothing is handed over. `walls doctor` says what commits are made as. Before going back to an older walls, unset `git.identity` if you set it: an older walls refuses the settings file with it.
 - **Fixed: `walls push` and `walls fetch` could be made to write to a file of yours on the host.** Git appends to the files that `trace2.*` names in your global git settings. Where a box could write `~/.gitconfig` or a file it includes, it could name any file there. walls now switches these traces off for every git it runs. Setups where no box can write those files were not affected.
 
 ## 0.4.25 (2026-12-23)

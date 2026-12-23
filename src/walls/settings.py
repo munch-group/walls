@@ -308,6 +308,12 @@ SETTINGS: Dict[str, Setting] = {
         "walls refuses to start a box that it cannot give a keyring of its own. true starts it with "
         "yours, and a warning.",
         "advanced", _when_on("a box could read keys in your session keyring, a Kerberos ticket for example")),
+    "git.identity": Setting(
+        "Your name and email for commits in a box",
+        "walls reads user.name and user.email from your git settings on this machine and gives them to git in a "
+        "box, and nothing else of those settings. A name set in the project comes first. Commits Claude makes "
+        "then carry your name, with nothing that marks them as Claude's.",
+        "shell", _when_on("boxes see your name and email, and can make commits with them"), menu=False),
     "push.allow_old_git": Setting(
         "walls push with an old git",
         "walls push refuses a git from before the security release of May 2024. true allows it, for a "

@@ -119,6 +119,11 @@ DEFAULTS: Config = {
         "token_file": "",
         "gh": "auto",
     },
+    # identity: hand the user's name and email, from their git settings on the
+    # host, to git in a box (see walls.identity).
+    "git": {
+        "identity": True,
+    },
     # walls push.  allow_old_git: run it with a git older than the security
     # release of May 2024 (for a distribution that patched its older git).
     "push": {

@@ -837,14 +837,15 @@ def _masked(args: Sequence[str]) -> List[str]:
 
 
 def run_bounded(argv: Sequence[str], env: Dict[str, str], cwd: str, timeout: float,
-                limit: int) -> Tuple[int, bytes, bytes]:
+                limit: int, new_session: bool = False) -> Tuple[int, bytes, bytes]:
     """Run a command and return ``(exit code, stdout, stderr)``, with bounds on time and output.
 
     A command that writes more than *limit* bytes to either stream is
     killed, and the answer is `TOO_MUCH` with nothing of its output: a list
     of jobs that was cut off must never pass for the whole list, since the
     job counts rest on it.  One that takes longer than *timeout* seconds is
-    killed and answered with `TIMED_OUT`.
+    killed and answered with `TIMED_OUT`.  With *new_session* it has no
+    terminal.
 
     Raises
     ------
@@ -853,7 +854,7 @@ def run_bounded(argv: Sequence[str], env: Dict[str, str], cwd: str, timeout: flo
     """
     name = os.path.basename(argv[0])
     proc = subprocess.Popen(list(argv), env=env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE)
+                            stderr=subprocess.PIPE, start_new_session=new_session)
     got: Dict[str, bytes] = {}
     over = threading.Event()
 

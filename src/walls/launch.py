@@ -98,6 +98,8 @@ class Launch:
     info_text: str = ""
     info_dir: Optional[Path] = None
     instructions: bool = False
+    #: The git settings with the user's name and email, or an empty string (`walls.identity`).
+    identity: str = ""
 
     def env(self) -> Dict[str, str]:
         """The environment to start Apptainer with."""
@@ -537,6 +539,7 @@ def build_command(
     pass_env: bool = True,
     inside_walls_home: bool = False,
     job: bool = False,
+    identity: str = "",
 ) -> Launch:
     """Build the command that starts a box in *cwd*.
 
@@ -572,6 +575,9 @@ def build_command(
         The host's ``PS1`` (mainly for testing).  If None and
         ``shell.prompt`` is ``host``, it is read from the host bash.
 
+    identity
+        The git settings with the user's name and email (the text of
+        `walls.identity.Identity`), or an empty string for none.
     slurm_bin, slurm_run
         Host folders to mount read-only at ``/walls/slurm/bin`` (put first
         on the box ``PATH``) and ``/walls/slurm/run``: the Slurm commands of
@@ -707,6 +713,8 @@ def build_command(
             handed[var] = value
         else:
             argv += ["--env", f"{var}={value}"]
+    if identity:        # in the argv and not in `handed`: the box of a job keeps only the argv
+        argv += ["--env", f"GIT_CONFIG_SYSTEM={INFO.INFO_IN_BOX}/{INFO.IDENTITY_FILE}"]
     # With mounts.workdir = "host" (the default) the walled folder is mounted
     # read-write at its own host path, so absolute paths match inside and
     # outside the box.  A folder that cannot be mounted there is refused:
@@ -833,10 +841,12 @@ def build_command(
         github_offered=relayed and not job and not reads_github and PRESETS.state("github", listed) != "all",
         slurm=bool(slurm_bin) and not job, job=job,
         private_pid=bool(cfg["apptainer"]["private_pid"]),
+        identity=bool(identity),
         image=img.name, version=__version__, path_alone=[str(entry) for entry, _parent in alone])
     info_text = INFO.render(facts)
     instructions = bool(cfg.get("claude", {}).get("instructions", True))
-    info_dir = INFO.folder_for(Path(os.path.realpath(walls_home())) / "info", info_text, instructions)
+    info_dir = INFO.folder_for(Path(os.path.realpath(walls_home())) / "info", info_text, instructions,
+                               identity)
     # It is handed to Apptainer like every other mount, and later boxes and
     # jobs read it: a plain path, no link on the way, and nowhere a box writes.
     _plain(info_dir, "the folder of what a box is told about itself (in WALLS_HOME)")
@@ -904,6 +914,7 @@ def build_command(
         info_text=info_text,
         info_dir=info_dir,
         instructions=instructions,
+        identity=identity,
     )
 
 
@@ -918,7 +929,7 @@ def write_info(launch: Launch) -> None:
     if launch.info_dir is None:
         return
     try:
-        INFO.write(launch.info_dir, launch.info_text, launch.instructions)
+        INFO.write(launch.info_dir, launch.info_text, launch.instructions, launch.identity)
     except OSError as exc:
         raise LaunchError(f"cannot write what the box is told about itself: {exc}") from exc
 

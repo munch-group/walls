@@ -33,3 +33,11 @@ def _setup_leaves_the_shell_alone(monkeypatch):
 
     monkeypatch.setattr(shellalias, "available", lambda: False)
     monkeypatch.setattr(shellalias, "guard_available", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def _nobodys_own_identity(monkeypatch):
+    """The name and email in the git settings of whoever runs the tests are not read (see ``test_identity.py``)."""
+    from walls import identity
+
+    monkeypatch.setattr(identity, "read", lambda *a, **kw: identity.Identity(why="not read in the tests"))

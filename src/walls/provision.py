@@ -401,6 +401,18 @@ def _glibc_check(cfg: C.Config, image: Path, path_entries: List[str],
                   f"glibc {G.format_version(have)}")
 
 
+def _identity_check(cfg: C.Config, cwd: Path) -> Tuple[Optional[bool], str]:
+    """Whether git in a box has the user's name and email, as a line of `doctor`."""
+    from . import identity
+
+    if not cfg["git"]["identity"]:
+        return None, "git in a box: your name and email are not handed over (git.identity is off)"
+    who = identity.read([cwd, *(os.path.expanduser(p) for p in cfg["mounts"]["rw"])])
+    if who.why:
+        return None, f"git in a box: your name and email are not handed over: {who.why}"
+    return True, f"git in a box: commits are made as {walled.printable(who.name)} <{walled.printable(who.email)}>"
+
+
 def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
     """Run health checks and return ``(ok, message)`` pairs.
 
@@ -466,6 +478,7 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
                            "No box is started. To start boxes anyway: walls config set "
                            "launch.allow_shared_keyring true (for this folder; --global: for all)")
                         + " The checks that run a program of the image were left out."))
+        out.append(_identity_check(cfg, launch.cwd))
         for w in launch.warnings:
             # A folder of the host PATH that is left out is dealt with: a note.  Its programs are
             # missing in a box, nothing else; on most hosts ~/.local/bin is one (it would hide the

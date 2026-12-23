@@ -248,6 +248,8 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
     command = ctx.meta.get("walls.command", [])
 
     net: Dict[str, str] = {}
+    # once, for the box and the boxes of its jobs
+    who = _git_identity(cfg, cwd, rw)
 
     def build(**kw) -> Launch:
         """Build the launch; the Slurm session adds or overrides arguments."""
@@ -259,6 +261,7 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
             for name, value in net.items():
                 kw.setdefault(name, value)
         kw.setdefault("command", command)
+        kw.setdefault("identity", who.text)
         kw.setdefault("apptainer", "apptainer" if dry_run else None)
         return build_command(build_cfg, cwd, [*ro_dirs, *ro], rw, kw.pop("command"), image, **kw)
 
@@ -282,6 +285,8 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
     except LaunchError as exc:
         _fail(str(exc))
     warnings = [*launch.warnings, *session_warnings]
+    if who.fault:
+        warnings.append(f"git in this box does not have your name and email: {who.why}")
     if launch.path_entries:
         # a dry run starts nothing, so it only uses a remembered image version
         have = G.image_glibc(launch.image, None if dry_run else launch.argv[0], env=launch.env())
@@ -325,6 +330,15 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
                     "'walls config set slurm.allow_shared_pid true', or start it with "
                     "'walls --no-slurm'.")
         _fail(msg)
+
+
+def _git_identity(cfg: C.Config, cwd: Path, rw: Sequence[str] = ()) -> Any:
+    """The user's name and email for git in a box of *cwd* (`walls.identity.Identity`)."""
+    from . import identity as ID
+
+    if not cfg["git"]["identity"]:
+        return ID.Identity(why="git.identity is off")
+    return ID.read([cwd, *rw, *(os.path.expanduser(p) for p in cfg["mounts"]["rw"])])
 
 
 #: How `walls.hostenv.build` words a PATH entry it leaves out.
