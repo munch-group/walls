@@ -169,17 +169,17 @@ def test_a_preset_allowed_in_part_names_its_hosts_each_with_a_box(env: dict, mon
                                                  "folder": C.folder_key(env["proj"])}])
     out = hosts().output
     at = out.index("[-] claude")
-    lines = out[at:].splitlines()[:5]
-    assert "1 of its 4 hosts allowed" in lines[0]
+    lines = out[at:].splitlines()[:6]
+    assert "1 of its 5 hosts allowed" in lines[0]
     assert [ln.split(". ", 1)[1].rstrip() for ln in lines[1:]] == [
         "    [ ] api.anthropic.com   a box asked for it", "    [x] claude.ai",
-        "    [ ] downloads.claude.ai", "    [ ] platform.claude.com"]
+        "    [ ] code.claude.com", "    [ ] downloads.claude.ai", "    [ ] platform.claude.com"]
     assert "[ ] python" in out and "files.pythonhosted.org" not in out      # a whole or empty preset is one row
     # one host of it alone, with the word
     out = hosts(number(out, "downloads.claude.ai"), "yes")
     assert "Added downloads.claude.ai to network.allow; written to" in out.output
     assert allow() == ["claude.ai:443", "downloads.claude.ai:443"]
-    assert "2 of its 4 hosts allowed" in out.output
+    assert "2 of its 5 hosts allowed" in out.output
     # and one taken off again, without a question
     out = hosts(number(hosts().output, "[x] claude.ai"))
     assert "Removed claude.ai from network.allow; written to" in out.output and allow() == ["downloads.claude.ai:443"]
@@ -474,8 +474,12 @@ def test_the_question_before_a_host_is_allowed_says_what_it_risks(env: dict, mon
     for name in PR.PRESETS:
         M._allow([name])
         title, text, labels, popup = seen[-1]
-        assert title == f"Allow the hosts of '{name}'?" and PR.PRESETS[name].danger in text and popup == 1
+        assert PR.PRESETS[name].danger in text and popup == 1
         assert "It counts for boxes started in this folder" in text and "has no effect yet" in text
+        if len(PR.PRESETS[name].entries) == 1:
+            assert title == f"Allow '{name}' ({PR.PRESETS[name].entries[0][:-4]})?"
+            continue
+        assert title == f"Allow the hosts of '{name}'?"
         many = f"these {len(PR.PRESETS[name].entries)} hosts"
         assert labels == [f"Yes, I know {many} and that having Claude connect to them is in my best interest.",
                           "No, do not allow them"]

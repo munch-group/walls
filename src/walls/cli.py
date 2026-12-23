@@ -1769,7 +1769,7 @@ def _network_for_download(cfg: C.Config, with_network: bool, command: str, yes: 
     if network == "relay" and not with_network:
         from . import presets as PR
 
-        need = list(PR.PRESETS["claude"].entries)
+        need = [e for e in PR.PRESETS["claude"].entries if e not in PR.OPTIONAL]
         allow = list(cfg["network"]["allow"])
         missing = [e for e in need if e not in PR.normal(allow)]
         if missing:

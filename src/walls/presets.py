@@ -15,7 +15,9 @@ makes.  The text of each preset says so where it matters (GitHub).
 Every entry of the tool presets was asked for by the tool it is for in a
 real run under the relay (``test/cluster/presets.py``, recorded in
 ``TESTED.md``), or is listed as required by the tool's own documentation;
-none is a guess.  The entries of ``literature``, ``sequences`` and ``pathways`` are the
+none is a guess.  ``connectors`` is the
+host Claude Code was refused when it looked for the owner's connectors; no
+connector has been used through the relay yet.  The entries of ``literature``, ``sequences`` and ``pathways`` are the
 hosts the services name for their search interfaces and downloads; each
 was fetched from a box under the relay (``test/cluster/sciencehosts.py``,
 ``TESTED.md``).
@@ -69,10 +71,11 @@ class Preset:
 PRESETS: Dict[str, Preset] = {
     "claude": Preset(
         "Claude Code itself",
-        "Claude Code can talk to Anthropic's service, log in, and download its own updates. "
+        "Claude Code can talk to Anthropic's service, log in, download its own updates and read its manual. "
         "What Claude reads in a box is sent to that service as part of its work.",
-        ("api.anthropic.com:443", "claude.ai:443", "downloads.claude.ai:443", "platform.claude.com:443"),
-        danger="These hosts belong to Anthropic, and Claude Code does not work without them. Everything Claude "
+        ("api.anthropic.com:443", "claude.ai:443", "code.claude.com:443", "downloads.claude.ai:443",
+         "platform.claude.com:443"),
+        danger="These hosts belong to Anthropic, and Claude Code does not work without most of them. Everything Claude "
                "reads in a box is sent to Anthropic's service as part of its work: your files in the folder and "
                "what commands print. Keep what must not leave this machine out of the folders a box can read.",
     ),
@@ -163,7 +166,23 @@ PRESETS: Dict[str, Preset] = {
                "the work are themselves confidential. www.ebi.ac.uk also serves EMBL-EBI's other databases "
                "and its submission services, which need a login.",
     ),
+    "connectors": Preset(
+        "Your claude.ai connectors (Gmail, Drive, Slack, ...)",
+        "Claude can use the connectors you have turned on at claude.ai, such as Gmail, Google Drive, Slack or "
+        "PubMed, with the access you gave them there. Some can send messages and change files.",
+        ("mcp-proxy.anthropic.com:443",),
+        sends=True,
+        danger="This host belongs to Anthropic and passes requests on to the services you connected at claude.ai, "
+               "with your access to them. Through a connector Claude can read what you can read there, and with "
+               "some it can send mail or messages and change or share files as you: anything Claude can read in "
+               "a box could leave that way. Claude can be talked into it by text it reads, also in a mail or a "
+               "document. Turn off at claude.ai the connectors you do not need.",
+    ),
 }
+
+#: Entries of a preset that its tool works without: the list of a setup made
+#: before they were added is not reported as lacking something.
+OPTIONAL = frozenset({"code.claude.com:443"})
 
 #: What allowing a host that walls does not know risks; ``{host}`` is its name.
 UNKNOWN_DANGER = ("walls does not know {host}. A box can send data to every host it reaches: once this one is "
@@ -176,6 +195,7 @@ UNKNOWN_DANGER = ("walls does not know {host}. A box can send data to every host
 NOT_NEEDED: Dict[str, str] = {
     "public.telemetry.anaconda.com:443": "conda's usage reports",
     "registry.npmjs.org:443": "asked for by the Claude Code installer, which works without it",
+    "http-intake.logs.us5.datadoghq.com:443": "Claude Code's usage reports, sent to Datadog",
 }
 
 #: Entries that a preset held in an earlier version and no longer holds:

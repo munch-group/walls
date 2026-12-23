@@ -5,6 +5,37 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-23: read-only GitHub against real GitHub (`github.read`, walls 0.4.24)
+
+By hand on the cluster, after `git-read-only-tests.md`, with a private
+repository of an organization (`munch-group/ghtest`, cloned over SSH) and
+`github.read = list`. The outcomes are those the user reported; the output
+was kept only where it is quoted here.
+
+- Sections 1 and 2 (the setup, and boxes that must not start): as described.
+- Section 3 (what the box is given): as described. The CA names the GitHub
+  hosts it is limited to; the command in the instructions cut the third off.
+- Section 4 (reads): all worked: git's fetch, pull and clone, `gh`'s reads
+  of the repository, pull requests and issues, `gh api`, an archive.
+  With `github.read = own` the organization's repository was refused, as
+  designed.
+- Section 5 (writes): all refused.
+- Section 6 (scope): a repository outside the list was refused for
+  `gh api`. With `github.public` on, `git fetch` of the private repository,
+  taken off the list, was asked for without the login, and GitHub refused it.
+- Section 7 (domain fronting): `raw.githubusercontent.com`, on the list,
+  gave GitHub Pages' "Site not found" page both ways, not the API. The
+  certificate was accepted for `api.github.com`, so it is GitHub's routing
+  that stops this, not TLS.
+- Section 8 (a job): none of the variables, and `git fetch` ended with
+  "Could not resolve hostname github.com".
+
+Found, and changed after these runs (unit tests only so far): refusals that
+did not say which setting to change, `gh api --jq` failing on a refusal in
+plain text, "could not read Username" for a private repository with
+`github.public` on, and `walls net log --summary` offering the `github`
+preset while `github.read` is on.
+
 ## 2026-12-12: a box with the network relay (step 4 of the relay's plan)
 
 `python test/cluster/relay.py DIR` on a compute node (which reaches the

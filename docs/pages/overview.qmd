@@ -273,9 +273,10 @@ The limits of Slurm jobs show values in their column, under the row that switche
 A preset is a group of hosts. When only some of them are allowed, the preset shows `[-]` and its hosts are listed under it, each with its own box, so you can see what the rest is before you allow it:
 
 ```
-    [-] claude       Claude Code itself   2 of its 4 hosts allowed; this row allows the rest
+    [-] claude       Claude Code itself   2 of its 5 hosts allowed; this row allows the rest
         [x] api.anthropic.com
         [x] claude.ai
+        [ ] code.claude.com
         [ ] downloads.claude.ai   a box asked for it
         [ ] platform.claude.com
 ```
@@ -435,13 +436,14 @@ walls net log --summary       # what boxes asked for and did not get
 
 | Preset | For |
 |---|---|
-| `claude` | Claude Code itself: its service, logging in, its own updates |
+| `claude` | Claude Code itself: its service, logging in, its own updates, its manual |
 | `python` | `pip`, `uv` and `pixi` downloading from PyPI |
 | `conda` | `conda`, `mamba` and `pixi` downloading from conda-forge, bioconda and Anaconda's repository |
 | `github` | fetching from GitHub, **and sending to it** |
 | `literature` | searching and reading papers: PubMed and PubMed Central, Europe PMC, bioRxiv, medRxiv, arXiv, and the citation services Crossref, DOI, OpenAlex, Semantic Scholar and Unpaywall |
 | `sequences` | sequence, structure and variant databases: NCBI, Ensembl and UCSC (web, REST interfaces and downloads), EMBL-EBI (ENA, InterPro), UniProt, the Protein Data Bank, AlphaFold, gnomAD, HGNC, and the data of the 1000 Genomes Project and the Simons Genome Diversity Project |
 | `pathways` | pathways, interactions, expression and chemistry: STRING, INDRA, Reactome, GTEx, ENCODE, the Human Protein Atlas, Expression Atlas, ChEMBL, PubChem and Open Targets |
+| `connectors` | the connectors you turned on at claude.ai (Gmail, Google Drive, Slack, PubMed and others), **which can also send and change things as you** |
 
 The three science presets hold hosts of public services that do not hand out what a stranger sent them. They still receive every query, and a query can carry anything Claude has read in a box, so leave `sequences` and `pathways` off where the data in the folder, or the list of genes the work is about, is confidential. What they do not cover:
 
@@ -459,7 +461,7 @@ When something Claude tried was refused, `walls net log --summary` lists what it
 
 Three things to know before you allow something:
 
-- **The list cannot tell reading from writing.** A box can send what it reads to any host on the list that takes it. The package presets hold download hosts only. `github` is different, and `walls net allow github` asks first: anything Claude can read in a box could be uploaded to any GitHub account. To publish your own work you do not need it: `walls push` does that from outside the box.
+- **The list cannot tell reading from writing.** A box can send what it reads to any host on the list that takes it. The package presets hold download hosts only. `github` is different, and `walls net allow github` asks first: anything Claude can read in a box could be uploaded to any GitHub account. To publish your own work you do not need it: `walls push` does that from outside the box. `connectors` asks first too: with some connectors Claude can send mail and change files as you, in the services you connected at claude.ai.
 - **A folder has its own hosts, on top of those for all folders.** `walls net allow` and `walls permissions` allow a host for boxes started in the current folder; `walls net allow --global` and `walls setup` for boxes of all folders. Between folders that each have a box home of their own (the default), this is a wall: a box of one folder cannot leave something for a box of another. Folders that use the shared home (`paths.own_home` off, or an earlier setup you did not change) are not apart in that way: a program in one box can leave something behind that runs in a box of another such folder and uses the hosts allowed there.
 - **A box chooses what it asks for.** `walls net log --summary` says what walls knows about each refused host and names a command only for presets. Claude can be misled by text it reads (a web page, a README, a package). Before you allow a site it asks for, check that you know the site and why the work needs it: `walls net allow` asks first for a host that walls does not know.
 

@@ -339,7 +339,7 @@ def test_in_a_narrow_terminal_rows_and_text_are_folded_not_cut(at) -> None:
     m = at(size=(40, 60))
     m.until("Show what was refused")
     m.send(RIGHT, then="Network\n")
-    m.send(DOWN, DOWN, RIGHT, then="Hosts on the list")
+    m.send(DOWN, DOWN, RIGHT, then="Show the list in full")
     lines = m.screen().splitlines()
     assert max(len(ln) for ln in lines) <= 59
     row = next(i for i, ln in enumerate(lines) if "[ ] conda" in ln)
@@ -411,7 +411,7 @@ def test_hosts_a_box_asked_for_are_a_list_of_their_own_below_the_others(at) -> N
     assert block in hosts and "not known to walls" not in hosts            # the names alone, as long as they are
     assert hosts.index("[ ] pathways") < hosts.index(M.ASKED_HEADING)
     assert b"\x1b[1m  " + M.ASKED_HEADING.encode() in m.out                 # the heading stands out
-    for _ in range(8):
+    for _ in range(9):
         m.send(DOWN)
     asked = m.send(ENTER, then="No, do not allow zenodo.org")              # the heading is passed over by the cursor
     time.sleep(0.7)

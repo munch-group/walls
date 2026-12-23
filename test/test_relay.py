@@ -586,7 +586,7 @@ def test_downloads_run_under_the_relay_and_hosts_the_list_lacks_are_asked_for(en
     monkeypatch.setattr(P, "install_claude", lambda cfg, **kw: ran.append(kw) or 0)
     monkeypatch.setattr(P, "update_claude", lambda cfg, **kw: ran.append(kw) or 3)
     monkeypatch.setattr(P, "claude_installed", lambda cfg, user=None: bool(ran))
-    need = list(presets.PRESETS["claude"].entries)
+    need = [e for e in presets.PRESETS["claude"].entries if e not in presets.OPTIONAL]
     # an empty list: the hosts are named and asked for, default no
     no = run(walls, ["claude", "install"], input="\n")
     assert no.exit_code != 0 and "lacks: " + ", ".join(need) in no.output and "walls net allow claude" in no.output

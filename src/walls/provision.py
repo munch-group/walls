@@ -348,8 +348,8 @@ def _listener_check(cfg: C.Config) -> Tuple[Optional[bool], str]:
 
         notes = ""
         allowed = PR.normal(allowed)
-        if PR.state("claude", allowed) != "all":
-            lacking = [e for e in PR.PRESETS["claude"].entries if e not in allowed]
+        lacking = [e for e in PR.PRESETS["claude"].entries if e not in allowed and e not in PR.OPTIONAL]
+        if lacking:
             notes += (f". Claude Code may not log in or update: the list lacks {', '.join(lacking)} "
                       "('walls net allow claude')")
         for entry, preset, version, why in PR.retired(allowed):

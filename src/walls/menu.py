@@ -1329,7 +1329,8 @@ def _allow_asked(wanted: Sequence[str], hosts: Sequence[str], new: Sequence[str]
     what, it = (shown[0], "it") if one else (f"these {len(shown)} hosts", "them")
     _discard_typed_ahead()
     named = " and ".join(f"'{name}'" for name in wanted)
-    title = f"Allow {shown[0]}?" if one else f"Allow the hosts of {named}?" if named else f"Allow {what}?"
+    whole = one and len(wanted) == 1 and len(PR.PRESETS[wanted[0]].entries) == 1      # a preset of one host
+    title = f"Allow {named} ({shown[0]})?" if whole else f"Allow {shown[0]}?" if one else f"Allow the hosts of {named}?" if named else f"Allow {what}?"
     answer = choose(title, text, [
         Row("action", f"Yes, I know {what} and that having Claude connect to {it} is in my best interest.",
             act=lambda: True, quiet=True),

@@ -35,7 +35,8 @@ def allowed() -> list:
 
 
 def test_the_presets_are_entries_of_the_list_and_hold_no_upload_host() -> None:
-    assert list(PR.PRESETS) == ["claude", "python", "conda", "github", "literature", "sequences", "pathways"]
+    assert list(PR.PRESETS) == ["claude", "python", "conda", "github", "literature", "sequences", "pathways",
+                                "connectors"]
     every = [e for p in PR.PRESETS.values() for e in p.entries]
     for name, preset in PR.PRESETS.items():
         assert preset.label and preset.opens.endswith(".") and preset.entries
@@ -51,8 +52,10 @@ def test_the_presets_are_entries_of_the_list_and_hold_no_upload_host() -> None:
         assert f"{host}:443" not in every, host
     # storage where anyone can rent a part: the host name of a connection reaches every bucket
     assert not [e for e in every if "amazonaws.com" in e or "googleapis.com" in e or "cloudfront.net" in e]
-    assert [n for n, p in PR.PRESETS.items() if p.sends] == ["github"]
+    assert [n for n, p in PR.PRESETS.items() if p.sends] == ["github", "connectors"]
     assert "upload" in PR.PRESETS["github"].opens and "walls push" in PR.PRESETS["github"].opens
+    assert PR.OPTIONAL <= set(PR.PRESETS["claude"].entries)
+    assert all(len(p.label) <= 54 for p in PR.PRESETS.values())
     assert len(PR.PRESETS["pathways"].label) <= 54                   # no wider than the widest label before it
     assert not set(PR.NOT_NEEDED) & set(every) and not set(PR.RETIRED) & set(every)
 

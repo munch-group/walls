@@ -8,6 +8,8 @@ Written by hand: add the notes of a change here with the change.
 - **`gh api` shows why walls refused a request.** Refusals on `api.github.com` are now JSON with a `message`, as GitHub's own errors are. With `--jq`, `gh` said only `invalid character 'w' looking for beginning of value`.
 - **A private repository outside the scope, with `github.public` on, says why it cannot be read.** It is asked for without the login, and git said only `could not read Username for 'https://github.com': terminal prompts disabled`. A login that GitHub no longer accepts is named too.
 - **`walls net log --summary` no longer offers the `github` preset while `github.read` is on.** With it on the list a box does not start. The summary also says when read-only GitHub refused requests, which `walls net log` shows with path and reason.
+- **New preset `connectors`, for the connectors you turned on at claude.ai.** `walls net allow connectors` lets boxes reach `mcp-proxy.anthropic.com`. It is off unless you ask for it, and asks first: some connectors can send mail and change files as you.
+- **The preset `claude` also holds `code.claude.com`, Claude Code's manual.** A list written earlier does not have it and is not reported as lacking something; `walls net allow claude` adds it. `walls net log --summary` says that Claude Code's usage reports to Datadog are not needed.
 
 ## 0.4.24 (2026-12-22)
 
