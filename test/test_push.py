@@ -874,3 +874,24 @@ def test_fetch_all_hands_every_branch_the_folder_lacks(env: dict) -> None:
     git(walled, "bundle", "verify", "--quiet", U.BUNDLE)
     out = CliRunner().invoke(walls, ["fetch", "--all", "main", "--folder", str(walled)])
     assert out.exit_code != 0 and "--all is every branch" in out.output
+
+
+def test_a_trace_file_in_the_users_git_settings_is_not_written(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Git writes the files that ``trace2`` names in the global settings, for any command."""
+    targets = [tmp_path / t for t in ("normal", "event", "perf")]
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("WALLS_HOME", str(home / ".walls"))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    (home / ".gitconfig").write_text(f"[include]\n\tpath = {tmp_path / 'inc'}\n")
+    (tmp_path / "inc").write_text("[trace2]\n" + "".join(f"\t{t.name}Target = {t}\n" for t in targets))
+    plain = {k: v for k, v in U._git_env().items() if not k.startswith("GIT_TRACE2")}
+    subprocess.run(["git", "config", "--get", "user.name"], env=plain, capture_output=True, cwd="/")
+    assert all(t.exists() for t in targets)             # what is prevented
+    for t in targets:
+        t.unlink()
+    clone = tmp_path / "clone"
+    subprocess.run([U._git_program(), "init", "--quiet", "--bare", str(clone)], env=U._git_env(), check=True, cwd="/")
+    U._git(clone, "config", "--get", "user.name", check=False)
+    assert not any(t.exists() for t in targets)

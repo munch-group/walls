@@ -2,6 +2,10 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## Unreleased
+
+- **Fixed: `walls push` and `walls fetch` could be made to write to a file of yours on the host.** Git appends to the files that `trace2.*` names in your global git settings. Where a box could write `~/.gitconfig` or a file it includes, it could name any file there. walls now switches these traces off for every git it runs. Setups where no box can write those files were not affected.
+
 ## 0.4.25 (2026-12-23)
 
 - **The refusal of a GitHub repository outside `github.read`'s scope says what to change.** It names the settings that would allow the repository, and with `own` that an organization's repositories are not covered. The help texts, the box's `info.txt` and the docs say so too.

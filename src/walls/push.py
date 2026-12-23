@@ -184,6 +184,7 @@ def _git_env() -> dict:
     env = {k: v for k, v in hostenv.build("git").items() if k not in _GIT_ENV_DROPPED}
     # the walled repository may name a "promisor" remote: git never fetches from it for walls
     env["GIT_NO_LAZY_FETCH"] = "1"
+    env.update(hostenv.GIT_NO_TRACE)
     return env
 
 

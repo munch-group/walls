@@ -56,6 +56,12 @@ KINDS: Dict[str, Tuple[str, ...]] = {
     "editor": ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"),
 }
 
+#: For every git that walls runs on the host.  Git appends to the files that
+#: ``trace2.*`` names in the user's git settings, whatever the command; where a
+#: box can write a file these settings include, it could name any file of the user.
+GIT_NO_TRACE = {"GIT_TRACE2": "0", "GIT_TRACE2_EVENT": "0", "GIT_TRACE2_PERF": "0"}
+
+
 def holds_login(name: str, value: str) -> bool:
     """Whether the proxy variable *name* has a value with a user name or password in it.
 
