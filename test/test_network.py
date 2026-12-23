@@ -93,6 +93,25 @@ def test_the_installer_needs_a_flag_and_a_yes(env: dict, monkeypatch: pytest.Mon
     assert run(walls, ["claude", "update"]).exit_code == 0 and ran == ["host"]
 
 
+@pytest.mark.parametrize("read", ["own", "list"])
+@pytest.mark.parametrize("network", ["relay", "none", "host"])
+def test_the_whole_network_for_the_installer_leaves_read_only_github_out(
+        env: dict, monkeypatch: pytest.MonkeyPatch, read: str, network: str) -> None:
+    """github.read is refused without the relay, and would refuse the one box that has the whole network."""
+    from walls import ghread as G
+
+    ran = []
+    monkeypatch.setattr(P, "install_claude", lambda cfg: ran.append((cfg["apptainer"]["network"],
+                                                                     G.enabled(cfg))) or 0)
+    monkeypatch.setattr(P, "claude_installed", lambda cfg, user=None: bool(ran))
+    run = CliRunner().invoke
+    assert run(walls, ["config", "set", "apptainer.network", network, "--global"]).exit_code == 0
+    assert run(walls, ["config", "set", "github.read", read, "--global"]).exit_code == 0
+    out = run(walls, ["claude", "install", "--with-network"], input="y\n")
+    assert out.exit_code == 0 and ran == [("host", False)], out.output
+    assert C.effective(C.load_raw(), None)["github"]["read"] == read          # for this one box only
+
+
 SS = '''tcp   LISTEN 0 512 127.0.0.1:35001 0.0.0.0:* users:(("jupyter-lab",pid=11,fd=6))
 tcp   LISTEN 0 128 0.0.0.0:22 0.0.0.0:*
 tcp   LISTEN 0 128 [::1]:8787 [::]:* users:(("dask sched\\x1b[31m",pid=12,fd=6))

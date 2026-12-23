@@ -1764,6 +1764,8 @@ def _network_for_download(cfg: C.Config, with_network: bool, command: str, yes: 
         The folders of the relay for `walls.provision.run_in_box`, or nothing.
     """
     network = cfg["apptainer"].get("network", "host")
+    if with_network:
+        cfg["github"]["read"] = "off"       # it works through the relay only, which this one box does not have
     if network == "host":
         return {}
     if network == "relay" and not with_network:
