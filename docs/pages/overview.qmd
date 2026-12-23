@@ -497,7 +497,7 @@ How the relay is built, and what it does not cover, is in the [technical page](t
 With `relay`, boxes can also read your GitHub repositories with your own `gh` login, without being able to write to GitHub:
 
 ```bash
-walls config set github.read own --global          # your own account's repositories
+walls config set github.read own --global          # the repositories under your own account
 walls config set github.login YOUR-LOGIN --global  # the account the login must belong to
 walls config set github.read list                  # or: only these, for this folder
 walls config add github.repos 'lab/*' you/tool
@@ -509,6 +509,14 @@ How it works: the relay does not tunnel `github.com`, `api.github.com` and `code
 
 What to know:
 
+- **`own` leaves out organizations.** It covers `YOUR-LOGIN/...` only, also when you own the organization. For an organization's repositories use `list`, which replaces `own`, so name your own account too if you want both. For every folder:
+
+  ```bash
+  walls config set github.read list --global
+  walls config add github.repos 'my-org/*' 'YOUR-LOGIN/*' --global
+  ```
+
+  A folder's `github.repos` replaces the global list; it does not add to it. A box started before a change keeps the old settings.
 - **Your `gh` login can write.** The relay's filter is then the only thing between a box and a write. For a second wall, make a [fine-grained token](https://github.com/settings/personal-access-tokens) that can only read (Contents, Metadata, Issues and Pull requests: read-only), save it in a file of mode 0600 outside every folder a box sees, and set `github.token_file` to it. GitHub then refuses writes itself.
 - **GraphQL is not limited to the list.** Most of `gh` uses GitHub's GraphQL interface, and the relay checks only that a query does not change anything. `gh` can therefore read every repository the login can read, not only those in `github.read`'s scope. `git` and the REST interface are limited to the scope.
 - **Other people's public repositories** are refused unless `github.public` is on. They are then read without your login, for `pip install git+https://…` for example. That is code from strangers.

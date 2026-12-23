@@ -271,6 +271,7 @@ def render(facts: Facts) -> str:
             if f.github == "own":
                 add("work for the repositories of the user's own GitHub account, with the")
                 add("user's login. The box does not hold that login: the relay adds it.")
+                add("Repositories of an organization are not among them.")
             else:
                 add("work for these repositories, with the user's login, which the box does")
                 add("not hold (the relay adds it):")

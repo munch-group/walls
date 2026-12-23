@@ -76,6 +76,21 @@ def test_outside_the_scope_is_refused_or_read_without_the_token() -> None:
     assert G.decide("api.github.com", "GET", "/repos/stranger/x/pulls", "", PUBLIC) == G.Decision(False)
 
 
+def test_a_repository_outside_the_scope_names_the_setting() -> None:
+    def refusal(scope: G.Scope) -> str:
+        with pytest.raises(G.Refusal) as caught:
+            G.decide("github.com", "GET", "/lab/x.git/info/refs", "service=git-upload-pack", scope)
+        text = str(caught.value)
+        assert text.isascii() and "\n" not in text
+        assert "walls config add github.repos lab/x'" in text
+        return text
+
+    own = refusal(G.Scope("own", "alice"))
+    assert "organization" in own and "github.read list" in own and "'alice/*'" in own
+    listed = refusal(G.Scope("list", "alice", ["lab/other"]))
+    assert "not in github.repos" in listed and "github.read list" not in listed
+
+
 def test_the_api_reads_only() -> None:
     assert G.decide("api.github.com", "GET", "/repos/alice/x/pulls/1", "", OWN).token
     for path in ("/", "/user", "/rate_limit", "/meta"):

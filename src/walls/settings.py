@@ -127,8 +127,9 @@ SETTINGS: Dict[str, Setting] = {
         "network", _when_added("boxes can reach the new hosts, and send data there")),
     "github.read": Setting(
         "Read-only GitHub for boxes",
-        "Counts with apptainer.network = relay. own: git fetch and gh reads of your own repositories, with "
-        "the gh login of this machine, which the box never holds; list: of those in github.repos. Writing "
+        "Counts with apptainer.network = relay. own: git fetch and gh reads of the repositories under your "
+        "own account (not an organization's), with the gh login of this machine, which the box never holds; "
+        "list: of those in github.repos instead. Writing "
         "to GitHub is refused. gh's GraphQL reads reach whatever the login can read. No GitHub host may "
         "then be on network.allow.",
         "network", lambda old, new: ("boxes can read your GitHub repositories" if old == "off" and new != "off"
@@ -136,7 +137,8 @@ SETTINGS: Dict[str, Setting] = {
                                            if (old, new) == ("list", "own") else None)), menu=False),
     "github.repos": Setting(
         "The repositories boxes read on GitHub",
-        "With github.read = list: owner/name or owner/* entries. A folder's list replaces the global one.",
+        "With github.read = list: owner/name or owner/* entries (owner/*: all of an account or "
+        "organization). A folder's list replaces the global one.",
         "network", _when_added("boxes can read the added repositories"), menu=False),
     "github.public": Setting(
         "Public GitHub repositories outside the list",

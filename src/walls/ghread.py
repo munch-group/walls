@@ -109,7 +109,7 @@ class Scope:
     Parameters
     ----------
     mode
-        ``own`` (the login's own account) or ``list``.
+        ``own`` (the login's own account, not its organizations) or ``list``.
     login
         The GitHub login of the token.
     repos
@@ -321,6 +321,18 @@ class Decision:
     body: str = "none"
 
 
+def _outside(owner: str, name: str, scope: Scope) -> str:
+    """Why a repository is refused and which setting would take it (one line: it is logged too)."""
+    if scope.mode == "own":
+        return (f"{owner}/{name} is outside github.read's scope: 'own' covers the repositories of the account "
+                f"{scope.login} only, not those of an organization. To allow it, the user runs on the host "
+                f"'walls config set github.read list' and 'walls config add github.repos {owner}/{name}', and "
+                f"starts a new box. The list replaces 'own': add '{scope.login}/*' to keep those repositories.")
+    return (f"{owner}/{name} is outside github.read's scope: it is not in github.repos. To allow it, the user "
+            f"runs on the host 'walls config add github.repos {owner}/{name}' (with --global if the list is a "
+            "global one: a folder's list replaces it), and starts a new box.")
+
+
 def decide(host: str, method: str, path: str, query: str, scope: Scope) -> Decision:
     """The rule for one request, from the host it was sent to, its method and target.
 
@@ -336,7 +348,7 @@ def decide(host: str, method: str, path: str, query: str, scope: Scope) -> Decis
             return True
         if scope.public:
             return False
-        raise Refusal(f"{owner}/{_bare_repo(name)} is outside github.read's scope (github.public is off)")
+        raise Refusal(_outside(owner, _bare_repo(name), scope))
 
     if host == "github.com":
         m = re.fullmatch(rf"/({_OWNER})/({_REPO})/info/refs", path)
