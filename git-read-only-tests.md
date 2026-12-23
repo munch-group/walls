@@ -2,12 +2,12 @@
 
 **Still to run, in one session (2026-12-23):** install walls from the branch `github-read-public` on the host first, then:
 
-1. Section 1, then section 2 (several commands are now refused by themselves).
+1. Section 1, then section 2 (several commands are now refused by themselves; those were tried without a box).
 2. Section 4, the part on raw files and release assets of a private repository.
 3. Section 6, with `$OTHER` and `github.public` on, and the reason shown for a private repository off the list.
 4. Section 7: `raw` and `release-assets` now answer `walls:`.
-5. Section 10: `github.read = public`, with pip, conda and Node.
-6. Section 11: the menu.
+5. Section 10, in a real box: that it starts with the login hidden, one clone, one `pip` and one `gh repo view`, Claude Code itself, and the host part at the end. The rest ran against GitHub through the relay on 2026-12-23 (`TESTED.md`).
+6. Section 11: 11.1 (the time), 11.5, 11.6 with your own `gh`, 11.9, 11.11 and the preset. The other rows ran in a terminal on 2026-12-23.
 7. Section 9, for refusals that should not be there.
 
 The other sections passed on 2026-12-23 with walls 0.4.24. Do them on a compute node: a box under the relay needs a process namespace of its own, which the front end does not give.
@@ -78,7 +78,7 @@ Each of these should stop before a box starts and name the reason. Undo each cha
 | 2.9 | `walls config set github.token_file ~/gh-token --global`, with that file at mode 0644 | `0600` |
 | 2.10 | on the front end (not in a job): `walls` | a process namespace of its own |
 
-For each one: `walls -- true`, then look at the message and undo the change. Where the command itself is refused nothing was written, and there is nothing to undo or start. Undo 2.9 with `walls config unset github.token_file --global`.
+For each one: `walls -- true`, then look at the message and undo the change. Where the command itself is refused nothing was written, and there is nothing to undo or start. When `github.read` is set for this folder only, 2.4 and 2.5 are not refused, because `--global` changes the other folders: they warn that boxes in this folder will not start, and are written. Undo them with `walls config remove network.allow ENTRY --global`. Undo 2.9 with `walls config unset github.token_file --global`.
 
 Run `walls config --help` if a subcommand name differs from these.
 
@@ -155,11 +155,11 @@ Raw files and release assets of a **private** repository, with no host added to 
 ```bash
 F=README.md; B=main                              # a file and a branch of $OWN
 curl -sSfL https://raw.githubusercontent.com/$OWN/$B/$F | head -3    # works: the login is added
-curl -sSfL https://github.com/$OWN/raw/$B/$F | head -3               # works: redirected to raw.
+curl -sSfL https://github.com/$OWN/raw/$B/$F | head -3               # works: sent on to raw.
 gh release download -R $OWN -p '*' -D /tmp/rel                       # works, if there is a release with an asset
 ```
 
-If the two `curl` lines fail with 404 but `gh api repos/$OWN` works, GitHub does not take the login in the form walls sends it to `raw.`: write that down. To make a release for the test, on the host: `gh release create v0-test somefile -R $OWN`.
+If the two `curl` lines fail with 404 but `gh api repos/$OWN` works, GitHub does not take the login in the form walls sends it to `raw.`: write that down. That form works for `raw.` (2026-12-23). `curl` of `github.com/$OWN/releases/download/...` is a 404 for a private repository: `gh release download` is the way. To make a release for the test, on the host: `gh release create v0-test somefile -R $OWN`.
 
 For the headers gh sends, run one command with the debug output, and check that nothing fails and no answer reads `walls: ...`:
 
@@ -318,7 +318,7 @@ In the box:
 ```bash
 OWN=munch-group/ghtest                           # the private repository again
 grep -A8 'GitHub, read-only' /walls/info/info.txt                             # "without a login"
-git clone --depth 1 https://github.com/cli/cli.git /tmp/p1                    # works
+git clone --depth 1 https://github.com/cli/cli.git /tmp/p1                    # works (gh release download does not: it needs a login)
 curl -sSfL https://raw.githubusercontent.com/cli/cli/trunk/README.md | head -3                 # works
 curl -sSfL https://github.com/cli/cli/raw/trunk/README.md | head -3                            # works
 U=https://github.com/cli/cli/releases/download/v2.60.0/gh_2.60.0_checksums.txt

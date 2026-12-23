@@ -291,6 +291,7 @@ def render(facts: Facts) -> str:
                     add("downloads work for these repositories, with the user's login, which the box")
                     add("does not hold (the relay adds it):")
                     out.extend(_listed(f.github_repos) if f.github_repos else ["    (none)"])
+                add("Release files of a private repository: 'gh release download', not curl.")
                 if f.github_public:
                     add("Other public repositories are read without a login.")
                 else:

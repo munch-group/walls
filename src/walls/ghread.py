@@ -472,6 +472,10 @@ def explain(host: str, path: str, status: int, token: bool, scope: Scope) -> Opt
         if status == 401 and host == "github.com":
             return 403, ("GitHub did not accept the login of the host. The user checks it on the host with "
                          "'gh auth status' (or github.token_file), and starts a new box.")
+        m = re.match(rf"/({_OWNER})/({_REPO})/releases/", path)
+        if m and status == 404 and host == "github.com":
+            return 404, ("GitHub did not find this release file. The files of a private repository's releases may "
+                         f"not be given at this address; try 'gh release download -R {m[1]}/{m[2]}'.")
         return None
     prefix = "/repos" if host == "api.github.com" else ""
     m = re.match(rf"{prefix}/({_OWNER})/({_REPO})(?:/|$)", path)
@@ -481,6 +485,18 @@ def explain(host: str, path: str, status: int, token: bool, scope: Scope) -> Opt
         "GitHub did not find this, or it is private: it was asked for without the login"
         + (". " if scope.mode == "public" else " (github.public is on). ")
         + _outside(m[1], _bare_repo(m[2]), scope))
+
+
+def raw_address(host: str, path: str, status: int, token: bool) -> Optional[str]:
+    """Where a file GitHub did not find at ``github.com/OWNER/REPO/raw/...`` is asked for next, or None.
+
+    That page takes no token, so a file of a private repository is a 404
+    there.  The same file on `RAW` is read with the login.
+    """
+    m = re.fullmatch(rf"/({_OWNER})/({_REPO})/raw/(.+)", path)
+    if not m or host != "github.com" or status != 404 or not token:
+        return None
+    return f"https://{RAW}/{m[1]}/{m[2]}/{m[3]}"
 
 
 def decide(host: str, method: str, path: str, query: str, scope: Scope) -> Decision:
@@ -804,6 +820,16 @@ def answer(conn: socket.socket, status: int, reason: str, host: str = "") -> Non
         pass
 
 
+def redirect(conn: socket.socket, address: str) -> None:
+    """Send the box on to *address*, which is made of a checked path."""
+    try:
+        conn.settimeout(5)
+        conn.sendall(f"HTTP/1.1 302 Found\r\nLocation: {address}\r\nContent-Length: 0\r\n"
+                     "Connection: close\r\n\r\n".encode("ascii"))
+    except OSError:
+        pass
+
+
 def _send_all(sock: socket.socket, data: bytes) -> None:
     sock.settimeout(IDLE)
     sock.sendall(data)
@@ -1059,6 +1085,10 @@ class GitHub:
                 break                                   # an interim answer is not passed on
         self.assets.learn(host, path, head)             # before the box can follow the redirect
         got = re.match(rb"HTTP/1\.[01] ([0-9]{3})", head)
+        onward = raw_address(host, path, int(got[1]), token) if got else None
+        if onward:
+            redirect(tls, onward)
+            return
         own = explain(host, path, int(got[1]), token, self.scope) if got else None
         if own:
             self.note(f"{host}:443", own[0], f"{path[:200]}: {own[1]}")

@@ -169,6 +169,14 @@ def test_turning_it_on_with_a_github_host_on_the_list_is_refused_and_off_never(e
     assert back.exit_code != 0 and own()["github"]["read"] == "off"
 
 
+def test_a_change_is_not_refused_while_public_is_not_in_force(env: dict) -> None:
+    settings({"github": {"read": "public"}}, apptainer={"network": "none"})
+    out = run("config", "add", "network.allow", GITHUB[0])          # the box starts, without read-only GitHub
+    assert out.exit_code == 0 and own()["network"]["allow"] == [GITHUB[0]]
+    out = run("config", "set", "apptainer.network", "relay")        # brings it into force, and would stop the box
+    assert out.exit_code != 0 and "github.com:443" in out.output
+
+
 def test_the_order_of_the_docs_works_and_the_account_is_left_to_the_start(env: dict) -> None:
     settings(apptainer={"network": "relay"})
     assert run("config", "set", "github.read", "own", "--global").exit_code == 0

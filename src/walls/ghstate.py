@@ -127,7 +127,8 @@ def effect(raw: C.Config, edit: Callable[[C.Config], Any], folder: Optional[str]
     It is refused when it chooses a mode that has an obstacle, when it adds
     an obstacle to the mode that holds, or when it brings a mode that has
     one into force.  A change that leaves an obstacle where it was, or takes
-    one of several away, is not refused.
+    one of several away, is not refused, and neither is one after which the
+    mode is not in force (``public`` without the relay): such a box starts.
 
     Parameters
     ----------
@@ -144,5 +145,5 @@ def effect(raw: C.Config, edit: Callable[[C.Config], Any], folder: Optional[str]
     chosen = after.mode != before.mode
     entered = after.in_force and not before.in_force
     refused = [o for o in after.obstacles
-               if counts(o) and (chosen or entered or any(part not in known for part in o.parts))]
+               if after.in_force and counts(o) and (chosen or entered or any(part not in known for part in o.parts))]
     return Effect(before, after, refused, brings=chosen or (after.works and not before.works))

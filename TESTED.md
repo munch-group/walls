@@ -5,6 +5,39 @@ first. What is still untested is in `OPEN-ITEMS.md`; the scripts are in
 `test/cluster/`. The records that were kept in `OPEN-ITEMS.md` until
 2026-12-11 are in the last section, "Earlier records".
 
+## 2026-12-23: `github.read = public` through the relay, against real GitHub (branch `github-read-public`)
+
+By Claude, inside a box of walls 0.4.24 that had the GitHub hosts on its
+list: the branch, installed in an environment of its own, started its relay
+(`relay.start`) in there, which went to GitHub through the box's own proxy.
+No box was started with the new version, and there was no GitHub login.
+
+- Worked: git's shallow and full clone (86 MiB, `git fsck` clean), a clone
+  by the SSH form, fetch and pull; raw files, also by redirect; release
+  assets with curl (whole, a range, resumed, `releases/latest`, by the API),
+  a 129 MB installer with the digest GitHub publishes; archives; `gh api`;
+  `pip download` of `git+https://` and of a release wheel; Python's
+  `urllib`; Node 24's `fetch`; `conda search`. Every release download was
+  redirected to `release-assets.githubusercontent.com`.
+- Refused, with the reason: a push, an issue, a gist, code search,
+  `gh repo view`, `gh api user`, `gh release download` (it needs a login), a
+  repository that does not exist (GitHub answers the same for a private
+  one), an asset address GitHub had not given, hosts off the list, and
+  domain fronting through `raw.` and `release-assets.`, both ways.
+- The log held only the refusals that were meant.
+- The commands of section 2 that are refused by themselves, and the menu in
+  a terminal (tmux) with a stand-in for `gh`: public, own, the list, off,
+  and the network screen's refusal. The first screen took 0.2 s there.
+
+By the user, in a box of the branch with `github.read = list`: `gh api` and
+`gh release view` of the private `munch-group/ghtest`, and its `README.md`
+from `raw.githubusercontent.com` (200). The same file at
+`github.com/.../raw/main/` and the release file at
+`github.com/.../releases/download/` were a 404.
+
+Found and fixed: with `public` and another network than the relay, adding a
+GitHub host was refused with "a box would not start", though it starts.
+
 ## 2026-12-23: read-only GitHub against real GitHub (`github.read`, walls 0.4.24)
 
 By hand on the cluster, after `git-read-only-tests.md`, with a private

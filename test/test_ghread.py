@@ -644,6 +644,21 @@ def test_a_release_asset_is_read_from_the_address_github_gave_and_no_other(pki, 
     assert b"has expired" in out and b"github.repos" not in out and "sig=" not in str(s.notes)
 
 
+def test_a_raw_file_github_com_does_not_find_is_asked_for_where_the_login_counts(pki) -> None:
+    s, missing = Session(pki, PUBLIC), b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\n\r\nno"
+    out = s.ask("github.com", "/alice/x/raw/feature/a/my%20f.md?raw=true", missing)
+    assert out.startswith(b"HTTP/1.1 302 ") and not s.notes
+    assert b"\r\nLocation: https://raw.githubusercontent.com/alice/x/feature/a/my%20f.md\r\n" in out
+    s.ask(G.RAW, "/alice/x/feature/a/my%20f.md")
+    assert b"Authorization: token gho_SECRETTOKEN" in s.fake.seen[-1]
+    # what GitHub does find is left as it is, and without the login the reason is said
+    assert s.ask("github.com", "/alice/x/raw/main/f").endswith(b"hello")
+    out = s.ask("github.com", "/lab/x/raw/main/f", missing)
+    assert out.startswith(b"HTTP/1.1 404 ") and b"without the login" in out
+    out = s.ask("github.com", "/alice/x/releases/download/v1/f", missing)
+    assert out.startswith(b"HTTP/1.1 404 ") and b"gh release download -R alice/x" in out
+
+
 def test_only_a_release_teaches_the_relay_an_address(pki) -> None:
     s = Session(pki, OWN)
     s.ask("github.com", "/stranger/x/releases/download/v1/f", redirect(SIGNED))         # refused: never asked
