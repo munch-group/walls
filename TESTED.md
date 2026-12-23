@@ -29,11 +29,21 @@ No box was started with the new version, and there was no GitHub login.
   a terminal (tmux) with a stand-in for `gh`: public, own, the list, off,
   and the network screen's refusal. The first screen took 0.2 s there.
 
-By the user, in a box of the branch with `github.read = list`: `gh api` and
-`gh release view` of the private `munch-group/ghtest`, and its `README.md`
-from `raw.githubusercontent.com` (200). The same file at
-`github.com/.../raw/main/` and the release file at
-`github.com/.../releases/download/` were a 404.
+By the user, on a compute node with the branch installed in an environment
+of its own, in real boxes (the outcomes as the user reported them):
+
+- `github.read = list`: `gh api`, `gh release view` and `gh release download`
+  of the private `munch-group/ghtest`, and its `README.md` from
+  `raw.githubusercontent.com`, which takes the login walls sends. The same
+  file at `github.com/.../raw/main/` was a 404 at first; with the redirect to
+  `raw.` (commit 271dd39) it is read. The release file at
+  `github.com/.../releases/download/` is a 404.
+- `github.read = public`, started with the `gh` login hidden: the box starts,
+  a clone works, `gh repo view` is refused, and Claude Code starts and answers.
+- `walls permissions` with the user's own `gh` login: the first screen, public
+  to the list (asked first, with No preselected), and `github.com` refused on
+  the list of hosts. Afterwards the settings of before were put back and the
+  released walls started a box with them.
 
 Found and fixed: with `public` and another network than the relay, adding a
 GitHub host was refused with "a box would not start", though it starts.

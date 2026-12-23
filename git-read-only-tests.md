@@ -1,14 +1,12 @@
 # Testing read-only GitHub (`github.read`, walls 0.4.24)
 
-**Still to run, in one session (2026-12-23):** install walls from the branch `github-read-public` on the host first, then:
+**Still to run (after 2026-12-23):**
 
-1. Section 1, then section 2 (several commands are now refused by themselves; those were tried without a box).
-2. Section 4, the part on raw files and release assets of a private repository.
-3. Section 6, with `$OTHER` and `github.public` on, and the reason shown for a private repository off the list.
-4. Section 7: `raw` and `release-assets` now answer `walls:`.
-5. Section 10, in a real box: that it starts with the login hidden, one clone, one `pip` and one `gh repo view`, Claude Code itself, and the host part at the end. The rest ran against GitHub through the relay on 2026-12-23 (`TESTED.md`).
-6. Section 11: 11.1 (the time), 11.5, 11.6 with your own `gh`, 11.9, 11.11 and the preset. The other rows ran in a terminal on 2026-12-23.
-7. Section 9, for refusals that should not be there.
+1. Section 6, with `$OTHER` and `github.public` on, and the reason shown for a private repository off the list.
+2. Section 7, for `objects` and `avatars`.
+3. Section 9, for refusals that should not be there.
+4. Section 10, the host part at the end: `public` with `apptainer.network = none`.
+5. Section 11: 11.9, 11.11 and the preset.
 
 The other sections passed on 2026-12-23 with walls 0.4.24. Do them on a compute node: a box under the relay needs a process namespace of its own, which the front end does not give.
 
