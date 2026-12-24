@@ -66,17 +66,45 @@ See the [CLI reference](cli.html) for all subcommands and options.
 claude() {
     if [ -n "$WALLS_BOX" ]; then              # in a box: the box's own claude
         command claude "$@"
-    elif [ -n "$SLURM_JOB_ID" ]; then         # in a job already: a box, without a job of its own
+        return
+    fi
+    local arg sep="" mem=(--mem-per-cpu 8G) opts=()
+    case "$1" in -*)                          # claude SRUN-OPTIONS -- CLAUDE-ARGUMENTS
+        for arg in "$@"; do
+            if [ "$arg" = "--" ]; then sep=1; break; fi
+        done ;;
+    esac
+    if [ -n "$sep" ]; then
+        while [ "$1" != "--" ]; do
+            case "$1" in --mem|--mem=*|--mem-per-*) mem=() ;; esac
+            opts+=("$1"); shift
+        done
+        shift
+    fi
+    if [ -n "$SLURM_JOB_ID" ]; then           # in a job already: a box, without a job of its own
+        [ ${#opts[@]} -eq 0 ] || echo "claude: in a job already, so not used: ${opts[*]}" >&2
         walls -- claude "$@"
     else
-        srun -t 7-00:00:00 --mem-per-cpu 8G \
-            -J "claude-$(basename "$PWD")-$(date +%F-%H:%M:%S)" --pty walls -- claude "$@"
+        srun -t 7-00:00:00 ${mem[@]+"${mem[@]}"} \
+            -J "claude-$(basename "$PWD")-$(date +%F-%H:%M:%S)" ${opts[@]+"${opts[@]}"} --pty walls -- claude "$@"
     fi
 }
 # <<< walls: claude in a box <<<
 ```
 
 At a terminal setup shows the lines and asks first (Enter means no), then asks for the job's longest time, its memory and the Slurm account to charge. `walls setup --yes` adds it without asking, with 7 days, 8G and your default account; `walls setup --alias` adds it or writes it anew at any time, and `--no-alias` leaves the file alone. After that, `claude` no longer starts a Claude Code that is installed outside walls; `command claude` still does. Setup does not touch the file when it has an alias `claude` of your own (an alias is used before a function), and for another shell than bash it shows the lines and writes nothing. To be rid of the function, delete the lines between the two markers.
+
+To give the job other options, put them first, then `--`, then what is for Claude:
+
+```bash
+claude --mem 32G -c 4 --            # a larger job
+claude -t 08:00:00 -- --continue    # a shorter one, and the last conversation
+claude --continue                   # no srun options: as before
+```
+
+Any option of `srun` can stand there, and it comes before the function's own time, memory and account. Without a `--`, or when the first word is not an option (`claude mcp add NAME -- COMMAND`), everything goes to Claude. If arguments for Claude begin with an option and have a `--` of their own, put another `--` first: `claude -- -p -- "text"`. In a job, no new job is started and the `srun` options are not used; in a box, everything goes to the box's `claude`.
+
+If you added the function with an earlier walls, `walls setup` leaves it as it is, and `walls setup --alias` writes it anew, with 7 days, 8G and your default account. Run plain `walls setup` at a terminal to be asked for these again.
 
 Replace the last `claude` of the `srun` line with `pixi run claude` to run `claude` in a pixi environment defined in the folder (setup then leaves your changed lines as they are). To run your walled `claude` under a particular Slurm account, run `SLURM_ACCOUNT=account-name claude`, or add `export SLURM_ACCOUNT=account-name` to your `~/.bashrc`. The box can read `SLURM_ACCOUNT`, so Claude can tell which account it runs under. Jobs that Claude submits from the box do not follow it: they use the account in the setting `slurm.account`.
 

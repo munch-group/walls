@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -41,7 +42,7 @@ def test_yes_adds_the_function_without_asking_and_only_once(home: Path, monkeypa
     assert out.exit_code == 0, out.output
     text = rc.read_text()
     assert text.startswith("export EDITOR=vi\n\n" + A.BEGIN + "\n") and text.endswith(A.END + "\n")
-    assert "srun -t 7-00:00:00 --mem-per-cpu 8G \\\n" in text and " -A " not in text
+    assert "srun -t 7-00:00:00 " in text and "mem=(--mem-per-cpu 8G)" in text and " -A " not in text
     assert f"added the function 'claude' to {rc}" in out.output and "Add them to" not in out.output
     assert out.output.split("Done.")[1].split("\n")[2].strip() == "claude"       # how to start it, from now on
     again = setup(monkeypatch, "--yes")
@@ -69,6 +70,40 @@ def test_the_function_knows_where_it_is_run(home: Path, tmp_path: Path) -> None:
     assert typed(WALLS_BOX="1", SLURM_JOB_ID="7") == "claude --continue a b"      # in a box: the box's own
 
 
+@pytest.mark.parametrize("typed, srun, claude", [
+    ("", "--mem-per-cpu|8G|{J}", ""),
+    ("--continue 'a b'", "--mem-per-cpu|8G|{J}", "--continue|a b"),
+    ("-c 4 -A 'x y' -- --continue", "--mem-per-cpu|8G|{J}|-c|4|-A|x y", "--continue"),
+    ("--mem 32G --", "{J}|--mem|32G", ""),
+    ("--mem-per-gpu=9G -- hi", "{J}|--mem-per-gpu=9G", "hi"),
+    ("mcp add x -- npx y", "--mem-per-cpu|8G|{J}", "mcp|add|x|--|npx|y"),     # the -- is claude's own
+    ("-- -p -- '-text'", "--mem-per-cpu|8G|{J}", "-p|--|-text"),
+    ("'fix -- this'", "--mem-per-cpu|8G|{J}", "fix -- this"),
+])
+def test_options_for_srun_stand_before_two_dashes(home: Path, tmp_path: Path, typed: str, srun: str,
+                                                  claude: str) -> None:
+    (home / ".bashrc").write_text(A.block())
+    bin = tmp_path / "bin"
+    bin.mkdir()
+    for name in ("srun", "walls", "claude"):
+        (bin / name).write_text(f"#!/bin/bash\nprintf %s {name}; printf '|%s' \"$@\"\n")
+        (bin / name).chmod(0o755)
+
+    def run(**env: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["bash", "--norc", "-c", f"source {home}/.bashrc; cd /tmp; claude {typed}"],
+                              env={"PATH": f"{bin}:/usr/bin:/bin", "HOME": str(home), **env},
+                              capture_output=True, text=True)
+
+    said = re.sub(r"-J\|claude-tmp-[0-9:-]+", "{J}", run().stdout)
+    tail = f"|{claude}" if claude else ""
+    assert said == f"srun|-t|7-00:00:00|{srun}|--pty|walls|--|claude{tail}"
+    in_job = run(SLURM_JOB_ID="7")
+    assert in_job.stdout == f"walls|--|claude{tail}"
+    assert ("not used" in in_job.stderr) == (typed.startswith("-") and " --" in typed and not typed.startswith("-- "))
+    in_box = run(WALLS_BOX="1").stdout.split("|")
+    assert in_box[0] == "claude" and ("--" in in_box) == ("-- " in typed + " " and "'fix" not in typed)
+
+
 def test_a_person_is_asked_with_no_as_the_default_and_for_the_job(home: Path, monkeypatch) -> None:
     rc = home / ".bashrc"
     out = setup(monkeypatch, input="\n", terminal=True)
@@ -78,7 +113,8 @@ def test_a_person_is_asked_with_no_as_the_default_and_for_the_job(home: Path, mo
     # yes, then a time Slurm would not take: all three are asked once more
     out = setup(monkeypatch, input="y\n$(reboot)\n\n\n12:00:00\n16G\nmy-project\n", terminal=True)
     assert "is not a time as Slurm writes it" in out.output and "reboot" not in rc.read_text()
-    assert "srun -t 12:00:00 --mem-per-cpu 16G -A my-project \\\n" in rc.read_text()
+    assert "srun -t 12:00:00 " in rc.read_text() and "mem=(--mem-per-cpu 16G)" in rc.read_text()
+    assert " -A my-project \\\n" in rc.read_text()
     # other lines than this version writes: with --yes left as they are, with --alias written anew
     out = setup(monkeypatch, "--yes")
     assert "left as it is. 'walls setup --alias' writes it anew." in out.output and "12:00:00" in rc.read_text()

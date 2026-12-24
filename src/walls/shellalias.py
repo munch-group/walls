@@ -7,7 +7,9 @@ wrote in ``.git/config`` and ``.git/hooks``.  See `git_block`.  The first:
 With it, ``claude`` typed on a cluster front end starts Claude Code in a
 walls box as an interactive Slurm job.  It is a shell function and not an
 alias, so that it can tell where it is run: in a box it is the box's own
-``claude``, in a Slurm job it starts a box without a job of its own.
+``claude``, in a Slurm job it starts a box without a job of its own.  What
+stands before a first ``--`` goes to ``srun``, if it begins with an option:
+``claude mcp add NAME -- COMMAND`` has a ``--`` of its own.
 
 The function stands between two marker lines, so that a later setup finds
 it, can replace it, and never adds a second one.  Everything that is typed
@@ -99,16 +101,32 @@ def block(time: str = TIME, memory: str = MEMORY, account: str = "") -> str:
     return "\n".join([
         BEGIN,
         "# Written by 'walls setup'. 'walls setup --alias' writes it anew; delete these lines to be rid of it.",
-        "claude() {",
+        'claude() {',
         '    if [ -n "$WALLS_BOX" ]; then              # in a box: the box\'s own claude',
         '        command claude "$@"',
-        '    elif [ -n "$SLURM_JOB_ID" ]; then         # in a job already: a box, without a job of its own',
+        '        return',
+        '    fi',
+        f'    local arg sep="" mem=(--mem-per-cpu {memory}) opts=()',
+        '    case "$1" in -*)                          # claude SRUN-OPTIONS -- CLAUDE-ARGUMENTS',
+        '        for arg in "$@"; do',
+        '            if [ "$arg" = "--" ]; then sep=1; break; fi',
+        '        done ;;',
+        '    esac',
+        '    if [ -n "$sep" ]; then',
+        '        while [ "$1" != "--" ]; do',
+        '            case "$1" in --mem|--mem=*|--mem-per-*) mem=() ;; esac',
+        '            opts+=("$1"); shift',
+        '        done',
+        '        shift',
+        '    fi',
+        '    if [ -n "$SLURM_JOB_ID" ]; then           # in a job already: a box, without a job of its own',
+        '        [ ${#opts[@]} -eq 0 ] || echo "claude: in a job already, so not used: ${opts[*]}" >&2',
         '        walls -- claude "$@"',
-        "    else",
-        f'        srun -t {time} --mem-per-cpu {memory}{charged} \\',
-        '            -J "claude-$(basename "$PWD")-$(date +%F-%H:%M:%S)" --pty walls -- claude "$@"',
-        "    fi",
-        "}",
+        '    else',
+        f'        srun -t {time} ${{mem[@]+"${{mem[@]}}"}}{charged} \\',
+        '            -J "claude-$(basename "$PWD")-$(date +%F-%H:%M:%S)" ${opts[@]+"${opts[@]}"} --pty walls -- claude "$@"',
+        '    fi',
+        '}',
         END,
     ]) + "\n"
 
