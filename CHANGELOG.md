@@ -2,7 +2,7 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## Unreleased
+## 0.4.27 (2026-12-24)
 
 - **The shell function `claude` takes options for `srun`.** What stands before a `--` goes to the job: `claude --mem 32G -c 4 -- --continue`. Without such options it works as before. A function that is in your `~/.bashrc` already is left as it is; `walls setup` at a terminal offers the new one and asks for time, memory and account.
 - **Fixed: a box could be let to see the GitHub login when `hosts.yml` is a link.** With `github.read = own` or `list` a box does not start when it would see `gh`'s folder. Where the file `hosts.yml` in that folder was itself a link, as some tools for dotfiles make it, the place it leads to was not looked at, and a box that was given that place could read the token (since 0.4.24). It is refused now, as is a box that could write `hosts.yml`, `config.yml` or a link on the way to them or to `gh`. To see whether it concerned you: `readlink -f ~/.config/gh/hosts.yml`. If a box was given the place this names, log in anew (`gh auth logout`, `gh auth login`) and revoke the old login on GitHub, under Settings, Applications.
