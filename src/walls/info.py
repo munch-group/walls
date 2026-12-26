@@ -298,6 +298,7 @@ def render(facts: Facts) -> str:
                     add("does not hold (the relay adds it):")
                     out.extend(_listed(f.github_repos) if f.github_repos else ["    (none)"])
                 add("Release files of a private repository: 'gh release download', not curl.")
+                add("Logs of Actions: 'gh run view RUN --log', or 'gh api' on .../actions/jobs/ID/logs.")
                 if f.github_public:
                     add("Other public repositories are read without a login.")
                 else:

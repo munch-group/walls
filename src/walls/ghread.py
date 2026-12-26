@@ -20,7 +20,9 @@ What the rules let through only reads:
 - ``api.github.com``: ``GET``/``HEAD`` under ``/repos/OWNER/REPO``, a few
   paths about the login itself, and GraphQL documents that contain neither
   ``mutation`` nor ``subscription`` (GraphQL and the login's own paths not
-  with ``public``: GitHub answers them to a login only).
+  with ``public``: GitHub answers them to a login only).  The logs of
+  Actions are kept on storage hosts GitHub redirects to: the relay follows
+  that redirect itself (`log_address`), and the box reaches none of them.
 
 Repositories outside the scope (``github.read``, ``github.repos``) are
 refused, or with ``github.public`` read without any token.  GraphQL is not
@@ -94,6 +96,8 @@ MAX_RESPONSE_HEADER = 65536
 #: So many addresses of release assets are remembered, each at most so long.
 MAX_ASSETS = 500
 MAX_ASSET = 8000
+#: So many redirects are followed to a log of Actions.
+MAX_LOG_HOPS = 3
 
 _OWNER = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})"
 _REPO = r"[A-Za-z0-9._-]{1,100}"
@@ -911,6 +915,34 @@ def one_form(target: str) -> str:
     return re.sub(r"%([0-9A-Fa-f]{2})", one, target)
 
 
+#: The API's addresses for the log of a job, of a run and of one attempt of a run.
+_LOG_PATH = re.compile(rf"/repos/{_OWNER}/{_REPO}/actions/(?:jobs/[0-9]+|runs/[0-9]+(?:/attempts/[0-9]+)?)/logs")
+#: Where GitHub keeps them.  The storage accounts are numbered, and which one it is differs by run.
+_LOG_HOST = re.compile(r"productionresultssa[0-9]{1,4}\.blob\.core\.windows\.net"
+                       r"|[a-z0-9-]{1,63}\.actions\.githubusercontent\.com")
+
+
+def location(head: bytes) -> Optional[Tuple[str, str]]:
+    """The host and target a redirect in the response header *head* leads to, or None.
+
+    None also for an address that is not plain https on the default port,
+    or is given twice, too long or not visible ASCII.
+    """
+    if not re.match(rb"HTTP/1\.[01] 30[12378]", head):
+        return None
+    found = re.findall(rb"(?im)^location:[ \t]*([^\r\n]*?)[ \t]*\r?$", head)
+    m = re.fullmatch(rb"https://([A-Za-z0-9.-]+)(/[!-\"$-~]*)", found[0]) if len(found) == 1 else None      # no '#'
+    if not m or len(m[2]) > MAX_ASSET:
+        return None
+    return m[1].decode("ascii").lower(), m[2].decode("ascii")
+
+
+def log_address(head: bytes) -> Optional[Tuple[str, str]]:
+    """The host and target of a log of Actions that *head* redirects to, or None when it is not one of `_LOG_HOST`."""
+    found = location(head)
+    return found if found and _LOG_HOST.fullmatch(found[0]) else None
+
+
 class Assets:
     """The addresses of release assets that GitHub redirected this box to.
 
@@ -927,16 +959,10 @@ class Assets:
         """Remember the address in *head*, GitHub's answer to a request for *path* on *host*."""
         asked = {"github.com": rf"/{_OWNER}/{_REPO}/releases/download/.+",
                  "api.github.com": rf"/repos/{_OWNER}/{_REPO}/releases/assets/[0-9]+"}.get(host)
-        if not asked or not re.fullmatch(asked, path) or not re.match(rb"HTTP/1\.[01] 30[12378]", head):
+        found = location(head)
+        if not asked or not re.fullmatch(asked, path) or not found or found[0] != ASSETS:
             return
-        found = re.findall(rb"(?im)^location:[ \t]*([^\r\n]*?)[ \t]*\r?$", head)
-        start = f"https://{ASSETS}/".encode()
-        if len(found) != 1 or not found[0].startswith(start):
-            return
-        target = found[0][len(start) - 1:]
-        if len(target) > MAX_ASSET or not re.fullmatch(rb"[!-\"$-~]+", target):      # visible ASCII, no '#'
-            return
-        text = target.decode("ascii")
+        text = found[1]
         with self._lock:
             self._known.pop(one_form(text), None)
             self._known[one_form(text)] = text
@@ -1050,20 +1076,9 @@ class GitHub:
         if decision.body == "pack" and req.headers.get("expect", "").lower() == "100-continue":
             _send_all(tls, b"HTTP/1.1 100 Continue\r\n\r\n")
         try:
-            raw, first = self.onward(host, 443)
-        except Exception:
-            answer(tls, 502, "GitHub could not be reached", host)
-            return
-        try:
-            up = self.client.wrap_socket(raw, server_side=False, server_hostname=host,
-                                         do_handshake_on_connect=False)
-            if first:
-                raise OSError("the proxy sent bytes before TLS")
-            up.settimeout(60)
-            up.do_handshake()
-        except (OSError, ssl.SSLError):
-            raw.close()
-            answer(tls, 502, "the TLS connection to GitHub could not be made or verified", host)
+            up = self._dial(host)
+        except Refusal as exc:
+            answer(tls, 502, str(exc), host)
             return
         try:
             _send_all(up, build_request(req, host, path, query, auth, length, chunked))
@@ -1078,7 +1093,7 @@ class GitHub:
                 else:
                     for piece in reader.exactly(length or 0):
                         _send_all(up, piece)
-            self._response(up, tls, host, path, decision.token)
+            self._response(up, tls, host, path, decision.token, req.method)
         except Refusal as exc:
             self.note(f"{host}:443", 403, f"{path[:200]}: {exc}")
         finally:
@@ -1087,16 +1102,99 @@ class GitHub:
             except OSError:
                 pass
 
-    def _response(self, up: ssl.SSLSocket, tls: ssl.SSLSocket, host: str, path: str, token: bool) -> None:
-        """Pass GitHub's answer back, streamed, with its header rewritten."""
-        reader = Reader(up)
+    def _dial(self, host: str) -> ssl.SSLSocket:
+        """A verified TLS connection to *host*; raises `Refusal` with the reason when there is none."""
+        try:
+            raw, first = self.onward(host, 443)
+        except Exception:
+            raise Refusal("GitHub could not be reached") from None
+        try:
+            up = self.client.wrap_socket(raw, server_side=False, server_hostname=host,
+                                         do_handshake_on_connect=False)
+            if first:
+                raise OSError("the proxy sent bytes before TLS")
+            up.settimeout(60)
+            up.do_handshake()
+        except (OSError, ssl.SSLError):
+            raw.close()
+            raise Refusal("the TLS connection to GitHub could not be made or verified") from None
+        return up
+
+    def _log(self, tls: ssl.SSLSocket, host: str, path: str, method: str, address: Tuple[str, str]) -> None:
+        """Answer a request for a log of Actions with what is at *address*, where GitHub redirected to.
+
+        The storage gets the address GitHub signed and nothing of the box
+        or of the login.  The box gets the log as the answer of the API.
+        """
+        status, reason = 502, "GitHub redirected too often on the way to this log"
+        for _ in range(MAX_LOG_HOPS):
+            storage, target = address
+            try:
+                up = self._dial(storage)
+            except Refusal:
+                reason = f"{storage}, where GitHub keeps this log, could not be reached"
+                break
+            with up:
+                _send_all(up, (f"{method} {target} HTTP/1.1\r\nHost: {storage}\r\nUser-Agent: walls\r\n"
+                               "Accept: */*\r\nConnection: close\r\n\r\n").encode("ascii"))
+                reader = Reader(up)
+                head = self._head(reader)
+                if head is None:
+                    reason = f"{storage}, where GitHub keeps this log, did not answer"
+                    break
+                if re.match(rb"HTTP/1\.[01] 200", head):
+                    self._stream(reader, tls, head)
+                    return
+                onward = log_address(head)
+                if onward is None:
+                    got = re.match(rb"HTTP/1\.[01] ([0-9]{3})", head)
+                    said = int(got[1]) if got else 0
+                    status = said if said in (404, 410) else 502
+                    reason = f"{storage}, where GitHub keeps this log, answered {said} instead of the log"
+                    break
+                address = onward
+        self.note(f"{host}:443", status, f"{path[:200]}: {reason}")
+        answer(tls, status, reason, host)
+
+    @staticmethod
+    def _head(reader: Reader) -> Optional[bytes]:
+        """The header of the final answer (an interim one is not passed on), or None."""
         while True:
             try:
                 head = reader.header(MAX_RESPONSE_HEADER, IDLE)
-            except Refusal:
-                return
+            except (Refusal, OSError):
+                return None
             if not re.match(rb"HTTP/1\.[01] 1[0-9][0-9]", head):
-                break                                   # an interim answer is not passed on
+                return head
+
+    @staticmethod
+    def _stream(reader: Reader, tls: ssl.SSLSocket, head: bytes) -> None:
+        """Pass an answer on to the box: *head* rewritten, then the body as it comes."""
+        _send_all(tls, rewrite_response_header(head))
+        if reader.buf:
+            _send_all(tls, reader.buf)
+        reader.sock.settimeout(IDLE)
+        while True:
+            try:
+                data = reader.sock.recv(65536)
+            except socket.timeout:
+                return
+            if not data:
+                return
+            _send_all(tls, data)
+
+    def _response(self, up: ssl.SSLSocket, tls: ssl.SSLSocket, host: str, path: str, token: bool,
+                  method: str) -> None:
+        """Pass GitHub's answer back, streamed, with its header rewritten."""
+        reader = Reader(up)
+        head = self._head(reader)
+        if head is None:
+            return
+        if host == "api.github.com" and _LOG_PATH.fullmatch(path):
+            address = log_address(head)     # another host than those known is left to the box, and its list
+            if address:
+                self._log(tls, host, path, method, address)
+                return
         self.assets.learn(host, path, head)             # before the box can follow the redirect
         got = re.match(rb"HTTP/1\.[01] ([0-9]{3})", head)
         onward = raw_address(host, path, int(got[1]), token) if got else None
@@ -1108,18 +1206,7 @@ class GitHub:
             self.note(f"{host}:443", own[0], f"{path[:200]}: {own[1]}")
             answer(tls, own[0], own[1], host)
             return
-        _send_all(tls, rewrite_response_header(head))
-        if reader.buf:
-            _send_all(tls, reader.buf)
-        up.settimeout(IDLE)
-        while True:
-            try:
-                data = up.recv(65536)
-            except socket.timeout:
-                return
-            if not data:
-                return
-            _send_all(tls, data)
+        self._stream(reader, tls, head)
 
 
 # --------------------------------------------------------------------------

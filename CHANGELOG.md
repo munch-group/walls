@@ -2,6 +2,10 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## Unreleased
+
+- **Boxes can read the logs of GitHub Actions.** With `github.read = own` or `list`, `gh run view RUN --log` and `gh api repos/OWNER/REPO/actions/jobs/ID/logs` failed: GitHub redirects to a storage host (`productionresultssa13.blob.core.windows.net`, `results-receiver.actions.githubusercontent.com`) that a box does not reach. The relay now follows that redirect itself and hands the box the log. The storage host gets neither your token nor anything the box sent, and nothing needs to be added to `network.allow`. A fine-grained token needs read access to Actions.
+
 ## 0.4.27 (2026-12-24)
 
 - **The shell function `claude` takes options for `srun`.** What stands before a `--` goes to the job: `claude --mem 32G -c 4 -- --continue`. Without such options it works as before. A function that is in your `~/.bashrc` already is left as it is; `walls setup` at a terminal offers the new one and asks for time, memory and account.

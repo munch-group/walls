@@ -426,6 +426,8 @@ def test_the_settings_are_checked() -> None:
 
 # --- a whole connection, with a stand-in for GitHub ------------------------------
 
+STORE, RESULTS = "productionresultssa13.blob.core.windows.net", "results-receiver.actions.githubusercontent.com"
+
 @pytest.fixture(scope="module")
 def pki(tmp_path_factory) -> Tuple[Path, ssl.SSLContext, ssl.SSLContext]:
     """A CA for the stand-in of GitHub, and the box's side made by `make_certificates`."""
@@ -440,7 +442,7 @@ def pki(tmp_path_factory) -> Tuple[Path, ssl.SSLContext, ssl.SSLContext]:
     up.mkdir()
     subprocess.run([G.OPENSSL, "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
                     "-nodes", "-keyout", "k.pem", "-out", "c.pem", "-days", "2", "-subj", "/CN=github.com",
-                    "-addext", "subjectAltName=" + ",".join(f"DNS:{h}" for h in G.INTERCEPTED)],
+                    "-addext", "subjectAltName=" + ",".join(f"DNS:{h}" for h in (*G.INTERCEPTED, STORE, RESULTS))],
                    cwd=up, check=True, capture_output=True, env={})
     github_side = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     github_side.load_cert_chain(str(up / "c.pem"), str(up / "k.pem"))
@@ -749,3 +751,65 @@ def test_the_box_is_told_what_github_allows() -> None:
     text = I.render(I.Facts(**base, github="public"))
     assert "without a login" in text and "user's login" not in text and "Everything that writes is refused" in text
     assert text.isascii()
+
+
+class Hops(FakeGitHub):
+    """A stand-in for GitHub and its storage hosts: an answer for each host, and the hosts connected to."""
+
+    def __init__(self, ctx: ssl.SSLContext, answers: Dict[str, bytes]) -> None:
+        super().__init__(ctx)
+        self.answers, self.hosts = answers, []  # type: ignore[var-annotated]
+
+    def connect(self, host: str, port: int) -> Tuple[socket.socket, bytes]:
+        self.hosts.append(host)
+        if host not in self.answers:
+            raise OSError("no such host")
+        self.response = self.answers[host]
+        return super().connect(host, port)
+
+
+LOG = b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\nthe log"
+JOB = "/repos/alice/x/actions/jobs/42/logs"
+
+
+def ask_log(pki, answers: Dict[str, bytes], path: str = JOB) -> Tuple[bytes, Hops]:
+    fake = Hops(pki[2][0], answers)
+    request = f"GET {path} HTTP/1.1\r\nHost: x\r\nUser-Agent: from-the-box\r\nRange: bytes=1-\r\n\r\n"
+    return through(pki, request.encode(), fake=fake)[0], fake
+
+
+@pytest.mark.parametrize("path", [JOB, "/repos/alice/x/actions/runs/7/logs",
+                                  "/repos/alice/x/actions/runs/7/attempts/2/logs"])
+@pytest.mark.parametrize("hops", [(STORE,), (RESULTS,), (RESULTS, STORE)])
+def test_a_log_of_actions_is_fetched_by_the_relay(pki, path: str, hops: Tuple[str, ...]) -> None:
+    signed = "/actions-results/a/job.txt?sig=a%2Fb%3D&se=2026"
+    chain = ("api.github.com", *hops)
+    answers = {h: redirect(signed, onward) for h, onward in zip(chain, hops)}
+    out, fake = ask_log(pki, {**answers, hops[-1]: LOG}, path)
+    assert out.startswith(b"HTTP/1.1 200") and out.endswith(b"the log") and b"sig=" not in out
+    assert fake.hosts == list(chain) and b"Authorization: Bearer" in fake.seen[0]
+    for host, sent in zip(hops, fake.seen[1:]):             # GitHub's address, and nothing of the box or the login
+        assert sent == (f"GET {signed} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: walls\r\nAccept: */*\r\n"
+                        "Connection: close\r\n\r\n").encode()
+
+
+@pytest.mark.parametrize("path,host", [
+    (JOB, "evil.blob.core.windows.net"), (JOB, STORE + ".evil.example"), (JOB, "x@" + STORE), (JOB, STORE + ":444"),
+    ("/repos/alice/x/contents/logs", STORE), ("/repos/alice/x/actions/jobs/42", STORE)])
+def test_the_relay_follows_only_a_log_and_only_to_github_s_storage(pki, path: str, host: str) -> None:
+    out, fake = ask_log(pki, {"api.github.com": redirect("/x?sig=1", host), STORE: LOG}, path)
+    assert out.startswith(b"HTTP/1.1 302") and fake.hosts == ["api.github.com"]
+
+
+def test_a_log_that_cannot_be_had_says_why(pki) -> None:
+    first = {"api.github.com": redirect("/x?sig=1", STORE)}
+    for answers, status, said in (
+            ({}, b"502", b"could not be reached"),
+            ({STORE: b"HTTP/1.1 404 Gone\r\nContent-Length: 0\r\n\r\n"}, b"404", b"answered 404"),
+            ({STORE: b"HTTP/1.1 403 No\r\nContent-Length: 5\r\n\r\nsig=1"}, b"502", b"answered 403"),
+            ({STORE: redirect("/y", "evil.example")}, b"502", b"answered 302"),
+            ({STORE: redirect("/x?sig=1", STORE)}, b"502", b"redirected too often")):
+        out, fake = ask_log(pki, {**first, **answers})
+        assert out.startswith(b"HTTP/1.1 " + status) and said in out and b"sig=" not in out
+        assert STORE.encode() in out or said == b"redirected too often"
+        assert len(fake.hosts) <= 1 + G.MAX_LOG_HOPS
