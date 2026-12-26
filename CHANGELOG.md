@@ -2,9 +2,13 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## Unreleased
+## 0.4.29 (2026-12-26)
 
 - **Boxes can read the logs of GitHub Actions.** With `github.read = own` or `list`, `gh run view RUN --log` and `gh api repos/OWNER/REPO/actions/jobs/ID/logs` failed: GitHub redirects to a storage host (`productionresultssa13.blob.core.windows.net`, `results-receiver.actions.githubusercontent.com`) that a box does not reach. The relay now follows that redirect itself and hands the box the log. The storage host gets neither your token nor anything the box sent, and nothing needs to be added to `network.allow`. A fine-grained token needs read access to Actions.
+
+## 0.4.28 (2026-12-24)
+
+- **The changes listed under 0.4.27 came out with this version.** The tag `v0.4.27` holds the code of 0.4.26, and there is no 0.4.27 on PyPI. Nothing else changed.
 
 ## 0.4.27 (2026-12-24)
 
