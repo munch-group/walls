@@ -2,7 +2,7 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## Unreleased
+## 0.4.30 (2026-12-26)
 
 - **Boxes can download the artifacts of GitHub Actions.** `gh run download` failed as the logs did before 0.4.29: GitHub redirects to a storage host a box does not reach. The relay now follows that redirect too, with `github.read = own` or `list`. Nothing needs to be added to `network.allow`.
 - **`gh` sends no usage reports from a box that reads GitHub.** Newer versions of `gh` send them to `cafe.github.com`, which then showed up among the hosts boxes asked for. walls sets `GH_TELEMETRY=false` in the box, and `walls net log --summary` says that the host is not needed.
