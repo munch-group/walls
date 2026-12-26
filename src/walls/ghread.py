@@ -20,9 +20,10 @@ What the rules let through only reads:
 - ``api.github.com``: ``GET``/``HEAD`` under ``/repos/OWNER/REPO``, a few
   paths about the login itself, and GraphQL documents that contain neither
   ``mutation`` nor ``subscription`` (GraphQL and the login's own paths not
-  with ``public``: GitHub answers them to a login only).  The logs of
-  Actions are kept on storage hosts GitHub redirects to: the relay follows
-  that redirect itself (`log_address`), and the box reaches none of them.
+  with ``public``: GitHub answers them to a login only).  The logs and
+  artifacts of Actions are kept on storage hosts GitHub redirects to: the
+  relay follows that redirect itself (`store_address`), and the box reaches
+  none of them.
 
 Repositories outside the scope (``github.read``, ``github.repos``) are
 refused, or with ``github.public`` read without any token.  GraphQL is not
@@ -96,8 +97,8 @@ MAX_RESPONSE_HEADER = 65536
 #: So many addresses of release assets are remembered, each at most so long.
 MAX_ASSETS = 500
 MAX_ASSET = 8000
-#: So many redirects are followed to a log of Actions.
-MAX_LOG_HOPS = 3
+#: So many redirects are followed to a log or an artifact of Actions.
+MAX_STORE_HOPS = 3
 
 _OWNER = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})"
 _REPO = r"[A-Za-z0-9._-]{1,100}"
@@ -404,7 +405,8 @@ def box_env(run_in_box: str) -> Dict[str, str]:
     bundle = f"{run_in_box}/{BUNDLE_NAME}"
     env = {"SSL_CERT_FILE": bundle, "GIT_SSL_CAINFO": bundle, "REQUESTS_CA_BUNDLE": bundle,
            "CURL_CA_BUNDLE": bundle, "NODE_EXTRA_CA_CERTS": f"{run_in_box}/{CA_NAME}",
-           "GH_TOKEN": DUMMY_TOKEN, "GH_NO_UPDATE_NOTIFIER": "1", "GIT_TERMINAL_PROMPT": "0",
+           "GH_TOKEN": DUMMY_TOKEN, "GH_NO_UPDATE_NOTIFIER": "1", "GH_TELEMETRY": "false",
+           "GIT_TERMINAL_PROMPT": "0",
            "GIT_CONFIG_COUNT": str(len(SSH_FORMS))}
     for i, form in enumerate(SSH_FORMS):
         env[f"GIT_CONFIG_KEY_{i}"] = "url.https://github.com/.insteadOf"
@@ -915,11 +917,12 @@ def one_form(target: str) -> str:
     return re.sub(r"%([0-9A-Fa-f]{2})", one, target)
 
 
-#: The API's addresses for the log of a job, of a run and of one attempt of a run.
-_LOG_PATH = re.compile(rf"/repos/{_OWNER}/{_REPO}/actions/(?:jobs/[0-9]+|runs/[0-9]+(?:/attempts/[0-9]+)?)/logs")
+#: The API's addresses for the log of a job, of a run and of one attempt of a run, and for an artifact.
+_STORED_PATH = re.compile(rf"/repos/{_OWNER}/{_REPO}/actions/(?:artifacts/[0-9]+/zip"
+                          r"|(?:jobs/[0-9]+|runs/[0-9]+(?:/attempts/[0-9]+)?)/logs)")
 #: Where GitHub keeps them.  The storage accounts are numbered, and which one it is differs by run.
-_LOG_HOST = re.compile(r"productionresultssa[0-9]{1,4}\.blob\.core\.windows\.net"
-                       r"|[a-z0-9-]{1,63}\.actions\.githubusercontent\.com")
+_STORE_HOST = re.compile(r"productionresultssa[0-9]{1,4}\.blob\.core\.windows\.net"
+                         r"|[a-z0-9-]{1,63}\.actions\.githubusercontent\.com")
 
 
 def location(head: bytes) -> Optional[Tuple[str, str]]:
@@ -937,10 +940,10 @@ def location(head: bytes) -> Optional[Tuple[str, str]]:
     return m[1].decode("ascii").lower(), m[2].decode("ascii")
 
 
-def log_address(head: bytes) -> Optional[Tuple[str, str]]:
-    """The host and target of a log of Actions that *head* redirects to, or None when it is not one of `_LOG_HOST`."""
+def store_address(head: bytes) -> Optional[Tuple[str, str]]:
+    """The host and target *head* redirects to, when that is a storage host of Actions (`_STORE_HOST`), or None."""
     found = location(head)
-    return found if found and _LOG_HOST.fullmatch(found[0]) else None
+    return found if found and _STORE_HOST.fullmatch(found[0]) else None
 
 
 class Assets:
@@ -1120,19 +1123,19 @@ class GitHub:
             raise Refusal("the TLS connection to GitHub could not be made or verified") from None
         return up
 
-    def _log(self, tls: ssl.SSLSocket, host: str, path: str, method: str, address: Tuple[str, str]) -> None:
-        """Answer a request for a log of Actions with what is at *address*, where GitHub redirected to.
+    def _stored(self, tls: ssl.SSLSocket, host: str, path: str, method: str, address: Tuple[str, str]) -> None:
+        """Answer a request for a log or an artifact with what is at *address*, where GitHub redirected to.
 
         The storage gets the address GitHub signed and nothing of the box
-        or of the login.  The box gets the log as the answer of the API.
+        or of the login.  The box gets the file as the answer of the API.
         """
-        status, reason = 502, "GitHub redirected too often on the way to this log"
-        for _ in range(MAX_LOG_HOPS):
+        status, reason = 502, "GitHub redirected too often on the way to this"
+        for _ in range(MAX_STORE_HOPS):
             storage, target = address
             try:
                 up = self._dial(storage)
             except Refusal:
-                reason = f"{storage}, where GitHub keeps this log, could not be reached"
+                reason = f"{storage}, where GitHub keeps this, could not be reached"
                 break
             with up:
                 _send_all(up, (f"{method} {target} HTTP/1.1\r\nHost: {storage}\r\nUser-Agent: walls\r\n"
@@ -1140,17 +1143,17 @@ class GitHub:
                 reader = Reader(up)
                 head = self._head(reader)
                 if head is None:
-                    reason = f"{storage}, where GitHub keeps this log, did not answer"
+                    reason = f"{storage}, where GitHub keeps this, did not answer"
                     break
                 if re.match(rb"HTTP/1\.[01] 200", head):
                     self._stream(reader, tls, head)
                     return
-                onward = log_address(head)
+                onward = store_address(head)
                 if onward is None:
                     got = re.match(rb"HTTP/1\.[01] ([0-9]{3})", head)
                     said = int(got[1]) if got else 0
                     status = said if said in (404, 410) else 502
-                    reason = f"{storage}, where GitHub keeps this log, answered {said} instead of the log"
+                    reason = f"{storage}, where GitHub keeps this, answered {said} instead of the file"
                     break
                 address = onward
         self.note(f"{host}:443", status, f"{path[:200]}: {reason}")
@@ -1190,10 +1193,10 @@ class GitHub:
         head = self._head(reader)
         if head is None:
             return
-        if host == "api.github.com" and _LOG_PATH.fullmatch(path):
-            address = log_address(head)     # another host than those known is left to the box, and its list
+        if host == "api.github.com" and _STORED_PATH.fullmatch(path):
+            address = store_address(head)   # another host than those known is left to the box, and its list
             if address:
-                self._log(tls, host, path, method, address)
+                self._stored(tls, host, path, method, address)
                 return
         self.assets.learn(host, path, head)             # before the box can follow the redirect
         got = re.match(rb"HTTP/1\.[01] ([0-9]{3})", head)

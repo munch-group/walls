@@ -196,6 +196,7 @@ NOT_NEEDED: Dict[str, str] = {
     "public.telemetry.anaconda.com:443": "conda's usage reports",
     "registry.npmjs.org:443": "asked for by the Claude Code installer, which works without it",
     "http-intake.logs.us5.datadoghq.com:443": "Claude Code's usage reports, sent to Datadog",
+    "cafe.github.com:443": "gh's usage reports",
 }
 
 #: Entries that a preset held in an earlier version and no longer holds:

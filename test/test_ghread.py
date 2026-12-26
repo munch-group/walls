@@ -398,6 +398,7 @@ def test_the_relay_filters_the_hosts_the_certificate_names_also_when_they_are_li
 def test_the_box_environment_rewrites_ssh_remotes() -> None:
     env = G.box_env("/walls/net/run")
     assert env["GH_TOKEN"] == G.DUMMY_TOKEN and env["GIT_TERMINAL_PROMPT"] == "0"
+    assert env["GH_TELEMETRY"] == "false"
     assert env["SSL_CERT_FILE"] == env["GIT_SSL_CAINFO"] == "/walls/net/run/ca-bundle.pem"
     count = int(env["GIT_CONFIG_COUNT"])
     assert {env[f"GIT_CONFIG_VALUE_{i}"] for i in range(count)} == set(G.SSH_FORMS)
@@ -779,9 +780,10 @@ def ask_log(pki, answers: Dict[str, bytes], path: str = JOB) -> Tuple[bytes, Hop
 
 
 @pytest.mark.parametrize("path", [JOB, "/repos/alice/x/actions/runs/7/logs",
-                                  "/repos/alice/x/actions/runs/7/attempts/2/logs"])
+                                  "/repos/alice/x/actions/runs/7/attempts/2/logs",
+                                  "/repos/alice/x/actions/artifacts/9/zip"])
 @pytest.mark.parametrize("hops", [(STORE,), (RESULTS,), (RESULTS, STORE)])
-def test_a_log_of_actions_is_fetched_by_the_relay(pki, path: str, hops: Tuple[str, ...]) -> None:
+def test_a_log_or_an_artifact_is_fetched_by_the_relay(pki, path: str, hops: Tuple[str, ...]) -> None:
     signed = "/actions-results/a/job.txt?sig=a%2Fb%3D&se=2026"
     chain = ("api.github.com", *hops)
     answers = {h: redirect(signed, onward) for h, onward in zip(chain, hops)}
@@ -795,8 +797,9 @@ def test_a_log_of_actions_is_fetched_by_the_relay(pki, path: str, hops: Tuple[st
 
 @pytest.mark.parametrize("path,host", [
     (JOB, "evil.blob.core.windows.net"), (JOB, STORE + ".evil.example"), (JOB, "x@" + STORE), (JOB, STORE + ":444"),
-    ("/repos/alice/x/contents/logs", STORE), ("/repos/alice/x/actions/jobs/42", STORE)])
-def test_the_relay_follows_only_a_log_and_only_to_github_s_storage(pki, path: str, host: str) -> None:
+    ("/repos/alice/x/contents/logs", STORE), ("/repos/alice/x/actions/jobs/42", STORE),
+    ("/repos/alice/x/actions/artifacts/9", STORE), ("/repos/alice/x/actions/artifacts/9/tar", STORE)])
+def test_the_relay_follows_only_a_log_or_an_artifact_and_only_to_github_s_storage(pki, path: str, host: str) -> None:
     out, fake = ask_log(pki, {"api.github.com": redirect("/x?sig=1", host), STORE: LOG}, path)
     assert out.startswith(b"HTTP/1.1 302") and fake.hosts == ["api.github.com"]
 
@@ -812,4 +815,4 @@ def test_a_log_that_cannot_be_had_says_why(pki) -> None:
         out, fake = ask_log(pki, {**first, **answers})
         assert out.startswith(b"HTTP/1.1 " + status) and said in out and b"sig=" not in out
         assert STORE.encode() in out or said == b"redirected too often"
-        assert len(fake.hosts) <= 1 + G.MAX_LOG_HOPS
+        assert len(fake.hosts) <= 1 + G.MAX_STORE_HOPS

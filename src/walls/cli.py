@@ -821,7 +821,7 @@ def _net_summary(entries: Sequence[dict]) -> List[str]:
     for target in sorted(targets):
         said, preset = PR.describe(target, allow)
         host = target.rpartition(":")[0]
-        if reads_github and target not in allow:
+        if reads_github and target not in allow and target not in PR.NOT_NEEDED:
             if G.family(host):
                 said, preset = ("GitHub: read with github.read, and may not be on the list while it is on", None)
             elif host in G.INTERCEPTED:

@@ -2,6 +2,11 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## Unreleased
+
+- **Boxes can download the artifacts of GitHub Actions.** `gh run download` failed as the logs did before 0.4.29: GitHub redirects to a storage host a box does not reach. The relay now follows that redirect too, with `github.read = own` or `list`. Nothing needs to be added to `network.allow`.
+- **`gh` sends no usage reports from a box that reads GitHub.** Newer versions of `gh` send them to `cafe.github.com`, which then showed up among the hosts boxes asked for. walls sets `GH_TELEMETRY=false` in the box, and `walls net log --summary` says that the host is not needed.
+
 ## 0.4.29 (2026-12-26)
 
 - **Boxes can read the logs of GitHub Actions.** With `github.read = own` or `list`, `gh run view RUN --log` and `gh api repos/OWNER/REPO/actions/jobs/ID/logs` failed: GitHub redirects to a storage host (`productionresultssa13.blob.core.windows.net`, `results-receiver.actions.githubusercontent.com`) that a box does not reach. The relay now follows that redirect itself and hands the box the log. The storage host gets neither your token nor anything the box sent, and nothing needs to be added to `network.allow`. A fine-grained token needs read access to Actions.

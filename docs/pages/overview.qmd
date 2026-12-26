@@ -338,7 +338,7 @@ The screen GitHub lets boxes read from GitHub and never write to it ([Read-only 
 
 A choice with which a box would not start cannot be chosen, and the screen says what is in the way and on which screen to change it. While GitHub is on, the other screens refuse a change that would stop boxes from starting, such as a GitHub host on the list of hosts. The list of repositories can be changed for one folder: the folder then has a list of its own in place of the one for all folders, and there an entry that is set for all folders can be unticked too.
 
-The preset `github`, with which a box can also upload to GitHub, is shown only while it is in use. `walls net allow github` still turns it on, for work that needs Git LFS, the logs of GitHub Actions or writing from a box; `github.read` has to be off then.
+The preset `github`, with which a box can also upload to GitHub, is shown only while it is in use. `walls net allow github` still turns it on, for work that needs Git LFS or writing from a box; `github.read` has to be off then.
 
 A preset is a group of hosts. When only some of them are allowed, the preset shows `[-]` and its hosts are listed under it, each with its own box, so you can see what the rest is before you allow it:
 
@@ -582,7 +582,7 @@ With `own` and `list`, `git clone`, `fetch` and `pull`, `gh`'s reads (`gh repo v
 
 How it works: the relay does not tunnel `github.com`, `api.github.com`, `codeload.github.com`, `raw.githubusercontent.com` and `release-assets.githubusercontent.com`. It ends the box's TLS itself, with a CA made for that box alone and limited to those five names, reads each request, refuses what is not a read of an allowed repository, and sends its own copy of the request to GitHub with your token added. It gets the token from `gh auth token` (or from `github.token_file`) when the box starts. The token stays in the relay; the box never sees it.
 
-The logs of GitHub Actions (`gh run view RUN --log`, or `gh api` on `.../actions/jobs/ID/logs`) lie on storage hosts outside GitHub, to which its API redirects. The relay follows that redirect itself and hands the box the log. The box cannot reach those hosts, and none needs to be on `network.allow`. GitHub gives logs to a login only, also those of public repositories, so they need `own` or `list`.
+The logs of GitHub Actions (`gh run view RUN --log`, or `gh api` on `.../actions/jobs/ID/logs`) and its artifacts (`gh run download RUN`) lie on storage hosts outside GitHub, to which its API redirects. The relay follows that redirect itself and hands the box the file. The box cannot reach those hosts, and none needs to be on `network.allow`. GitHub gives both to a login only, also those of public repositories, so they need `own` or `list`.
 
 What to know:
 
@@ -594,7 +594,7 @@ What to know:
   ```
 
   A folder's `github.repos` replaces the global list; it does not add to it. A box started before a change keeps the old settings.
-- **Your `gh` login can write.** The relay's filter is then the only thing between a box and a write. For a second wall, make a [fine-grained token](https://github.com/settings/personal-access-tokens) that can only read (Contents, Metadata, Issues, Pull requests and, for logs, Actions: read-only), save it in a file of mode 0600 outside every folder a box sees, and set `github.token_file` to it. GitHub then refuses writes itself.
+- **Your `gh` login can write.** The relay's filter is then the only thing between a box and a write. For a second wall, make a [fine-grained token](https://github.com/settings/personal-access-tokens) that can only read (Contents, Metadata, Issues, Pull requests and, for logs and artifacts, Actions: read-only), save it in a file of mode 0600 outside every folder a box sees, and set `github.token_file` to it. GitHub then refuses writes itself.
 - **GraphQL is not limited to the list.** Most of `gh` uses GitHub's GraphQL interface, and the relay checks only that a query does not change anything. `gh` can therefore read every repository the login can read, not only those in `github.read`'s scope. `git` and the REST interface are limited to the scope.
 - **Other people's public repositories** are refused unless `github.public` is on. They are then read without your login, for `pip install git+https://…` for example. That is code from strangers.
 - **No GitHub host may be on `network.allow`** while `github.read` is on (the `github` preset included), nor an IP address: each would be a tunnel past the filter. Four download hosts may stay. `objects.` and `avatars.githubusercontent.com` are tunnelled as before. `raw.` and `release-assets.githubusercontent.com` need not be on the list, and are filtered also when they are: raw files are read from the repositories in the scope, and others with `github.public`; a release asset only from the address GitHub has just redirected the box to.
