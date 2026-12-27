@@ -267,7 +267,7 @@ To keep it:   walls config add mounts.ro /data/ref</code></pre>
 </tr>
 <tr class="even">
 <td><a href="#walls-push"><code>walls push</code></a></td>
-<td>Push BRANCH of a walled repository without running git in it.</td>
+<td>Push a branch or tag of a walled repository, from outside it.</td>
 </tr>
 <tr class="odd">
 <td><a href="#walls-run"><code>walls run</code></a></td>
@@ -1197,10 +1197,11 @@ Checks of walls, and where it keeps its files:
 <section id="walls-push" class="level3">
 <h3 class="anchored" data-anchor-id="walls-push"><code>walls push</code></h3>
 <pre class="console"><code>walls push [OPTIONS] [BRANCH] [COMMIT]</code></pre>
-<p>Push BRANCH of a walled repository without running git in it.</p>
+<p>Push a branch or tag of a walled repository, from outside it.</p>
 <p>A box can write .git/config and .git/hooks of the repository in the walled folder, and git on the host would run what they name. This command never runs git there. It copies BRANCH into a separate clone that no box can write (under ~/.walls/push), shows the commits and files that would be pushed, asks, and pushes from that clone.</p>
 <p>With COMMIT, a hash or its first characters as the session in the box reported it, nothing is pushed unless BRANCH is at that commit.</p>
 <p>Run 'walls push --setup URL' once per folder; URL is the repository to push to, for example git@github.com:you/project.git. Without BRANCH the command shows where this folder pushes to. To push somewhere else from then on, run 'walls push --setup NEW-URL': it names the old address and asks before it changes it.</p>
+<p>Tags: 'walls push --tag v1.0' pushes a tag whose commit is on the remote already, 'walls push BRANCH --tag v1.0' the branch and then the tag. A tag the remote has is never moved.</p>
 <p>Submodules: the commit BRANCH records for a submodule is pushed along, before BRANCH, once you have said where to: 'walls push --setup URL --submodule PATH', in the top folder of the repository. The address in .gitmodules is not used, since a box can write that file. A submodule without such a setup is left as it is and named when BRANCH moves it.</p>
 <p>Takes <code>[BRANCH]</code> and <code>[COMMIT]</code>.</p>
 <table class="caption-top table">
@@ -1216,22 +1217,26 @@ Checks of walls, and where it keeps its files:
 </thead>
 <tbody>
 <tr class="odd">
+<td><code>--tag NAME</code></td>
+<td>Push this tag, after BRANCH if one is given. Can be repeated.</td>
+</tr>
+<tr class="even">
 <td><code>--setup URL</code></td>
 <td>Make the push clone for this folder, pushing to the repository at URL. Needed once. Given again with another URL, it changes where the folder pushes to, after a question.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>--submodule PATH</code></td>
 <td>With --setup: URL is where the commits of the submodule at PATH are pushed. Needed once for each submodule whose commits are yours to push.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>--submodule-branch NAME</code></td>
 <td>With --setup and --submodule: the branch of the submodule's repository that is moved to its commit (default: the default branch of that repository).</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>--folder DIR</code></td>
 <td>The walled folder (default: the current folder).</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>-y, --yes</code></td>
 <td>Push without asking.</td>
 </tr>
