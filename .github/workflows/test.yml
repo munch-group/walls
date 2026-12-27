@@ -17,13 +17,18 @@ jobs:
 
   pytest:
     name: Python ${{ matrix.python-version }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         # the oldest two walls supports, and the newest the pixi environment takes
-        python-version: ["3.9", "3.10", "3.13"]
+        python-version: ["3.10", "3.13"]
+        os: [ubuntu-latest]
+        include:
+          # GitHub has no Python 3.9 for Ubuntu 26.04
+          - python-version: "3.9"
+            os: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v4
