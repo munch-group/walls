@@ -172,7 +172,7 @@ ul.task-list li input[type="checkbox"] {
 
 
 <p>Every command, as <code>walls --help</code> reports it.</p>
-<p>Without a subcommand, <code>walls</code> runs <a href="#walls-run"><code>walls run</code></a>: <code>walls</code>, <code>walls /data/ref</code> and <code>walls --ro /data/ref -- claude</code> all start a box in the current folder. Everything after <code>--</code> is the command to run in the box instead of an interactive bash.</p>
+<p><a href="#walls-run"><code>walls run</code></a> starts a box in the current folder. Everything after its <code>--</code> is the command to run in the box instead of an interactive bash: <code>walls run --ro /data/ref -- claude</code>. <code>walls</code> alone prints the help.</p>
 <div class="callout callout-style-default callout-note callout-titled">
 <div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-1-contents" aria-controls="callout-1" aria-expanded="false" aria-label="Toggle callout">
 <div class="callout-icon-container">
@@ -193,11 +193,12 @@ ul.task-list li input[type="checkbox"] {
 <h2 class="anchored" data-anchor-id="walls"><code>walls</code></h2>
 <pre class="console"><code>walls [OPTIONS] COMMAND [ARGS]...</code></pre>
 <p>Wall in Claude Code (or anything else) to the current folder.</p>
-<p>Run <code>walls</code> in a project folder to start a bash shell in an Apptainer box where only that folder is writable (at its own path). Start <code>claude</code> there.</p>
+<p><code>walls run</code> in a project folder starts a bash shell in an Apptainer box where only that folder is writable (at its own path). Start <code>claude</code> there.</p>
 <pre class="text"><code>First time:   walls setup
-Every time:   cd my-project &amp;&amp; walls
-Run a tool:   walls -- claude
-More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)</code></pre>
+Every time:   cd my-project &amp;&amp; walls run
+Run a tool:   walls run -- claude
+More access:  walls run --ro /data/ref
+To keep it:   walls config add mounts.ro /data/ref</code></pre>
 <table class="caption-top table">
 <thead>
 <tr class="header">
@@ -230,11 +231,11 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 </tr>
 <tr class="odd">
 <td><a href="#walls-doctor"><code>walls doctor</code></a></td>
-<td>Check the runtime, image, box home folder and the current folder.</td>
+<td>Check the runtime, image, box home and current folder.</td>
 </tr>
 <tr class="even">
 <td><a href="#walls-fetch"><code>walls fetch</code></a></td>
-<td>Bring what the remote has of BRANCH to a walled repository without running git in it.</td>
+<td>Bring BRANCH of the remote to a walled repository.</td>
 </tr>
 <tr class="odd">
 <td><a href="#walls-home"><code>walls home</code></a></td>
@@ -246,15 +247,15 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 </tr>
 <tr class="odd">
 <td><a href="#walls-job-run"><code>walls job-run</code></a></td>
-<td>Run a job submitted from a box (called by the job itself, not by hand).</td>
+<td>Run a job submitted from a box (the job itself calls this).</td>
 </tr>
 <tr class="even">
 <td><a href="#walls-moved"><code>walls moved</code></a></td>
-<td>Tell walls that a walled folder was moved or renamed: OLD is where it was, NEW where it...</td>
+<td>Tell walls that a walled folder was moved or renamed.</td>
 </tr>
 <tr class="odd">
 <td><a href="#walls-net"><code>walls net</code></a></td>
-<td>Choose which hosts boxes reach, and see what they were refused.</td>
+<td>Choose which hosts boxes reach; see what they were refused.</td>
 </tr>
 <tr class="even">
 <td><a href="#walls-permissions"><code>walls permissions</code></a></td>
@@ -270,11 +271,11 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 </tr>
 <tr class="odd">
 <td><a href="#walls-run"><code>walls run</code></a></td>
-<td>Start a box in the current folder: <code>walls [DIRS...] [-- CMD...]</code>.</td>
+<td>Start a box in the current folder: a shell, or a command.</td>
 </tr>
 <tr class="even">
 <td><a href="#walls-setup"><code>walls setup</code></a></td>
-<td>One-time setup: folders, config file, network, default image and Claude Code.</td>
+<td>One-time setup: folders, settings, network, image, Claude.</td>
 </tr>
 <tr class="odd">
 <td><a href="#walls-slurm"><code>walls slurm</code></a></td>
@@ -452,11 +453,11 @@ Checks of walls, and where it keeps its files:
 </tr>
 <tr class="odd">
 <td><a href="#walls-config-set"><code>walls config set</code></a></td>
-<td>Set KEY to VALUES (lists take several values and replace the list).</td>
+<td>Set KEY to VALUES (for a list, they replace what it holds).</td>
 </tr>
 <tr class="even">
 <td><a href="#walls-config-show"><code>walls config show</code></a></td>
-<td>Show the current folder's own settings, the config file or the effective settings.</td>
+<td>Show the settings: the folder's own, all, or those in effect.</td>
 </tr>
 <tr class="odd">
 <td><a href="#walls-config-unset"><code>walls config unset</code></a></td>
@@ -464,7 +465,7 @@ Checks of walls, and where it keeps its files:
 </tr>
 <tr class="even">
 <td><a href="#walls-config-walled"><code>walls config walled</code></a></td>
-<td>List what walls has let boxes write: walled folders and read-write mounts.</td>
+<td>List the walled folders and read-write mounts of boxes.</td>
 </tr>
 </tbody>
 </table>
@@ -580,7 +581,7 @@ Checks of walls, and where it keeps its files:
 <section id="walls-config-set" class="level4">
 <h4 class="anchored" data-anchor-id="walls-config-set"><code>walls config set</code></h4>
 <pre class="console"><code>walls config set [OPTIONS] KEY [VALUES]...</code></pre>
-<p>Set KEY to VALUES (lists take several values and replace the list).</p>
+<p>Set KEY to VALUES (for a list, they replace what it holds).</p>
 <pre class="text"><code>Examples:
   walls config set path.mount_host_path false
   walls config set mounts.ro /data/ref /data/db --folder ~/proj
@@ -616,7 +617,7 @@ Checks of walls, and where it keeps its files:
 <section id="walls-config-show" class="level4">
 <h4 class="anchored" data-anchor-id="walls-config-show"><code>walls config show</code></h4>
 <pre class="console"><code>walls config show [OPTIONS]</code></pre>
-<p>Show the current folder's own settings, the config file or the effective settings.</p>
+<p>Show the settings: the folder's own, all, or those in effect.</p>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 50%">
@@ -675,7 +676,7 @@ Checks of walls, and where it keeps its files:
 <section id="walls-config-walled" class="level4">
 <h4 class="anchored" data-anchor-id="walls-config-walled"><code>walls config walled</code></h4>
 <pre class="console"><code>walls config walled [OPTIONS]</code></pre>
-<p>List what walls has let boxes write: walled folders and read-write mounts.</p>
+<p>List the walled folders and read-write mounts of boxes.</p>
 <p>walls records every folder it walls and every read-write mount it gives. A program, a PATH folder or a mount in one of these places is treated as something a box may have prepared, also when walls is started somewhere else: what runs in one box can leave something for another.</p>
 <p>Drop an entry only for a folder no box was ever let into by mistake, or whose content you have looked through: its files are trusted again afterwards.</p>
 <table class="caption-top table">
@@ -701,12 +702,12 @@ Checks of walls, and where it keeps its files:
 <section id="walls-doctor" class="level3">
 <h3 class="anchored" data-anchor-id="walls-doctor"><code>walls doctor</code></h3>
 <pre class="console"><code>walls doctor [OPTIONS]</code></pre>
-<p>Check the runtime, image, box home folder and the current folder.</p>
+<p>Check the runtime, image, box home and current folder.</p>
 </section>
 <section id="walls-fetch" class="level3">
 <h3 class="anchored" data-anchor-id="walls-fetch"><code>walls fetch</code></h3>
 <pre class="console"><code>walls fetch [OPTIONS] [BRANCH]</code></pre>
-<p>Bring what the remote has of BRANCH to a walled repository without running git in it.</p>
+<p>Bring BRANCH of the remote to a walled repository.</p>
 <p>A box can write .git/config and .git/hooks of the repository in the walled folder, and 'git fetch' or 'git pull' on the host would run what they name. This command never runs git there. The push clone of the folder (under ~/.walls/push, see 'walls push --setup') fetches from the repository with your own keys and login, and the commits the folder's BRANCH lacks are written to the file walls-fetch.bundle in the top of the folder. git in the box then fetches from that file: the box needs neither the network nor a login, also for a private repository.</p>
 <p>Without BRANCH it is the default branch of the repository. The command prints the line to run in the box. Submodules are not brought along.</p>
 <p>With --all, every branch of the repository that is at a commit the folder does not have goes into the file, and the line for the box brings them all in as origin/NAME. Tags are not brought along.</p>
@@ -753,7 +754,7 @@ Checks of walls, and where it keeps its files:
 </tr>
 <tr class="even">
 <td><a href="#walls-home-remove"><code>walls home remove</code></a></td>
-<td>Delete the box home of a folder: of DIR (default: the current folder), or by a NAME of...</td>
+<td>Delete the box home of a folder.</td>
 </tr>
 </tbody>
 </table>
@@ -765,7 +766,8 @@ Checks of walls, and where it keeps its files:
 <section id="walls-home-remove" class="level4">
 <h4 class="anchored" data-anchor-id="walls-home-remove"><code>walls home remove</code></h4>
 <pre class="console"><code>walls home remove [OPTIONS] [DIR|NAME]</code></pre>
-<p>Delete the box home of a folder: of DIR (default: the current folder), or by a NAME of 'walls home list'.</p>
+<p>Delete the box home of a folder.</p>
+<p>The folder is DIR (default: the current one), or a NAME of 'walls home list'.</p>
 <p>Everything in it is deleted: Claude Code as installed for the folder, its login and its conversations there. The folder itself is not touched. The next box started in the folder gets a new, empty home. Refused while a box with that home runs on this machine; walls cannot see boxes on other machines or jobs that are waiting, so make sure there are none.</p>
 <p>Takes <code>[DIR|NAME]</code>.</p>
 <table class="caption-top table">
@@ -946,13 +948,14 @@ Checks of walls, and where it keeps its files:
 <section id="walls-job-run" class="level3">
 <h3 class="anchored" data-anchor-id="walls-job-run"><code>walls job-run</code></h3>
 <pre class="console"><code>walls job-run [OPTIONS] SPEC_DIR</code></pre>
-<p>Run a job submitted from a box (called by the job itself, not by hand).</p>
+<p>Run a job submitted from a box (the job itself calls this).</p>
 <p>Takes <code>SPEC_DIR</code>.</p>
 </section>
 <section id="walls-moved" class="level3">
 <h3 class="anchored" data-anchor-id="walls-moved"><code>walls moved</code></h3>
 <pre class="console"><code>walls moved [OPTIONS] [OLD] [NEW]</code></pre>
-<p>Tell walls that a walled folder was moved or renamed: OLD is where it was, NEW where it is now.</p>
+<p>Tell walls that a walled folder was moved or renamed.</p>
+<p>OLD is where it was, NEW where it is now.</p>
 <p>walls keeps what belongs to a folder by the folder's path: its permissions (walls permissions, walls config, walls net), its box home with Claude Code, its login and its conversations, and its push clone (walls push). After a move the folder is a new one to walls, with none of these. This gives them to the folder at NEW (default: the current folder). Walled folders inside OLD are carried over with it.</p>
 <p>Move the folder yourself first, with no box running in it. Without OLD, the folders walls keeps something for that are gone are listed.</p>
 <p>If a box was started in NEW already, walls has made a box home for it and refuses; --replace puts that one aside under another name (walls home list shows it, walls home remove deletes it).</p>
@@ -983,7 +986,7 @@ Checks of walls, and where it keeps its files:
 <section id="walls-net" class="level3">
 <h3 class="anchored" data-anchor-id="walls-net"><code>walls net</code></h3>
 <pre class="console"><code>walls net [OPTIONS] COMMAND [ARGS]...</code></pre>
-<p>Choose which hosts boxes reach, and see what they were refused.</p>
+<p>Choose which hosts boxes reach; see what they were refused.</p>
 <p>With apptainer.network = relay a box reaches only the hosts of the list network.allow. 'walls net allow python' adds a preset of hosts to it, 'walls net list' shows it, and 'walls net log --summary' shows what boxes asked for and did not get (recorded in ~/.walls/net/relay.log).</p>
 <table class="caption-top table">
 <thead>
@@ -1237,10 +1240,11 @@ Checks of walls, and where it keeps its files:
 </section>
 <section id="walls-run" class="level3">
 <h3 class="anchored" data-anchor-id="walls-run"><code>walls run</code></h3>
-<pre class="console"><code>walls run [OPTIONS] [RO_DIRS]...</code></pre>
-<p>Start a box in the current folder: <code>walls [DIRS...] [-- CMD...]</code>.</p>
-<p>DIRS are extra folders mounted read-only at their real paths. Anything after <code>--</code> is run in the box instead of an interactive bash.</p>
-<p>Takes <code>[RO_DIRS]...</code>.</p>
+<pre class="console"><code>walls run [OPTIONS] [-- COMMAND [ARGS]...]</code></pre>
+<p>Start a box in the current folder: a shell, or a command.</p>
+<p>Anything after <code>--</code> is run in the box instead of an interactive bash.</p>
+<pre class="text"><code>A shell:      walls run
+Claude Code:  walls run -- claude</code></pre>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 50%">
@@ -1295,7 +1299,7 @@ Checks of walls, and where it keeps its files:
 <section id="walls-setup" class="level3">
 <h3 class="anchored" data-anchor-id="walls-setup"><code>walls setup</code></h3>
 <pre class="console"><code>walls setup [OPTIONS]</code></pre>
-<p>One-time setup: folders, config file, network, default image and Claude Code.</p>
+<p>One-time setup: folders, settings, network, image, Claude.</p>
 <p>Everything is kept in ~/.walls (or $WALLS_HOME). If an earlier walls version left files elsewhere, setup offers to move them there.</p>
 <p>Setup asks how much of the network Claude may use, when that was never chosen. Without a terminal or with --yes, a new setup gets 'packages' and an earlier one is left as it is; --network says it outright. Change it later with 'walls net allow' and 'walls net remove'.</p>
 <p>The boxes of each folder have a home folder of their own, and Claude Code is installed and logged in for each folder at its first start there. A setup of an earlier version, where all boxes share one home, is asked whether to change to that (--own-home, --shared-home).</p>
@@ -1352,7 +1356,7 @@ Checks of walls, and where it keeps its files:
 <h3 class="anchored" data-anchor-id="walls-slurm"><code>walls slurm</code></h3>
 <pre class="console"><code>walls slurm [OPTIONS] COMMAND [ARGS]...</code></pre>
 <p>Look at the jobs that boxes have submitted to Slurm.</p>
-<p>These commands are for the host: a box cannot run them. Slurm access itself is turned on with 'walls --slurm' or 'walls config set slurm.enabled true', and its limits are the slurm.* settings.</p>
+<p>These commands are for the host: a box cannot run them. Slurm access itself is turned on with 'walls run --slurm' or 'walls config set slurm.enabled true', and its limits are the slurm.* settings.</p>
 <table class="caption-top table">
 <thead>
 <tr class="header">

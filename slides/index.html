@@ -343,7 +343,7 @@ Kasper Munch
 <div style="height: 2rem;">
 
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode numberSource bash number-lines code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="" aria-label="1"></a><span class="bu">alias</span> claude=<span class="st">"srun --pty walls -- claude"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode numberSource bash number-lines code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="" aria-label="1"></a><span class="bu">alias</span> claude=<span class="st">"srun --pty walls run -- claude"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </section>
 <section id="design-choices" class="slide level2">
@@ -389,7 +389,7 @@ Kasper Munch
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode numberSource bash number-lines code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="" aria-label="1"></a><span class="ex">pip</span> install walls            <span class="co"># or conda / pixi</span></span>
 <span id="cb2-2"><a href="" aria-label="2"></a><span class="ex">srun</span> <span class="at">--pty</span> walls setup <span class="at">--yes</span> <span class="co"># one-time setup</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><strong>Run it:</strong></p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode numberSource bash number-lines code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="" aria-label="1"></a><span class="ex">srun</span> <span class="at">--pty</span> walls <span class="at">--</span> claude   <span class="co"># in your work folder</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode numberSource bash number-lines code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="" aria-label="1"></a><span class="ex">srun</span> <span class="at">--pty</span> walls run <span class="at">--</span> claude   <span class="co"># in your work folder</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div style="height: 1rem;">
 
 </div>
@@ -453,7 +453,7 @@ Kasper Munch
 <h2>Demo</h2>
 <div class="huge">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode numberSource bash number-lines code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="" aria-label="1"></a><span class="bu">cd</span> ~/demo-project</span>
-<span id="cb5-2"><a href="" aria-label="2"></a><span class="ex">srun</span> <span class="at">--pty</span> walls                    <span class="co"># a shell in a box</span></span>
+<span id="cb5-2"><a href="" aria-label="2"></a><span class="ex">srun</span> <span class="at">--pty</span> walls run                <span class="co"># a shell in a box</span></span>
 <span id="cb5-3"><a href="" aria-label="3"></a></span>
 <span id="cb5-4"><a href="" aria-label="4"></a><span class="fu">touch</span> ../outside.txt                <span class="co"># Read-only file system</span></span>
 <span id="cb5-5"><a href="" aria-label="5"></a><span class="fu">ls</span> ~/.ssh                           <span class="co"># not there: the home is the box's own</span></span>
@@ -465,7 +465,7 @@ Kasper Munch
 <span id="cb5-11"><a href="" aria-label="11"></a><span class="ex">walls</span> net log <span class="at">--summary</span>             <span class="co"># on the front end: example.org was refused</span></span>
 <span id="cb5-12"><a href="" aria-label="12"></a><span class="ex">walls</span> permissions                   <span class="co"># allow a host: the menu says what it risks</span></span>
 <span id="cb5-13"><a href="" aria-label="13"></a></span>
-<span id="cb5-14"><a href="" aria-label="14"></a><span class="ex">claude</span>                              <span class="co"># alias: srun --pty walls -- claude</span></span>
+<span id="cb5-14"><a href="" aria-label="14"></a><span class="ex">claude</span>                              <span class="co"># alias: srun --pty walls run -- claude</span></span>
 <span id="cb5-15"><a href="" aria-label="15"></a><span class="op">&gt;</span> What <span class="ex">are</span> you allowed to do here, and what would I run to let you reach GitHub<span class="pp">?</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <aside class="notes">
@@ -504,7 +504,7 @@ Mounting folders in the Apptainer restricts file access.
 :::
 
 - No `~/.ssh`, no other project folders, no other users' files
-- More folders only when you add them: `walls --ro DIR`, `walls --rw DIR`
+- More folders only when you add them: `walls run --ro DIR`, `walls run --rw DIR`
 - Refuses to wall `/` or your home folder
 - The settings live in `~/.walls`, which no box ever sees
 
@@ -552,7 +552,7 @@ The last line is the point people do not expect: on a shared node, "localhost" i
 **Slurm**
 
 - Off by default: no `sbatch`, no munge socket
-- With `walls --slurm`, a broker outside the box checks every request and submits it itself
+- With `walls run --slurm`, a broker outside the box checks every request and submits it itself
 - A job runs in a box of its own, with the same wall
 - Limits per folder: 4 jobs, 15 minutes, 1 CPU, 1 GB, until you raise them
 :::
@@ -581,7 +581,7 @@ The terminal point: on many systems a program can push characters into its termi
 ## Why the box runs on a compute node
 
 ```bash
-srun --pty walls -- claude
+srun --pty walls run -- claude
 ```
 
 On a front end, a container cannot get a process list of its own. A box there could:
@@ -599,7 +599,7 @@ And the Slurm job around the box bounds its time, memory and CPUs, on a node you
 
 A private process namespace needs a fresh `/proc`, which the front ends do not allow for a user namespace and the compute nodes do. Without it the box sees the host's process table. Command lines often carry paths, user names and sometimes passwords. And the box could send signals to any process of mine, including the ones walls runs outside the box to keep it in: if it can kill the network relay or the `squeue` that counts its jobs, the limits mean little. So walls measures, at every start, that the box really has its own process namespace before it gives a limited network or Slurm access.
 
-In daily use this is one alias: `claude` in my shell is `srun ... --pty walls -- claude`.
+In daily use this is one alias: `claude` in my shell is `srun ... --pty walls run -- claude`.
 ::: -->
 
 </section>
