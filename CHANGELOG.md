@@ -2,7 +2,7 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## Unreleased
+## 0.5.0 (2026-12-27)
 
 - **Changed behaviour: only `walls run` starts a box.** `walls` alone prints the help. Before, `walls`, `walls -- claude`, `walls --ro DIR` and `walls DIR` were all taken as `walls run ...`; write `walls run`, `walls run -- claude` and `walls run --ro DIR`. **What to do once:** the function `claude` that `walls setup` put into `~/.bashrc` uses the old form and fails until it is written anew: `walls setup --alias`, then open a new shell. Add `run` in scripts of your own too.
 - **Changed behaviour: folders are mounted with `--ro` and `--rw` only.** `walls run DIR` mounted DIR read-only without saying so, and is refused now.
