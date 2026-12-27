@@ -109,3 +109,29 @@ def test_only_what_is_pushed_and_tested_is_released(tmp_path: Path) -> None:
     assert release(MAIN=at).returncode == 0 and "--prerelease --latest=false" in log.read_text()
     (repo / "CHANGELOG.md").write_text("changed\n\n## 1.1.0\n\n- x\n")
     assert "not committed" in release(MAIN=at).stderr
+
+
+@pytest.mark.parametrize("record, more, expected", [
+    (None, {}, "GIT PUSH"),                                                      # no walls on this machine
+    ("nothing recorded yet", {}, "GIT PUSH"),
+    ("walled folder     {repo}x", {}, "GIT PUSH"),                               # a name that only begins alike
+    ("walled folder     /else\\nwalled folder     {repo}", {}, "WALLS push topic"),
+    ("read-write mount  {above}", {}, "WALLS push topic"),
+    ("", {"BROKEN": "1"}, "WALLS push topic"),                                   # walls cannot say
+    ("walled folder     {repo}", {"WALLS_BOX": "1"}, "outside the box")])
+def test_a_walled_folder_is_pushed_with_walls(tmp_path: Path, record: str, more: dict, expected: str) -> None:
+    repo, tools = tmp_path / "a repo", tmp_path / "tools"
+    tools.mkdir()
+    subprocess.run(["git", "init", "--quiet", "-b", "topic", str(repo)], check=True)
+    git = shutil.which("git")
+    (tools / "git").write_text(f'#!/bin/sh\n[ "$1" = push ] && echo GIT PUSH || exec "{git}" "$@"\n')
+    if record is not None:
+        said = record.format(repo=repo.resolve(), above=tmp_path.resolve())
+        (tools / "walls").write_text("#!/bin/sh\n[ \"$1\" = config ] || { echo \"WALLS $*\"; exit; }\n"
+                                     f"[ -z \"$BROKEN\" ] || exit 1\nprintf '{said}\\n'\n")
+    for tool in tools.iterdir():
+        tool.chmod(0o755)
+    done = subprocess.run(["bash", str(SCRIPTS / "push.sh"), "--yes"], cwd=repo, capture_output=True, text=True,
+                          env={"PATH": f"{tools}:/usr/bin:/bin", "HOME": str(tmp_path), **more})
+    assert expected in done.stdout + done.stderr and (done.returncode == 0) is ("WALLS_BOX" not in more), done.stderr
+    assert ("GIT PUSH" in done.stdout) is (expected == "GIT PUSH")

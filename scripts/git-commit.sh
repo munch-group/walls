@@ -106,12 +106,8 @@ fi
 
 git status
 
-read -p "${YELLOW}Push commits? ${RESET}[Y/n] " choice
-case "$choice" in
-  n|N) git status ;;
-  *) git push && git status ;;
-esac
-
-
-
-
+if [[ "$WALLS_BOX" = 1 ]]; then
+  echo "In a walls box: push with 'walls push $(git branch --show-current)' in a terminal outside the box."
+  exit 0
+fi
+"$(dirname "$0")/push.sh"
