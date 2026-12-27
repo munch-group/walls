@@ -2,7 +2,7 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## Unreleased
+## 0.5.1 (2026-12-27)
 
 - **New: `walls push` pushes tags.** `walls push --tag v1.0` pushes a tag whose commit is on the remote, and `walls push main --tag v1.0` a branch and then a tag on it. walls shows the tag's commit, its message and the workflow files a new tag can start, and asks. A tag the remote has already is never moved.
 - **Fixed: `walls /DIR` printed the help and ended without an error on Python 3.9.** With click 8.1 a word that starts with `/` was not refused as an unknown command.
