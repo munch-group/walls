@@ -32,6 +32,7 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import re
 import select
 import shutil
 import signal
@@ -89,6 +90,7 @@ COLORS: Dict[str, Color] = {
     "note": Color(dark="2", light="2", unknown="2"),                 # what a row says beside its label and value
     "keys": Color(dark="2", light="2", unknown="2"),                 # the line that says what the keys do
     "status": Color(dark="92", light="32", unknown="32"),            # below the menu: what a change wrote
+    "data": Color(dark="36", light="34", unknown="36"),              # in a long text: an entry of a list, a command
     "rule": Color(dark="93", light="31", unknown="33"),              # the lines around a question that stands out
 }
 
@@ -437,11 +439,16 @@ def _paged(text: str) -> None:
     lines = [part for line in text.split("\n")
              for part in (_fold(line, width, len(line) - len(line.lstrip(" ")), whole_words=True)
                           if len(line) > width else [line])]
+    _by_screen(lines)
+
+
+def _by_screen(lines: Sequence[str]) -> None:
+    """Say *lines*, which are folded and may be coloured, as `_paged` does."""
     room = max(shutil.get_terminal_size().lines - 3, 5)
-    if not _Mode.arrows or _Mode.keys is None or len(lines) <= room:
-        _say("\n".join(lines))
-        return
     _page()
+    if not _Mode.arrows or _Mode.keys is None or len(lines) <= room:
+        click.echo("\n".join(lines))
+        return
     for at in range(0, len(lines), room):
         click.echo("\n".join(lines[at:at + room]))
         if at + room >= len(lines):
@@ -553,7 +560,6 @@ def _background(keys: Keys) -> str:
     does not know the first question is not waited for.  Keys typed
     meanwhile are kept.
     """
-    import re
     import time
 
     last = os.environ.get("COLORFGBG", "").rpartition(";")[2]
@@ -664,6 +670,16 @@ def _body(rows: Sequence[Row], width: Optional[int] = None) -> List[Line]:
     return out
 
 
+def _bullet() -> str:
+    """What begins an item of a list, as the terminal can show it."""
+    return "\u2022 " if "utf" in (getattr(sys.stdout, "encoding", "") or "").lower() else "- "
+
+
+def _items(lines: Sequence[str]) -> List[str]:
+    """*lines* as the items of a list for the text of a question, each with a bullet; one line alone has none."""
+    return [_bullet() + ln for ln in lines] if len(lines) > 1 else list(lines)
+
+
 def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str, inline: bool = False,
                  popup: Optional[int] = None, now: str = "") -> Any:
     """One screen; the arrow keys move, Enter chooses.
@@ -679,7 +695,7 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
     two lines of ``=``, long rows on several lines, and the cursor starts
     on the row of that index whatever was chosen before.  The paragraphs
     of *text* are a list, each with a bullet, when there is more than one
-    (a question's text is left as it is); *now*, what holds at the moment,
+    (a question's text is left as it is, with the bullets of `_items`); *now*, what holds at the moment,
     stands apart below them.
     """
     assert _Mode.keys is not None
@@ -692,9 +708,10 @@ def _choose_keys(title: str, text: Sequence[str], rows: Sequence[Row], back: str
     named = len(head)                            # the lines of the heading, kept when the text is cut
     if popup is not None or airy:
         head.append("")
-    bullet = ("\u2022 " if utf else "- ") if popup is None and len(text) > 1 else ""
+    bullet = _bullet() if popup is None and len(text) > 1 else ""
     for paragraph in text:
-        head += [_paint(ln) for ln in _fold(bullet + _safe(paragraph), wide, len(bullet))]
+        said = bullet + _safe(paragraph)
+        head += [_paint(ln) for ln in _fold(said, wide, len(_bullet()) if said.startswith(_bullet()) else 0)]
     if now:
         head += [""] if text else []
         head += [_paint(ln) for ln in _fold(_safe(now), wide)]
@@ -979,7 +996,7 @@ def _github_question(brings: Sequence[str]) -> bool:
     """Ask about a change by which GitHub comes into force, where the change itself takes no question."""
     text = ["GitHub is on for this folder, and comes into force by this change.", *brings]
     if _Mode.arrows:
-        return _asked("Let boxes read GitHub?", text, "Yes, let the boxes of this folder read GitHub.",
+        return _asked("Let boxes read GitHub?", [text[0], "", *_items(brings)], "Yes, let the boxes of this folder read GitHub.",
                       "No, leave it as it is")
     for line in text:
         _say("  " + line)
@@ -1017,8 +1034,8 @@ def apply(key: str, old: Any, new: Any, args: Sequence[str], what: str = "") -> 
     change = f"{s.label} ({key}): now {_shown(old)}, afterwards {_shown(new)}."
     if _Mode.arrows:
         text = [change, *([what] if what else []), "",
-                (reason if reason == S.UNKNOWN else f"This weakens the wall: {reason}") + ".",
-                *([s.help] if key != "github.read" else []), *brings, "",
+                *_items([(reason if reason == S.UNKNOWN else f"This weakens the wall: {reason}") + ".",
+                         *([s.help] if key != "github.read" else []), *brings]), "",
                 place + " It counts from their next start."]
         if reason and not _asked("Weaken the wall of this folder?", text,
                                  "Yes, I know what this lets a box do and that it is in my best interest.",
@@ -1805,17 +1822,140 @@ def allowed_now() -> None:
     out = captured(["run", "--dry-run"])
     start = out.find("This is a walls box.")
     told = out[start if start >= 0 else 0:].split("# command:")[0].rstrip()
-    _paged("\n".join(["", "What Claude is told in a box started here:" if start >= 0 else "", "",
-                      told if told else "  walls could not work out a box for this folder."]))
+    if start < 0:
+        _paged("\n".join(["", "", "", told if told else "  walls could not work out a box for this folder."]))
+        return
+    _by_screen(["", _margin() + _paint("What Claude is told in a box started here", "title"), "", *_told(told)])
+
+
+def _margin() -> str:
+    """What a line of a long text is set in by."""
+    return MARGIN if _Mode.arrows else ""
+
+
+def _prose(text: str, item: bool = False) -> List[str]:
+    """A paragraph, or an *item* of a list with a bullet, as lines for the screen, the commands in it coloured."""
+    from . import info as I
+
+    def coloured(line: str) -> str:
+        at, parts = 0, []
+        for m in I.COMMAND.finditer(line):
+            parts += [_paint(line[at:m.start()]), _paint(m[0], "data")]
+            at = m.end()
+        return "".join([*parts, _paint(line[at:])])
+
+    begin, rest = (_bullet(), " " * len(_bullet())) if item else ("", "")
+    return [coloured(ln) for ln in I.folded(text, _width(), _margin() + begin, _margin() + rest)]
+
+
+def _entry(text: str) -> List[str]:
+    """An entry of a list, or a command, and words about it after two spaces, as lines for the screen."""
+    out = []
+    for n, part in enumerate(_fold(text, _width() - len(_margin()) - 4, 4, whole_words=True)):
+        m = None if n else re.match(r'("(?:[^"\\]|\\.)*"|\S.*?)(  .*)?\Z', part)
+        name, words = (m[1], m[2] or "") if m else ("", part)
+        kinds = ("note", "data") if name.endswith(":") else ("data", "note")          # a label, or the thing itself
+        out.append(_margin() + "    " + "".join(_paint(t, k) for t, k in zip((name, words), kinds) if t))
+    return out
+
+
+def _told(text: str) -> List[str]:
+    """The text of `walls.info.render` as lines for the screen: folded to its width, with bullets and colours."""
+    from . import info as I
+
+    out: List[str] = []
+    prose: List[str] = []                    # the lines of the paragraph or item that is being read
+
+    def end() -> None:
+        """Fold what was read of a paragraph or an item anew."""
+        if prose:
+            said = " ".join(ln.strip() for ln in prose)
+            item = said.startswith("- ")
+            out.extend(_prose(said[2:] if item else said, item))
+            prose.clear()
+
+    for line in text.split("\n"):
+        if not line or line in I.HEADINGS or line.startswith("    ") or line.startswith("- "):
+            end()
+        if line.startswith("    "):
+            out.extend(_entry(line.strip()))
+        elif line in I.HEADINGS:
+            out.append(_margin() + _paint(line, "title"))
+        elif line:
+            prose.append(line)
+        else:
+            out.append("")
+    end()
+    return out
+
+
+#: At most this many refused Slurm requests are shown, the latest.
+REQUESTS_MAX = 30
 
 
 def refused() -> None:
     """What boxes asked for and did not get: hosts, and Slurm requests."""
-    shown(["net", "log", "--here", "--summary"], "Hosts that boxes of this folder asked for:")
-    _say("  In the menu: Network, then the list of hosts. The hosts a box asked for are there to tick. "
-         "For GitHub, the screen GitHub.")
-    _say()
-    shown(["slurm", "log", "--refused"], "Slurm requests of boxes that were refused:")
+    def heading(text: str) -> List[str]:
+        return ["", *(_margin() + _paint(ln, "title") for ln in _fold(text, _width() - len(_margin()))), ""]
+
+    _by_screen([*heading("Hosts that boxes of this folder asked for:"), *_refused_hosts(),
+                *heading("Slurm requests of boxes that were refused:"), *_refused_requests()])
+
+
+def _refused_hosts() -> List[str]:
+    """The hosts boxes of the current folder were refused: what to do about them, then the hosts by what walls knows."""
+    from . import ghread as G
+    from . import relay as R
+    from .cli import refused_hosts
+
+    here = C.folder_key(os.getcwd())
+    cfg = C.effective(_raw(), os.getcwd())
+    read_only, hosts = refused_hosts([e for e in R.read_log() if e.get("folder") == here], cfg["network"]["allow"],
+                                     G.in_force(cfg))
+    if not hosts and not read_only:
+        return _prose("None.")
+    out: List[str] = []
+    unknown = any(h.unknown for h in hosts)
+    if unknown or any(h.preset for h in hosts):
+        out += _prose("Claude can be misled by text it reads (a web page, a README, a package). Before you allow a "
+                      "host, check that you know the site and why the work needs it.", item=True)
+        out += _prose("To allow one: the screen Network, then the list of hosts. Those a box asked for are there to "
+                      "tick.", item=True)
+    if unknown:
+        out += _prose("A site often uses several hosts: expect to allow, start Claude again and look here two or "
+                      "three times.", item=True)
+        out += _prose("R packages need no new host: they install with conda (r-NAME, bioconductor-NAME).", item=True)
+    if any(h.github for h in hosts):
+        out += _prose("To let boxes read from GitHub: the screen GitHub. No host has to be allowed for it.", item=True)
+    if read_only:
+        out += _prose(f"Read-only GitHub refused {read_only} request(s). 'walls net log --here' shows them with path "
+                      "and reason, in a terminal outside the menu.", item=True)
+    groups: Dict[str, List[str]] = {}        # those that can be allowed first, then those walls does not know
+    for h in sorted(hosts, key=lambda h: (0 if h.preset else 1 if h.unknown else 2)):
+        groups.setdefault(h.said, []).append(_host(h.target))
+    for said, names in groups.items():
+        out += ["", *_prose(said[:1].upper() + said[1:] if not said.startswith("gh's") else said)]
+        for name in names:
+            out += _entry(_safe(name))
+    return out[1:] if out[:1] == [""] else out
+
+
+def _refused_requests() -> List[str]:
+    """The Slurm requests that were refused or failed, the latest first, each with the reason."""
+    from .cli import slurm_command, slurm_requests
+
+    entries = slurm_requests(refused=True)
+    if not entries:
+        return _prose("None.")
+    more = len(entries) > REQUESTS_MAX
+    out = _prose("From the boxes of all your folders, the latest first"
+                 + (f"; the latest {REQUESTS_MAX} of {len(entries)}." if more else "."))
+    for e in reversed(entries[-REQUESTS_MAX:]):
+        out += ["", _margin() + _paint(_safe(e.get("time", "")).replace("T", " "), "note")]
+        out += [_margin() + _paint(ln, "data") for ln in _fold(slurm_command(e), _width() - len(_margin()), 4, True)]
+        for part in str(e.get("message") or "").strip().splitlines():
+            out += [_margin() + "    " + _paint(ln) for ln in _fold(_safe(part), _width() - len(_margin()) - 4, 0, True)]
+    return out
 
 
 def _no_box_here() -> Optional[str]:

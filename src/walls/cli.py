@@ -8,6 +8,7 @@ import re
 import shlex
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -474,21 +475,16 @@ def slurm_jobs(count: int) -> None:
         click.echo("  ".join(r[i].ljust(widths[i]) for i in range(4)) + "  " + r[4])
 
 
-@slurm_group.command("log")
-@click.option("-n", "--last", "count", type=click.IntRange(min=1), default=30, show_default=True,
-              help="Show this many of the latest requests.")
-@click.option("--refused", is_flag=True, help="Show only requests that were refused or failed.")
-def slurm_log(count: int, refused: bool) -> None:
-    """Show the Slurm requests boxes have made, accepted or not."""
+def slurm_requests(refused: bool) -> List[dict]:
+    """The Slurm requests of boxes in the log, oldest first; with *refused* those that were refused or failed."""
     import json
-    import shlex
 
     from . import broker as B
 
     try:
         lines = (B.ledger_root() / "broker.log").read_text().splitlines()
     except OSError:
-        lines = []
+        return []
     entries = []
     for line in lines:
         try:
@@ -497,14 +493,32 @@ def slurm_log(count: int, refused: bool) -> None:
             continue
         if isinstance(entry, dict) and (entry.get("exit") or not refused):
             entries.append(entry)
+    return entries
+
+
+def slurm_command(entry: dict) -> str:
+    """The command of an entry of `slurm_requests`, safe to print: what is in it came from a box."""
+    from . import broker as B
+
+    args = [shlex.quote(B.printable(str(a))) for a in entry.get("args", [])]
+    return " ".join([B.printable(str(entry.get("cmd", ""))), *args])
+
+
+@slurm_group.command("log")
+@click.option("-n", "--last", "count", type=click.IntRange(min=1), default=30, show_default=True,
+              help="Show this many of the latest requests.")
+@click.option("--refused", is_flag=True, help="Show only requests that were refused or failed.")
+def slurm_log(count: int, refused: bool) -> None:
+    """Show the Slurm requests boxes have made, accepted or not."""
+    from . import broker as B
+
+    entries = slurm_requests(refused)
     if not entries:
         click.echo("No requests recorded.")
         return
     for e in entries[-count:]:
         mark = "ok  " if not e.get("exit") else f"x{e.get('exit'):<3}"
-        # the log is written by walls, but what is in it came from a box
-        args = " ".join(shlex.quote(B.printable(str(a))) for a in e.get("args", []))
-        click.echo(f"{B.printable(str(e.get('time', '')))}  {mark} {B.printable(str(e.get('cmd', '')))} {args}".rstrip())
+        click.echo(f"{B.printable(str(e.get('time', '')))}  {mark} {slurm_command(e)}".rstrip())
         if e.get("message"):
             for part in str(e["message"]).strip().splitlines():
                 click.echo(f"    {B.printable(part)}")
@@ -773,6 +787,76 @@ def net_log(count: int, here: bool, summary: bool) -> None:
     click.echo("What these are and what to do: walls net log --summary")
 
 
+@dataclass
+class RefusedHost:
+    """One target boxes were refused because it is not on the list, with what walls knows about it."""
+
+    #: ``host:port``; a box chose it.
+    target: str
+    #: What walls knows about it.
+    said: str
+    #: The preset that would allow it, or None.
+    preset: Optional[str]
+    #: Whether read-only GitHub, which is off, would do for it.
+    github: bool
+    #: The folders whose boxes asked for it.
+    folders: set
+
+    @property
+    def unknown(self) -> bool:
+        """Whether walls does not know the host."""
+        return self.said.startswith("not known to walls")
+
+
+def refused_hosts(entries: Sequence[dict], allow: Sequence[str], reads_github: bool) -> Tuple[int, List[RefusedHost]]:
+    """What the log of the relay says was refused.
+
+    Parameters
+    ----------
+    entries
+        The entries, as `relay.read_log` gives them.
+    allow, reads_github
+        ``network.allow``, and whether read-only GitHub is in force.
+
+    Returns
+    -------
+    :
+        How many requests read-only GitHub refused, and the targets that
+        are not on the list, sorted by name.
+    """
+    from . import ghread as G
+    from . import presets as PR
+    from . import relay as R
+
+    intercepted = {f"{h}:443" for h in G.INTERCEPTED}
+    read_only = sum(1 for e in entries if e.get("target") in intercepted and e.get("status") == 403
+                    and e.get("reason") != R.NOT_LISTED)
+    targets: Dict[str, set] = {}
+    for e in entries:
+        if e.get("reason") != R.NOT_LISTED or not isinstance(e.get("target"), str):
+            continue        # only "not on the list": allowing anything else changes nothing
+        try:
+            target = R.check_entry(e["target"])
+        except ValueError:
+            continue
+        targets.setdefault(target, set()).add(str(e.get("folder", "")))
+    out: List[RefusedHost] = []
+    for target in sorted(targets):
+        said, preset = PR.describe(target, allow)
+        host, github = target.rpartition(":")[0], False
+        if reads_github and target not in allow and target not in PR.NOT_NEEDED:
+            if G.family(host):
+                said, preset = ("GitHub: read with github.read, and may not be on the list while it is on", None)
+            elif host in G.INTERCEPTED:
+                said, preset = "GitHub: read with github.read, and need not be on the list while it is on", None
+            elif host in G.EXEMPT:
+                said, preset = "a download host of GitHub: may be on the list by itself with github.read on", None
+        elif preset == "github":
+            said, preset, github = "GitHub: can be read without being on the list", None, True
+        out.append(RefusedHost(target, said, preset, github, targets[target]))
+    return read_only, out
+
+
 def _net_summary(entries: Sequence[dict]) -> List[str]:
     """One line per refused target, by name, with what walls knows about it.
 
@@ -787,61 +871,32 @@ def _net_summary(entries: Sequence[dict]) -> List[str]:
     """
     from . import ghread as G
     from . import presets as PR
-    from . import relay as R
 
     _network, allow = _net_state()
-    reads_github = G.in_force(_cfg(os.getcwd()))
-    intercepted = {f"{h}:443" for h in G.INTERCEPTED}
-    read_only = sum(1 for e in entries if e.get("target") in intercepted and e.get("status") == 403
-                    and e.get("reason") != R.NOT_LISTED)
+    read_only, hosts = refused_hosts(entries, allow, G.in_force(_cfg(os.getcwd())))
     if read_only:
         click.echo(f"Read-only GitHub (github.read) refused {read_only} request(s) as well. They are not below: "
                    "'walls net log' shows them with path and reason.")
-    targets: Dict[str, set] = {}
-    for e in entries:
-        if e.get("reason") != R.NOT_LISTED or not isinstance(e.get("target"), str):
-            continue        # only "not on the list": allowing anything else changes nothing
-        try:
-            target = R.check_entry(e["target"])
-        except ValueError:
-            continue
-        targets.setdefault(target, set()).add(str(e.get("folder", "")))
-    if not targets:
+    if not hosts:
         click.echo("Nothing was refused for not being on the list.")
         return []
     click.echo("Refused because it is not on the list. Claude can be misled by text it reads (a web page, a "
                "README, a package): before you allow a site it asks for, check that you know the site and "
                "why the work needs it.")
-    offered: List[str] = []
-    unknown = github = False
-    for target in sorted(targets):
-        said, preset = PR.describe(target, allow)
-        host = target.rpartition(":")[0]
-        if reads_github and target not in allow and target not in PR.NOT_NEEDED:
-            if G.family(host):
-                said, preset = ("GitHub: read with github.read, and may not be on the list while it is on", None)
-            elif host in G.INTERCEPTED:
-                said, preset = "GitHub: read with github.read, and need not be on the list while it is on", None
-            elif host in G.EXEMPT:
-                said, preset = "a download host of GitHub: may be on the list by itself with github.read on", None
-        elif preset == "github":
-            said, preset, github = "GitHub: can be read without being on the list (see below)", None, True
-        where = targets[target]
+    for h in hosts:
         # the box that installs runs programs from the box home, which any box may have left there:
         # only for a host walls knows does "the installer asked" say anything
-        by_install = all(P.is_admin_dir(w) for w in where) and (preset or target in PR.NOT_NEEDED)
-        click.echo(f"  {_shown(target)}  {said}"
+        by_install = all(P.is_admin_dir(w) for w in h.folders) and (h.preset or h.target in PR.NOT_NEEDED)
+        click.echo(f"  {_shown(h.target)}  {h.said}" + (" (see below)" if h.github else "")
                    + ("  [asked for while installing or updating Claude Code]" if by_install else ""))
-        if preset and preset not in offered:
-            offered.append(preset)
-        unknown = unknown or said.startswith("not known to walls")
+    offered = list(dict.fromkeys(h.preset for h in hosts if h.preset))
     for name in offered:
         click.echo(f"To allow the preset '{name}': walls net allow {name}    ('walls net list --presets' "
                    "shows what it opens)")
-    if github:
+    if any(h.github for h in hosts):
         click.echo("To let boxes read public repositories on GitHub, without a login and without being able to "
                    "upload: walls config set github.read public    (or the screen GitHub in 'walls permissions')")
-    if unknown:
+    if any(h.unknown for h in hosts):
         # fixed words: never a command that holds a name a box chose
         click.echo("A host walls does not know: if you recognise the site and it is spelled right, "
                    "'walls net allow HOST' adds it. A site often uses several hosts: expect to allow, start "

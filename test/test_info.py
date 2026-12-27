@@ -46,7 +46,14 @@ def binds(argv: list) -> dict:
 
 
 def section(text: str, name: str) -> str:
-    return text.split(f"\n{name}\n\n", 1)[1].split("\n\n", 1)[0]
+    """What stands under the heading *name*, up to the next one."""
+    rest = text.split(f"\n{name}\n\n", 1)[1]
+    return re.split(r"\n\n(?:" + "|".join(I.HEADINGS) + r")\n", rest, maxsplit=1)[0]
+
+
+def flat(text: str) -> str:
+    """*text* as one line: where a line is broken is not what a test is about."""
+    return " ".join(text.split())
 
 
 # --- quoting ----------------------------------------------------------------------
@@ -77,9 +84,9 @@ def test_the_text_for_each_setting() -> None:
     assert "Off: there are no Slurm commands" in section(plain, "SLURM") and "walls run --slurm" in plain
     assert "own process list" in section(plain, "PROCESSES")
     assert "shared by the boxes of this folder" in plain and '"/home/u"' in plain
-    assert "folders above" not in plain and "a neighbouring project is not there" in plain
-    assert "folders above the walled\nfolder are empty" in I.render(facts(parents_empty=True))
-    assert "cluster's defaults" in I.render(facts(slurm=True))
+    assert "folders above" not in flat(plain) and "a neighbouring project is not there" in flat(plain)
+    assert "folders above the walled folder are empty" in flat(I.render(facts(parents_empty=True)))
+    assert "cluster's defaults" in flat(I.render(facts(slurm=True)))
     assert "It is this folder on the host" not in plain
 
     none = I.render(facts(network="none"))
@@ -94,7 +101,7 @@ def test_the_text_for_each_setting() -> None:
     assert "    walls net allow python    Python packages (PyPI)" in with_presets
     assert "cannot tell reading from writing" in with_presets
     slurm = section(relay, "SLURM")
-    assert "walls-limits" in slurm and "sbatch --group FILE" in slurm and slurm.rstrip().endswith("and\nno network.")
+    assert "walls-limits" in slurm and "sbatch --group FILE" in slurm and flat(slurm).endswith("and no network.")
     assert "no Slurm access." in section(I.render(facts(slurm=True)), "SLURM")
     assert "(nothing: the list is empty)" in I.render(facts(network="relay"))
 
@@ -110,9 +117,27 @@ def test_the_text_for_each_setting() -> None:
 
     moved = I.render(facts(folder_in_box="/work"))
     assert '"/work"  (the walled folder)' in moved and 'It is this folder on the host: "/host/proj"' in moved
-    assert 'NOT passed on, because\ntheir value holds a login:\n    "https_proxy"' in I.render(
-        facts(proxies_left_out=["https_proxy"]))
+    assert 'NOT passed on, because their value holds a login: "https_proxy"' in flat(I.render(
+        facts(proxies_left_out=["https_proxy"])))
     assert "may not start here" in I.render(facts(path_alone=["/opt/tool/bin"]))
+
+
+def test_the_text_has_the_forms_the_menu_reads_it_by() -> None:
+    for kw in ({}, {"job": True, "network": "none"}, {"network": "none", "path_alone": ["/opt/x/bin"], "ro": ["/ro"]},
+               {"network": "relay", "slurm": True, "identity": True, "own_home": True, "github": "list",
+                "presets": [("python", "Python")], "allow": ["a.example:443"], "github_repos": ["lab/*"]},
+               {"network": "relay", "github": "public"}, {"network": "relay", "github": "own", "github_offered": True}):
+        text = I.render(facts(**kw))
+        assert [ln for ln in text.splitlines() if ln in I.HEADINGS] == list(I.HEADINGS)
+        assert "\n\n\n" not in text and text.isascii()
+        before = ""
+        for line in text.splitlines():
+            assert len(line) <= 90 and (line.startswith("    ") or len(line) <= I.WIDTH), line
+            assert re.match(r"(- |  )?\S|    \S|\Z", line), line
+            if line.startswith("  ") and not line.startswith("    "):           # goes on: only under an item
+                assert before.startswith(("- ", "  ")) and not before.startswith("    "), line
+            assert line.count("'walls ") <= len(I.COMMAND.findall(line)), line    # a command is not broken over lines
+            before = line
 
 
 def test_names_a_box_chose_stay_data() -> None:

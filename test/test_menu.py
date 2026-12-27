@@ -251,7 +251,7 @@ def test_hosts_a_box_asked_for_are_rows_to_tick_and_take_the_word(env: dict) -> 
     assert len(re.findall(r"\[ \] h\d\d\d\.example\n", out)) == 15 and "25 more hosts were asked for" in out
     # the first screen's action shows the same as the command, and says where to tick
     out = menu(MAIN["refused"], "0").output
-    assert "Hosts that boxes of this folder asked for:" in out and "the list of hosts" in out and "Slurm requests of boxes that were refused:" in out and "$ walls" not in out
+    assert "Hosts that boxes of this folder asked for:" in out and "the list of hosts" in " ".join(out.split()) and "Slurm requests of boxes that were refused:" in out and "$ walls" not in out
 
 
 def test_the_network_itself(env: dict) -> None:
@@ -622,3 +622,63 @@ def test_the_box_home_of_a_folder_is_a_row_of_the_first_screen(env: dict) -> Non
     out = menu(MAIN["boxhome"], "1", "0", "0")                                # on again: not asked
     assert "Type yes" not in out.output and cfg()["paths"]["own_home"] is True
     assert cfg()["paths"]["home"] == str(C.own_home_path(Path.cwd()))
+
+
+def test_what_a_box_is_told_is_laid_out_for_the_screen(monkeypatch: pytest.MonkeyPatch) -> None:
+    from walls import info as I
+    from walls import menu as M
+
+    text = I.render(I.Facts(folder="/p", folder_in_box="/p", network="relay", allow=['a.example:443', 'x  y"z'],
+                            presets=[("python", "Python packages")], image="i.sif", version="1"))
+    monkeypatch.setattr(M._Mode, "arrows", True)
+    monkeypatch.setattr(M._Mode, "background", "dark")
+    monkeypatch.setattr(M, "_bullet", lambda: "\u2022 ")
+    for width in (99, 50):
+        monkeypatch.setattr(M, "_width", lambda: width)
+        plain = M._told(text)
+        assert all(ln.startswith("  ") or not ln for ln in plain) and "\x1b" not in "".join(plain)
+        assert all(len(ln) <= width for ln in plain if "walls config" not in ln), width
+        assert " ".join(" ".join(plain).replace("\u2022 ", "- ").split()) == " ".join(text.split())     # nothing is lost
+    monkeypatch.setattr(M._Mode, "styled", True)
+    painted = M._told(text)
+    assert "  \x1b[1;96mNETWORK\x1b[0m" in painted
+    assert '      \x1b[36m"/p"\x1b[0m\x1b[2m  (the walled folder)\x1b[0m' in painted
+    assert '      \x1b[36m"x  y\\"z"\x1b[0m' in painted                                   # two spaces in a name do not end it
+    assert '      \x1b[2mimage:\x1b[0m\x1b[36m  "i.sif"\x1b[0m' in painted
+    assert any("\x1b[36m'walls net log --summary'\x1b[0m" in ln for ln in painted)
+    assert M._items(["one", "two"]) == ["\u2022 one", "\u2022 two"] and M._items(["one"]) == ["one"]
+
+
+def test_what_was_refused_is_laid_out_by_what_walls_knows(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    from walls import broker as B
+    from walls import menu as M
+
+    monkeypatch.setattr(M._Mode, "arrows", True)
+    monkeypatch.setattr(M, "_bullet", lambda: "\u2022 ")
+    monkeypatch.setattr(M, "_width", lambda: 99)
+    assert M._refused_hosts() == ["  None."] and M._refused_requests() == ["  None."]
+    here = C.folder_key(os.getcwd())
+    rows = [("pypi.org:443", here), ("zenodo.org:443", here), ("cafe.github.com:443", here), ("evil.example:443", here),
+            ("files.pythonhosted.org:443", here), ("elsewhere.example:443", "/another")]
+    log = R.log_path()
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("".join(json.dumps({"time": "t", "folder": f, "target": t, "status": 403, "reason": R.NOT_LISTED}) + "\n"
+                           for t, f in rows))
+    text = "\n".join(M._refused_hosts())
+    assert text.startswith("  \u2022 Claude can be misled") and "elsewhere.example" not in text and "walls net allow" not in text
+    assert ("\n\n  In the preset 'python' (Python packages (PyPI))\n      files.pythonhosted.org\n      pypi.org\n\n"
+            "  Not known to walls: anything Claude can read could be sent there\n      evil.example\n      zenodo.org\n\n"
+            "  gh's usage reports: not needed, nothing to do\n      cafe.github.com") in text
+    root = B.ledger_root()
+    root.mkdir(parents=True, exist_ok=True)
+    asked = [{"time": f"2026-12-27T10:00:{n:02}", "cmd": "sbatch", "args": [f"--n{n}", "a\x1b[2J b"], "exit": 77,
+              "message": "walls: refused (never): no\n"} for n in range(40)]
+    (root / "broker.log").write_text("".join(json.dumps(e) + "\n" for e in [*asked, {"cmd": "squeue", "args": [], "exit": 0}]))
+    lines = M._refused_requests()
+    assert "the latest 30 of 40" in lines[0]
+    assert lines[1:5] == ["", "  2026-12-27 10:00:39", "  sbatch --n39 'a?[2J b'", "      walls: refused (never): no"]
+    assert sum(ln.startswith("  sbatch") for ln in lines) == 30
+    monkeypatch.setattr(M._Mode, "styled", True)
+    monkeypatch.setattr(M._Mode, "background", "dark")
+    assert "      \x1b[36mevil.example\x1b[0m" in M._refused_hosts()
+    assert "  \x1b[36msbatch --n39 'a?[2J b'\x1b[0m" in M._refused_requests()

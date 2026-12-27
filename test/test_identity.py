@@ -164,7 +164,7 @@ def test_the_box_and_the_box_of_a_job_get_the_file(env: dict) -> None:
         write_info(got)
         write_info(got)                                     # a second box with the same values
         assert (got.info_dir / "info" / "gitconfig").read_text() == text
-        assert "which walls gives git in this box" in got.info_text and "Ann" not in got.info_text
+        assert "which walls gives git in this box" in " ".join(got.info_text.split()) and "Ann" not in got.info_text
     other = launch(env, identity=ID.Identity("Bob", "b@example.org").text)
     write_info(other)
     assert other.info_dir != launch(env, identity=text).info_dir
@@ -174,7 +174,7 @@ def test_without_an_identity_a_box_is_as_before(env: dict) -> None:
     got = launch(env)
     write_info(got)
     assert not any("GIT_CONFIG" in a for a in got.argv) and not (got.info_dir / "info" / "gitconfig").exists()
-    assert "Set user.name and user.email in the project" in got.info_text
+    assert "Set user.name and user.email in the project" in " ".join(got.info_text.split())
     assert got.info_dir == I.folder_for(got.info_dir.parent, got.info_text, True)
 
 

@@ -7,6 +7,9 @@ Written by hand: add the notes of a change here with the change.
 - **Changed behaviour: only `walls run` starts a box.** `walls` alone prints the help. Before, `walls`, `walls -- claude`, `walls --ro DIR` and `walls DIR` were all taken as `walls run ...`; write `walls run`, `walls run -- claude` and `walls run --ro DIR`. **What to do once:** the function `claude` that `walls setup` put into `~/.bashrc` uses the old form and fails until it is written anew: `walls setup --alias`, then open a new shell. Add `run` in scripts of your own too.
 - **Changed behaviour: folders are mounted with `--ro` and `--rw` only.** `walls run DIR` mounted DIR read-only without saying so, and is refused now.
 - **The lists of commands in the help are no longer cut short.** The first line of every command fits on 80 columns.
+- **What a box is told about itself is easier to read.** `/walls/info/info.txt` has shorter paragraphs, lists and empty lines between them; it says the same as before. "Show what a box started here is allowed" in `walls permissions` folds it to the width of the terminal and shows headings, commands and the entries of lists in colour.
+- **`walls permissions`: what a change lets a box do is a list with bullets**, in the questions before a change that weakens the wall and before GitHub comes into force.
+- **`walls permissions`: "Show what was refused" is easier to read.** Hosts stand in groups by what walls knows about them, with what to do in the menu above them. Slurm requests are shown with the latest first, each with its reason, and at most 30. What `walls net log` and `walls slurm log` print is as before.
 
 ## 0.4.30 (2026-12-26)
 

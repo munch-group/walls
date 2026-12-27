@@ -148,7 +148,7 @@ job_parts = job_text.split("=====\n")
 net = mine.split("\nNETWORK\n", 1)[-1].split("\nSLURM\n")[0]
 report("under the relay with Slurm access the text names the list and the Slurm commands",
        '"api.anthropic.com:443"' in net and "walls net log" in net and "walls-limits" in mine
-       and "A job runs in a box of its own with the same folders, no Slurm access and\nno network." in mine,
+       and "A job runs in a box of its own with the same folders, no Slurm access and no network." in " ".join(mine.split()),
        net + err[-300:])
 report("the box of its job has a text of its own (a job, no network, no Slurm), the instructions, WALLS_BOX, "
        "and cannot write them",

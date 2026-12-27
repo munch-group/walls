@@ -187,8 +187,8 @@
   More folders a box can read (mounts.ro): now (none), afterwards /usr/share.
   The folder: /usr/share, to read only.
 
-  This weakens the wall: boxes can read everything in the new folders.
-  Folders outside the walled folder that a box sees, read-only.
+  • This weakens the wall: boxes can read everything in the new folders.
+  • Folders outside the walled folder that a box sees, read-only.
 
   For boxes started in this folder (/home/you/workworkworkworkworkworkworkworkwork/proj). It counts
   from their next start.
@@ -315,13 +315,11 @@
 
   Hosts that boxes of this folder asked for:
 
-  Nothing recorded.
-  In the menu: Network, then the list of hosts. The hosts a box asked for are there to tick. For
-  GitHub, the screen GitHub.
+  None.
 
   Slurm requests of boxes that were refused:
 
-  No requests recorded.
+  None.
 
   Enter: back to the menu
 
