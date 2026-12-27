@@ -18,7 +18,7 @@ Written 2026-12-27, at version 0.5.0. No large feature is missing. What is missi
 - [x] A release candidate is not "latest" on GitHub, and has a label of its own on conda.
 - [x] The conda package is built from the tag.
 - [x] `pixi run release` checks that the commit is on GitHub and passed the tests there.
-- [ ] Seen to work: a push with green tests, then a release made this way.
+- [x] Seen to work: a push with green tests, then a release made this way (0.5.1, 2026-12-27).
 
 ## 2. The last breaking changes (0.6.0)
 
