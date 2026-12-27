@@ -62,7 +62,7 @@ try:
     point(old_src)
     rc, out, err = walls("--version")
     print("submitting with:", out or err[-200:])
-    rc, out, err = walls("--no-host-path", "--", "bash", "-c",
+    rc, out, err = walls("run", "--no-host-path", "--", "bash", "-c",
                          "a=$(sbatch --parsable --wrap 'sleep 500') || exit 1; "
                          "b=$(sbatch --parsable -o second-out.txt --dependency=afterany:$a "
                          "--wrap 'echo ran-in-a-box; ls -d /walls 2>&1') || exit 1; echo ids $a $b")

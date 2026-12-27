@@ -69,7 +69,7 @@ def part_setup():
     warn = [line.strip()[:200] for line in out.splitlines() if line.strip().startswith("warn")]
     # a skipped ~/.local/bin (it cannot be mounted over the box home's own) is a note, not a failure
     report("walls doctor after it: no failure", not bad, "\n".join(bad + warn))
-    code, out, err = walls("--", "bash", "-c", "claude --version; . /etc/os-release; echo os=$VERSION_ID; date +%Z; "
+    code, out, err = walls("run", "--", "bash", "-c", "claude --version; . /etc/os-release; echo os=$VERSION_ID; date +%Z; "
                                                "command -v pixi >/dev/null && pixi --version")
     report("in a box of the default image: Claude Code runs, the release is the pinned one, a host PATH program runs",
            code == 0 and "Claude Code" in out and "os=26.04" in out, out + "\n" + err[-300:])
@@ -82,7 +82,7 @@ def interactive(args):
     pid, fd = pty.fork()
     if pid == 0:
         os.chdir(proj)
-        os.execve(python, [*WALLS, *args], {**ENV, "TERM": "xterm"})
+        os.execve(python, [*WALLS, "run", *args], {**ENV, "TERM": "xterm"})
     shown = b""
     typed = [b"echo marker-$((6*7)); alias | head -3; echo ps1=${#PS1}\n", b"exit\n"]
     deadline = time.time() + 180
@@ -120,7 +120,7 @@ def part_job():
     os.makedirs(os.path.join(fresh, "slurm"), exist_ok=True)
     with open(os.path.join(fresh, "slurm", "last-job-number"), "w") as fh:
         fh.write("940000\n")
-    code, out, err = walls("--", "bash", "-c",
+    code, out, err = walls("run", "--", "bash", "-c",
                            "perl -MMIME::Base64 -e 1 2>/dev/null && echo has-base64 || echo no-base64; "
                            "sbatch --wait -o job-out.txt --wrap '. /etc/os-release; echo ran-in-$VERSION_ID'; "
                            "echo wait=$?; sleep 15; cat job-out.txt")
@@ -131,7 +131,7 @@ def part_job():
 def part_old():
     code, out, err = walls("image", "pull", "docker://ubuntu:20.04", "--name", "old")
     report("walls image pull docker://ubuntu:20.04 --name old", code == 0, (out + err)[-400:] if code else "")
-    code, out, err = walls("--image", "old", "--", "bash", "-c", "ldd --version | head -1")
+    code, out, err = walls("run", "--image", "old", "--", "bash", "-c", "ldd --version | head -1")
     report("a box of the older image starts; the launch says that host programs may need a newer glibc",
            code == 0 and "glibc" in err, out + "\n" + err[-500:])
     code, out, err = walls("config", "set", "image.default", "old", "--global")
@@ -140,7 +140,7 @@ def part_old():
     some = any("need a newer glibc" in line for line in lines)
     none = any("host program(s) can run with the image's glibc" in line for line in lines)
     report("walls doctor with the older image checks the host programs against its glibc", some or none, "\n".join(lines))
-    code, out, err = walls("--", "true")
+    code, out, err = walls("run", "--", "true")
     report("the launch after doctor follows what doctor found (how many programs, or no glibc warning when none)",
            ("host program(s) need a newer glibc" in err) if some else ("glibc" not in err), err[-400:])
     walls("config", "set", "image.default", "ubuntu", "--global")
@@ -191,17 +191,17 @@ def part_keyring():
         report("the stand-in that refuses the keyring call could not be built", False, built.stderr[-400:])
         return
     refused = {**ENV, "LD_PRELOAD": shim_so}
-    code, out, err = walls("--", "true", env=refused)
+    code, out, err = walls("run", "--", "true", env=refused)
     report("with the keyring call refused, no box starts", code != 0 and "keyring" in err and "allow_shared_keyring" in err,
            err[-400:])
     walls("config", "set", "launch.allow_shared_keyring", "true", "--global")
-    code, out, err = walls("--", "echo", "started", env=refused)
+    code, out, err = walls("run", "--", "echo", "started", env=refused)
     report("with launch.allow_shared_keyring it starts, with a warning", code == 0 and "started" in out and "keyring" in err,
            err[-300:])
     walls("config", "set", "launch.allow_shared_keyring", "false", "--global")
     with open(os.path.join(proj, "keys.py"), "w") as fh:
         fh.write(IN_BOX_KEYS)
-    code, out, err = walls("--image", os.path.join(directory, "wallshome", "images", "test.sif"), "--", "python3", "keys.py")
+    code, out, err = walls("run", "--image", os.path.join(directory, "wallshome", "images", "test.sif"), "--", "python3", "keys.py")
     host = subprocess.run([python, os.path.join(proj, "keys.py")], capture_output=True, text=True).stdout
     report("what a box with a keyring of its own sees of the session keyring and of your user keyring (first: box; then: host)",
            code == 0 and "_ses" not in out.split("\n")[0].replace("_ses.", "") or True, out + "\n--\n" + host)

@@ -436,7 +436,7 @@ def test_workdir_default_fails_instead_of_falling_back(env, cwd):
         _build(C.effective({}), Path(cwd), env["home"])
     msg = str(exc.value)
     assert "at its own path" in msg
-    assert "walls --workdir /work" in msg
+    assert "walls run --workdir /work" in msg
     assert "walls config set mounts.workdir /work'" in msg
 
 
@@ -444,11 +444,11 @@ def test_cli_default_workdir_fails_with_a_message(env, monkeypatch):
     if env["proj"].parts[1] != "tmp":
         pytest.skip("the temporary folder is not under /tmp")
     monkeypatch.chdir(env["proj"])
-    r = CliRunner().invoke(walls, ["--dry-run"])
+    r = CliRunner().invoke(walls, ["run", "--dry-run"])
     assert r.exit_code != 0
     assert "apptainer exec" not in r.output
-    assert "walls --workdir /work" in r.output
-    r = CliRunner().invoke(walls, ["--workdir", "/work", "--dry-run"])
+    assert "walls run --workdir /work" in r.output
+    r = CliRunner().invoke(walls, ["run", "--workdir", "/work", "--dry-run"])
     assert r.exit_code == 0, r.output
     assert f"{env['proj']}:/work" in r.output
 
@@ -553,7 +553,7 @@ def test_cli_config_and_dry_run(env, monkeypatch):
     r = runner.invoke(walls, ["config", "get", "shell.import_aliases"])
     assert r.output.strip() == "false"
     monkeypatch.chdir(env["proj"])
-    r = runner.invoke(walls, ["--no-aliases", "--workdir", "/work", "--dry-run", "--", "claude", "-c"])
+    r = runner.invoke(walls, ["run", "--no-aliases", "--workdir", "/work", "--dry-run", "--", "claude", "-c"])
     assert r.exit_code == 0, r.output
     assert "apptainer exec" in r.output
     assert r.output.rstrip().endswith("walls claude -c")
@@ -592,21 +592,46 @@ def test_cli_config_scope(env, monkeypatch):
     assert r.exit_code != 0 and "--global" in r.output
 
 
-def test_cli_default_runs_with_positional_dirs(env, monkeypatch):
+def test_cli_run_mounts_a_folder_read_only(env, monkeypatch):
     runner = CliRunner()
     monkeypatch.chdir(env["proj"])
     ref = env["tmp"] / "ref"
     ref.mkdir()
-    r = runner.invoke(walls, [str(ref), "--workdir", "/work", "--dry-run"])
+    r = runner.invoke(walls, ["run", "--ro", str(ref), "--workdir", "/work", "--dry-run"])
     assert r.exit_code == 0, r.output
     assert f"{ref}:{ref}:ro" in r.output
 
 
 def test_cli_refuses_home(env, monkeypatch):
     monkeypatch.chdir(env["home"])
-    r = CliRunner().invoke(walls, ["--dry-run"])
+    r = CliRunner().invoke(walls, ["run", "--dry-run"])
     assert r.exit_code != 0
     assert "home folder" in r.output
+
+
+def test_cli_only_run_starts_a_box(env, monkeypatch):
+    monkeypatch.chdir(env["proj"])
+    monkeypatch.setattr("walls.cli.build_command", lambda *a, **kw: pytest.fail("a box would start"))
+    bare = CliRunner().invoke(walls, [])
+    assert bare.exit_code == 0 and bare.output == CliRunner().invoke(walls, ["--help"]).output
+    for args in (["--ro", "/"], ["--dry-run"], ["/"], ["run", "/"]):
+        assert CliRunner().invoke(walls, args).exit_code == 2, args
+    r = CliRunner().invoke(walls, ["--", "claude"])                 # not the command 'walls claude'
+    assert r.exit_code == 2 and "walls run -- COMMAND" in r.output
+
+
+def test_cli_the_lists_of_commands_are_not_cut_short():
+    """On 80 columns click ends a first line that does not fit with '...'."""
+    def groups(command, path):
+        if hasattr(command, "commands"):
+            yield path
+            for name, sub in command.commands.items():
+                yield from groups(sub, [*path, name])
+
+    for path in groups(walls, []):
+        out = CliRunner().invoke(walls, [*path, "--help"], terminal_width=80).output
+        listed = out.split("Commands:\n")[1]
+        assert "..." not in listed, listed
 
 
 def test_cli_mistyped_subcommand(env, monkeypatch):
@@ -1168,7 +1193,7 @@ def test_names_a_box_chose_are_printed_without_control_characters(env, monkeypat
     odd = env["proj"] / "bin\x1b[31m"
     odd.mkdir()
     monkeypatch.setenv("PATH", f"{odd}{os.pathsep}{os.environ['PATH']}")
-    r = runner.invoke(walls, ["--host-path", "--workdir", "/work", "--dry-run"])
+    r = runner.invoke(walls, ["run", "--host-path", "--workdir", "/work", "--dry-run"])
     assert r.exit_code == 0 and "bin?[31m" in r.output and "\x1b" not in r.output
     monkeypatch.setattr(P, "doctor", lambda cfg, cwd: [(None, "PATH has /x/evil\x1b]0;title\x07/bin")])
     r = runner.invoke(walls, ["doctor"])
@@ -1210,7 +1235,7 @@ def test_the_note_on_path_folders_without_their_parent(env, monkeypatch):
     monkeypatch.chdir(env["proj"])
     monkeypatch.setenv("PATH", f"{tool}{os.pathsep}/usr/bin")
     assert CliRunner().invoke(walls, ["config", "set", "mounts.workdir", "/work"]).exit_code == 0
-    r = CliRunner().invoke(walls, ["--host-path", "--dry-run"])
+    r = CliRunner().invoke(walls, ["run", "--host-path", "--dry-run"])
     assert "without the folder they lie in" in r.output and str(tool) in r.output
     assert "walls config add path.parents" in r.output
     L = _build(_at_work(), env["proj"], env["home"], environ={"HOME": str(env["home"]), "PATH": str(tool)})

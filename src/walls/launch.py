@@ -39,7 +39,7 @@ _RESERVED_TOP = frozenset({
 
 #: Appended to every refusal to mirror the walled folder at its host path.
 _WORKDIR_HINT = (
-    "To mount the folder at /work instead, run 'walls --workdir /work', or "
+    "To mount the folder at /work instead, run 'walls run --workdir /work', or "
     "'walls config set mounts.workdir /work' to keep that for this folder."
 )
 
@@ -950,7 +950,7 @@ def seed_record() -> None:
 #: ways around a private process namespace are not named, because the relay is
 #: refused without one and the next advice would be to give up the limit.
 NO_PRIVATE_PID_RELAY = (
-    "Start walls on a compute node: 'srun --pty walls'. (A box with a limited network cannot start on "
+    "Start walls on a compute node: 'srun --pty walls run'. (A box with a limited network cannot start on "
     "this host: it does not let a box have its own process list, which is typical for a cluster front "
     "end. apptainer.network is 'relay'.)")
 
@@ -959,8 +959,8 @@ NO_PRIVATE_PID = (
     "this host does not let a box have its own process namespace: a new /proc cannot be "
     "mounted here (typical for a cluster front end, where files are mounted over parts of "
     "/proc). Start the box on a host that allows it, such as a compute node "
-    "('srun --pty walls'). To start it here anyway, in a box that can see all host "
-    "processes and signal your own, use 'walls --no-private-pid' or "
+    "('srun --pty walls run'). To start it here anyway, in a box that can see all host "
+    "processes and signal your own, use 'walls run --no-private-pid' or "
     "'walls config set apptainer.private_pid false --global'."
 )
 
@@ -1266,7 +1266,7 @@ RELAY_SHARED_PID = (
     "apptainer.network is 'relay', and this box would share the host's processes (--no-private-pid, or "
     "apptainer.private_pid false). Such a box could signal the relay, so walls does not start it. Start the "
     "box on a host where it gets a process namespace of its own, a compute node for example: "
-    "'srun --pty walls'.")
+    "'srun --pty walls run'.")
 
 
 def start_guard() -> Tuple[Optional[subprocess.Popen], int]:
@@ -1400,13 +1400,13 @@ class _Relay:
     input, output and error is a terminal, the box gets a pseudo-terminal
     made here as its controlling terminal and in place of each of those
     three that is a terminal; the others are passed on unchanged, so that
-    ``walls -- cmd > file`` stays exact.  walls copies the bytes between
+    ``walls run -- cmd > file`` stays exact.  walls copies the bytes between
     the real terminal and the pseudo-terminal.
 
     The real terminal is put into raw mode meanwhile: keys such as Ctrl-C
     and Ctrl-Z go to the pseudo-terminal as bytes and act on the programs
     in the box, as they would have on the shared terminal.  When walls is
-    not in the foreground (``walls -- cmd &``) it leaves the terminal's
+    not in the foreground (``walls run -- cmd &``) it leaves the terminal's
     modes and the keyboard alone and only copies output.
     """
 
@@ -1423,7 +1423,7 @@ class _Relay:
         if 0 in self.ttys:
             self.keyboard = 0
         else:
-            # `x | walls -- less`: the program reads keys from /dev/tty, which
+            # `x | walls run -- less`: the program reads keys from /dev/tty, which
             # is the pseudo-terminal now, so the keys have to be passed to it.
             try:
                 self._opened = self.keyboard = os.open("/dev/tty", os.O_RDONLY | os.O_NOCTTY)

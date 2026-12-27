@@ -32,7 +32,7 @@ def walls(directory, *command, home=None):
         with open(wrapper, "w") as fh:
             fh.write(text)
         os.chmod(wrapper, 0o755)
-    r = subprocess.run([wrapper, "--no-host-path", "--", *command], cwd=os.path.join(directory, "proj"), env=env,
+    r = subprocess.run([wrapper, "run", "--no-host-path", "--", *command], cwd=os.path.join(directory, "proj"), env=env,
                        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600)
     return r.returncode, r.stdout.strip(), r.stderr.strip()
 

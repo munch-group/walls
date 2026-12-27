@@ -32,7 +32,7 @@ with open(os.path.join(proj, "job.sh"), "w") as fh:
 inside = ("id=$(sbatch --parsable -o out-%j.txt job.sh) || exit 1; echo submitted $id; "
           "for i in $(seq 60); do [ -z \"$(squeue -h -j $id 2>/dev/null)\" ] && break; sleep 5; done; "
           "sleep 20; cat out-$id.txt")
-r = subprocess.run([os.path.join(directory, "w"), "--no-host-path", "--", "bash", "-c", inside], cwd=proj,
+r = subprocess.run([os.path.join(directory, "w"), "run", "--no-host-path", "--", "bash", "-c", inside], cwd=proj,
                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=900)
 print(r.stdout.strip())
 ok = "job 404" in r.stdout and "https_proxy" in r.stdout

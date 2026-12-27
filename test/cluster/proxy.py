@@ -49,7 +49,7 @@ def show(title: str, text: str) -> None:
 
 print("host:", socket.gethostname().split(".")[0][:2] + "...")
 show("host", subprocess.run(["bash", "-c", LOOK], capture_output=True, text=True, timeout=120).stdout)
-box = subprocess.run([w, *flags, "--no-host-path", "--", "bash", "-c", LOOK], cwd=proj, stdin=subprocess.DEVNULL,
+box = subprocess.run([w, "run", *flags, "--no-host-path", "--", "bash", "-c", LOOK], cwd=proj, stdin=subprocess.DEVNULL,
                      capture_output=True, text=True, timeout=600)
 show("box", box.stdout)
 if "direct" not in box.stdout and "no curl" not in box.stdout:

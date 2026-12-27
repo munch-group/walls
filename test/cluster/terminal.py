@@ -110,11 +110,11 @@ def main() -> int:
     flags = [a for a in sys.argv[2:] if a.startswith("--")]
     with open(os.path.join(directory, "proj", "box.py"), "w") as fh:
         fh.write(BOX)
-    run = [*flags, "--", "python3", "box.py", "report.txt"]
+    run = ["run", *flags, "--", "python3", "box.py", "report.txt"]
     results = [
         case("interactive: all three on the terminal", directory, run),
-        case("output redirected (walls -- cmd > file)", directory, run, stdout="file"),
-        case("input piped (x | walls -- cmd)", directory, run, stdin="pipe"),
+        case("output redirected (walls run -- cmd > file)", directory, run, stdout="file"),
+        case("input piped (x | walls run -- cmd)", directory, run, stdin="pipe"),
         case("all three redirected: only /dev/tty is left", directory, run,
              stdin="null", stdout="file", stderr="file"),
     ]

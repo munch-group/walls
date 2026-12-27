@@ -29,7 +29,7 @@ def walls(*args, env=None, timeout=2700):
 
 
 def box(script, *options, env=None):
-    return walls("--no-host-path", *options, "--", "bash", "-c", script, env=env)
+    return walls("run", "--no-host-path", *options, "--", "bash", "-c", script, env=env)
 
 
 def report(title, ok, detail=""):

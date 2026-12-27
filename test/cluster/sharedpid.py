@@ -48,27 +48,27 @@ inside = "squeue --me -h >/dev/null 2>&1; echo squeue=$?; readlink /proc/self/ns
 ours = os.readlink("/proc/self/ns/pid")
 
 if where == "frontend":
-    r = walls("--no-private-pid", "--", "bash", "-c", inside)
+    r = walls("run", "--no-private-pid", "--", "bash", "-c", inside)
     report("shared processes, Slurm access on: refused, no box", r.returncode != 0 and "squeue=" not in r.stdout
            and "slurm.allow_shared_pid true --global" in r.stderr, r.stderr)
-    r = walls("--no-private-pid", "--dry-run")
+    r = walls("run", "--no-private-pid", "--dry-run")
     report("the dry run says the same", r.returncode != 0 and "slurm.allow_shared_pid" in r.stderr, r.stderr)
-    r = walls("--no-private-pid", "--no-slurm", "--", "bash", "-c", "command -v squeue; echo started")
+    r = walls("run", "--no-private-pid", "--no-slurm", "--", "bash", "-c", "command -v squeue; echo started")
     report("without Slurm access the box starts", "started" in r.stdout and "squeue" not in r.stdout.split("started")[0],
            r.stdout + r.stderr[-200:])
     r = walls("config", "set", "slurm.allow_shared_pid", "true")
     report("the setting cannot be given for one folder", r.returncode != 0, r.stdout + r.stderr)
     r = walls("config", "set", "slurm.allow_shared_pid", "true", "--global")
     report("the setting is taken for all folders", r.returncode == 0, r.stdout + r.stderr)
-    r = walls("--no-private-pid", "--", "bash", "-c", inside)
+    r = walls("run", "--no-private-pid", "--", "bash", "-c", inside)
     report("with the setting: the box starts, squeue works, and walls warns",
            "squeue=0" in r.stdout and ours in r.stdout and "shares the host's processes" in r.stderr,
            r.stdout + r.stderr[-300:])
 else:
-    r = walls("--", "bash", "-c", inside)
+    r = walls("run", "--", "bash", "-c", inside)
     report("a compute node: the probe finds a private namespace, the box has Slurm access",
            "squeue=0" in r.stdout and "pid:[" in r.stdout and ours not in r.stdout, r.stdout + r.stderr[-400:])
-    r = walls("--dry-run")
+    r = walls("run", "--dry-run")
     report("the dry run says that the measurement happens at a real start",
            r.returncode == 0 and "first measures" in r.stderr, r.stderr[-300:])
 

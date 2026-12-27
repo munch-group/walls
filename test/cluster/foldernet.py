@@ -83,23 +83,23 @@ r = walls("proj", "net", "list")
 report("walls net list in proj shows both hosts, in other only the one for all folders",
        OWN in r.stdout and ALL in r.stdout and OWN not in walls("other", "net", "list").stdout, r.stdout)
 
-r = walls("proj", *box)
+r = walls("proj", "run", *box)
 report("a box in proj reaches the host for all folders and the folder's own, and no other",
        "box 200 200 403" in r.stdout and refused("proj") == [f"{NEVER}:443"], r.stdout + r.stderr[-400:])
-r = walls("other", *box)
+r = walls("other", "run", *box)
 report("a box in other reaches the host for all folders only: proj's host is refused there",
        "box 200 403 403" in r.stdout and refused("other") == sorted([f"{OWN}:443", f"{NEVER}:443"]),
        r.stdout + r.stderr[-400:])
 
 r0 = walls("other", "config", "set", "apptainer.network", "none")
-r = walls("other", *box)
+r = walls("other", "run", *box)
 report("other with a network kind of its own (none): its box has no network",
        r0.returncode == 0 and "box 000 000 000" in r.stdout, r0.stderr + r.stdout + r.stderr[-400:])
-r = walls("proj", *box)
+r = walls("proj", "run", *box)
 report("proj is as before: the kind of network of another folder does not reach it",
        "box 200 200 403" in r.stdout, r.stdout + r.stderr[-400:])
 r0 = walls("third", "config", "set", "apptainer.network", "host")
-r = walls("third", *box)
+r = walls("third", "run", *box)
 report("third with a network kind of its own (host): its box has the machine's network, no relay",
        r0.returncode == 0 and "box 200 200 200" in r.stdout and refused("third") == [],
        r0.stderr + r.stdout + r.stderr[-400:])
@@ -118,7 +118,7 @@ for where, want, what in (("proj", "job 000 000 000", "a job from a box in proj 
                           ("third", "job 200 200 200", "a job from a box in third (the machine's network) has it")):
     with open(os.path.join(folders[where], "job.sh"), "w") as fh:
         fh.write(f'#!/bin/bash\necho "job {ASK}"\n')
-    r = walls(where, "--no-host-path", "--", "bash", "-c", inside)
+    r = walls(where, "run", "--no-host-path", "--", "bash", "-c", inside)
     report(what, "submitted" in r.stdout and want in r.stdout, r.stdout + r.stderr[-400:])
 
 print("RESULT:", "holds" if all(results) else "FAILS")

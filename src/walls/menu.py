@@ -1802,7 +1802,7 @@ def slurm() -> None:
 
 def allowed_now() -> None:
     """What a box started in the current folder would be told it may do."""
-    out = captured(["--dry-run"])
+    out = captured(["run", "--dry-run"])
     start = out.find("This is a walls box.")
     told = out[start if start >= 0 else 0:].split("# command:")[0].rstrip()
     _paged("\n".join(["", "What Claude is told in a box started here:" if start >= 0 else "", "",

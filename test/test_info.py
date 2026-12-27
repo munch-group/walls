@@ -74,7 +74,7 @@ def test_the_text_for_each_setting() -> None:
     plain = I.render(facts())
     assert plain.startswith("This is a walls box.\n")
     assert "The network of the machine" in section(plain, "NETWORK")
-    assert "Off: there are no Slurm commands" in section(plain, "SLURM") and "walls --slurm" in plain
+    assert "Off: there are no Slurm commands" in section(plain, "SLURM") and "walls run --slurm" in plain
     assert "own process list" in section(plain, "PROCESSES")
     assert "shared by the boxes of this folder" in plain and '"/home/u"' in plain
     assert "folders above" not in plain and "a neighbouring project is not there" in plain
@@ -105,7 +105,7 @@ def test_the_text_for_each_setting() -> None:
     assert job.startswith("This is a walls box, started for a Slurm job.\n")
     assert "this job's own, not shared" in job and "removed" not in job.split("FILES")[1].split("NETWORK")[0]
     # a job's box is pointed to nothing it does not have
-    assert "walls-limits" not in job and "slurm.enabled" not in job and "walls --slurm" not in job
+    assert "walls-limits" not in job and "slurm.enabled" not in job and "walls run --slurm" not in job
     assert "mounts.rw" not in job and "cannot submit" in section(job, "SLURM")
 
     moved = I.render(facts(folder_in_box="/work"))
@@ -259,13 +259,13 @@ def test_walls_info_prints_the_file_and_runs_nothing_of_the_box_home(env: dict, 
 
 def test_prepare_writes_them_and_a_dry_run_shows_the_text_and_writes_nothing(env: dict, monkeypatch) -> None:
     run = CliRunner().invoke
-    shown = run(walls, ["--workdir", "/work", "--dry-run", "--", "true"])
+    shown = run(walls, ["run", "--workdir", "/work", "--dry-run", "--", "true"])
     assert shown.exit_code == 0, shown.output
     assert "# what the box is told about itself (/walls/info/info.txt, and /etc/claude-code/CLAUDE.md" in shown.output
     assert "This is a walls box." in shown.output and shown.output.rstrip().endswith("walls true")
     assert not (env["home"] / ".walls/info").exists()
     assert run(walls, ["config", "set", "claude.instructions", "false", "--folder", "."]).exit_code == 0
-    shown = run(walls, ["--workdir", "/work", "--dry-run"])
+    shown = run(walls, ["run", "--workdir", "/work", "--dry-run"])
     assert "claude.instructions is off" in shown.output and ":/etc/claude-code:ro" not in shown.output
     assert run(walls, ["config", "set", "claude.instructions", "maybe", "--global"]).exit_code != 0
 
@@ -373,7 +373,7 @@ def test_a_dry_run_with_slurm_and_the_relay_writes_nothing(env: dict) -> None:
     run = CliRunner().invoke
     assert run(walls, ["config", "set", "apptainer.network", "relay", "--global"]).exit_code == 0
     assert run(walls, ["config", "add", "network.allow", "a.example:443", "--global"]).exit_code == 0
-    shown = run(walls, ["--workdir", "/work", "--slurm", "--dry-run"])
+    shown = run(walls, ["run", "--workdir", "/work", "--slurm", "--dry-run"])
     assert shown.exit_code == 0, shown.output
     assert '"a.example:443"' in shown.output and "walls-limits" in shown.output
     assert not (env["home"] / ".walls/info").exists()

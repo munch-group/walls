@@ -35,10 +35,9 @@ from: markdown-smart
 
 Every command, as `walls --help` reports it.
 
-Without a subcommand, `walls` runs [`walls run`](#walls-run): `walls`,
-`walls /data/ref` and `walls --ro /data/ref -- claude` all start a box in the
-current folder. Everything after `--` is the command to run in the box instead
-of an interactive bash.
+[`walls run`](#walls-run) starts a box in the current folder. Everything after
+its `--` is the command to run in the box instead of an interactive bash:
+`walls run --ro /data/ref -- claude`. `walls` alone prints the help.
 
 ::: {.callout-note collapse="true" title="Where settings come from"}
 Settings are kept in `~/.walls/config.toml` (or under `$WALLS_HOME`), never in

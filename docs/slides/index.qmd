@@ -112,7 +112,7 @@ The `walls` tool starts Claude Code (or any command) in a box where only the cur
 :::
 
 ```{.bash}
-alias claude="srun --pty walls -- claude"
+alias claude="srun --pty walls run -- claude"
 ```
 :::
 
@@ -166,7 +166,7 @@ srun --pty walls setup --yes # one-time setup
 **Run it:**
 
 ```bash
-srun --pty walls -- claude   # in your work folder
+srun --pty walls run -- claude   # in your work folder
 ```
 ::: {style="height: 1rem;"}
 :::
@@ -231,7 +231,7 @@ The general rule behind it, which I say out loud: after a box has worked in a fo
 
 ```bash
 cd ~/demo-project
-srun --pty walls                    # a shell in a box
+srun --pty walls run                # a shell in a box
 
 touch ../outside.txt                # Read-only file system
 ls ~/.ssh                           # not there: the home is the box's own
@@ -243,7 +243,7 @@ exit
 walls net log --summary             # on the front end: example.org was refused
 walls permissions                   # allow a host: the menu says what it risks
 
-claude                              # alias: srun --pty walls -- claude
+claude                              # alias: srun --pty walls run -- claude
 > What are you allowed to do here, and what would I run to let you reach GitHub?
 ```
 
@@ -276,7 +276,7 @@ Mounting folders in the Apptainer restricts file access.
 :::
 
 - No `~/.ssh`, no other project folders, no other users' files
-- More folders only when you add them: `walls --ro DIR`, `walls --rw DIR`
+- More folders only when you add them: `walls run --ro DIR`, `walls run --rw DIR`
 - Refuses to wall `/` or your home folder
 - The settings live in `~/.walls`, which no box ever sees
 
@@ -324,7 +324,7 @@ The last line is the point people do not expect: on a shared node, "localhost" i
 **Slurm**
 
 - Off by default: no `sbatch`, no munge socket
-- With `walls --slurm`, a broker outside the box checks every request and submits it itself
+- With `walls run --slurm`, a broker outside the box checks every request and submits it itself
 - A job runs in a box of its own, with the same wall
 - Limits per folder: 4 jobs, 15 minutes, 1 CPU, 1 GB, until you raise them
 :::
@@ -353,7 +353,7 @@ The terminal point: on many systems a program can push characters into its termi
 ## Why the box runs on a compute node
 
 ```bash
-srun --pty walls -- claude
+srun --pty walls run -- claude
 ```
 
 On a front end, a container cannot get a process list of its own. A box there could:
@@ -371,6 +371,6 @@ And the Slurm job around the box bounds its time, memory and CPUs, on a node you
 
 A private process namespace needs a fresh `/proc`, which the front ends do not allow for a user namespace and the compute nodes do. Without it the box sees the host's process table. Command lines often carry paths, user names and sometimes passwords. And the box could send signals to any process of mine, including the ones walls runs outside the box to keep it in: if it can kill the network relay or the `squeue` that counts its jobs, the limits mean little. So walls measures, at every start, that the box really has its own process namespace before it gives a limited network or Slurm access.
 
-In daily use this is one alias: `claude` in my shell is `srun ... --pty walls -- claude`.
+In daily use this is one alias: `claude` in my shell is `srun ... --pty walls run -- claude`.
 ::: -->
 

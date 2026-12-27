@@ -24,7 +24,7 @@ results = []
 
 
 def box(script):
-    r = subprocess.run([os.path.join(directory, "w"), "--no-host-path", "--", "bash", "-c", script], cwd=proj,
+    r = subprocess.run([os.path.join(directory, "w"), "run", "--no-host-path", "--", "bash", "-c", script], cwd=proj,
                        stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=1500)
     return r.returncode, r.stdout.strip(), r.stderr.strip()
 

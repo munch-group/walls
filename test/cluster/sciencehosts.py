@@ -93,7 +93,7 @@ lines = [f"https://{h}{PAGES.get(h, '/')}" for h in hosts] + [f"https://{h}/" fo
 # http_connect: what the relay answered to the request for the connection (200: passed, 403: refused)
 script = ("while read -r u; do c=$(curl -s -o /dev/null -m 60 -w '%{http_connect} %{http_code}' \"$u\"); "
           "echo \"$c $u\"; done <<'URLS'\n" + "\n".join(lines) + "\nURLS\n")
-code, out = walls("--", "bash", "-c", script)
+code, out = walls("run", "--", "bash", "-c", script)
 seen = {}
 for line in out.splitlines():
     fields = line.split(" ", 2)

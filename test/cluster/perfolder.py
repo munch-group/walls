@@ -28,7 +28,7 @@ job = ""
 
 
 def box(folder, script):
-    r = subprocess.run([os.path.join(directory, "w"), "--no-host-path", "--", "bash", "-c", script], cwd=folder,
+    r = subprocess.run([os.path.join(directory, "w"), "run", "--no-host-path", "--", "bash", "-c", script], cwd=folder,
                        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600)
     return r.returncode, r.stdout.strip(), r.stderr.strip()
 

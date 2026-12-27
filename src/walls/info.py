@@ -230,7 +230,7 @@ def render(facts: Facts) -> str:
         out.extend(_listed(f.path_alone))
     if not f.job:
         add("To give boxes another folder, the user starts the box with")
-        add("'walls --rw FOLDER' (or --ro), or runs:")
+        add("'walls run --rw FOLDER' (or --ro), or runs:")
         add("    " + _config("add mounts.rw FOLDER") + "    (or mounts.ro)")
 
     add("")
@@ -346,7 +346,7 @@ def render(facts: Facts) -> str:
             out[-1] += "."
     else:
         add("Off: there are no Slurm commands in this box. The user turns it on by")
-        add("starting the box with 'walls --slurm', or with:")
+        add("starting the box with 'walls run --slurm', or with:")
         add("    " + _config("set slurm.enabled true"))
 
     add("")

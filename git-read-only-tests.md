@@ -13,7 +13,7 @@ The other sections passed on 2026-12-23 with walls 0.4.24. Do them on a compute 
 Where each step runs:
 
 - **HOST**: a shell on the compute node, outside any box (`srun --pty bash`, without `walls`).
-- **BOX**: a shell inside a box started from that host shell (`walls`, or `walls -- bash`).
+- **BOX**: a shell inside a box started from that host shell (`walls run`, or `walls run -- bash`).
 
 Write down what each step printed. A step that does not do what it says is a finding, and so is a refusal whose text does not say why.
 
@@ -70,13 +70,13 @@ Each of these should stop before a box starts and name the reason. Undo each cha
 | 2.3 | `walls config set github.login LOGIN --global` and `walls net allow github` | *the command itself is refused*: `network.allow`, the GitHub hosts |
 | 2.4 | `walls config add network.allow ghcr.io:443 --global` | *the command itself is refused*: `ghcr.io:443` |
 | 2.5 | `walls config add network.allow 140.82.121.4:443 --global` | *the command itself is refused*: the address |
-| 2.6 | `walls --ro ~/.config` | `~/.config/gh`, where the login is kept |
+| 2.6 | `walls run --ro ~/.config` | `~/.config/gh`, where the login is kept |
 | 2.7 | `walls config add shell.env_pass GITHUB_TOKEN` | *the command itself is refused*: `GITHUB_TOKEN` |
 | 2.8 | `walls config add shell.env_pass SSL_CERT_FILE` | *the command itself is refused*: `SSL_CERT_FILE` |
 | 2.9 | `walls config set github.token_file ~/gh-token --global`, with that file at mode 0644 | `0600` |
-| 2.10 | on the front end (not in a job): `walls` | a process namespace of its own |
+| 2.10 | on the front end (not in a job): `walls run` | a process namespace of its own |
 
-For each one: `walls -- true`, then look at the message and undo the change. Where the command itself is refused nothing was written, and there is nothing to undo or start. When `github.read` is set for this folder only, 2.4 and 2.5 are not refused, because `--global` changes the other folders: they warn that boxes in this folder will not start, and are written. Undo them with `walls config remove network.allow ENTRY --global`. Undo 2.9 with `walls config unset github.token_file --global`.
+For each one: `walls run -- true`, then look at the message and undo the change. Where the command itself is refused nothing was written, and there is nothing to undo or start. When `github.read` is set for this folder only, 2.4 and 2.5 are not refused, because `--global` changes the other folders: they warn that boxes in this folder will not start, and are written. Undo them with `walls config remove network.allow ENTRY --global`. Undo 2.9 with `walls config unset github.token_file --global`.
 
 Run `walls config --help` if a subcommand name differs from these.
 
@@ -86,7 +86,7 @@ Leave `github.login` set to your login after this section.
 
 ## 3. Box: what it is given
 
-Start a box in `~/ghtest`: `walls` (it takes a few seconds longer than before, because the login is checked with GitHub first).
+Start a box in `~/ghtest`: `walls run` (it takes a few seconds longer than before, because the login is checked with GitHub first).
 
 Set the names again in every new box (and in the host shell), each with its owner:
 
@@ -308,7 +308,7 @@ On the host, for the test folder. The login must not matter, so hide it:
 ```bash
 cd ~/ghtest
 walls config set github.read public              # says that boxes can fetch code from any public repository
-GH_CONFIG_DIR=/nonexistent walls                 # starts, without asking GitHub who you are
+GH_CONFIG_DIR=/nonexistent walls run             # starts, without asking GitHub who you are
 ```
 
 In the box:
@@ -348,7 +348,7 @@ Claude Code itself should start and answer in this box as before.
 
 ```bash
 walls config set apptainer.network none
-walls -- env | grep -c SSL_CERT                  # the box starts; 0
+walls run -- env | grep -c SSL_CERT              # the box starts; 0
 walls config unset apptainer.network
 walls config unset github.read
 ```

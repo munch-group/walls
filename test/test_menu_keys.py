@@ -360,14 +360,14 @@ def test_a_text_longer_than_the_screen_is_shown_a_screen_at_a_time(at) -> None:
     m.until("q quit")
     m.send(DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, ENTER, then="q: enough")
     first = m.screen()
-    assert "cannot mount" in first and "walls --dry-run" not in first and PAUSE not in first
+    assert "cannot mount" in first and "walls run --dry-run" not in first and PAUSE not in first
     assert max(len(ln) for ln in first.splitlines() if "/" not in ln) <= 49             # folded; a path is left whole
     m.send(b"q", then=PAUSE)                                                            # enough: the rest is not said
-    assert "walls --dry-run" not in m.screen() and "q: enough" not in m.screen()        # the line of keys is taken away
+    assert "walls run --dry-run" not in m.screen() and "q: enough" not in m.screen()        # the line of keys is taken away
     m.send(ENTER, then="> Show what a box started here is allowed")
     m.send(ENTER, then="q: enough")
     m.send(ENTER, then=PAUSE)                                                           # Enter: the next part
-    assert PAUSE in m.screen() and "q: enough" not in m.screen() and "walls --dry-run" not in m.screen()
+    assert PAUSE in m.screen() and "q: enough" not in m.screen() and "walls run --dry-run" not in m.screen()
     m.send(ENTER, then="> Show what a box started here is allowed")
     m.send(b"q")
     assert m.close(nudge=False) == 0 and m.restored()

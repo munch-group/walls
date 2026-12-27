@@ -665,11 +665,11 @@ def test_resolve_tools(env):
 
 def test_cli_dry_run_with_slurm(env, monkeypatch):
     monkeypatch.chdir(env["proj"])
-    res = CliRunner().invoke(walls, ["--slurm", "--workdir", "/work", "--no-aliases", "--dry-run"])
+    res = CliRunner().invoke(walls, ["run", "--slurm", "--workdir", "/work", "--no-aliases", "--dry-run"])
     assert res.exit_code == 0, res.output
     assert "/walls/slurm/bin:ro" in res.output and "a Slurm broker would run" in res.output
     assert "slurm.account" in res.output
-    res = CliRunner().invoke(walls, ["--no-slurm", "--workdir", "/work", "--no-aliases", "--dry-run"])
+    res = CliRunner().invoke(walls, ["run", "--no-slurm", "--workdir", "/work", "--no-aliases", "--dry-run"])
     assert "/walls/slurm" not in res.output
 
 

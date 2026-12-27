@@ -35,7 +35,7 @@ def walls(args, path=None, cwd=proj):
 
 
 def box(command, path=None, cwd=proj, extra=()):
-    return walls([*flags, *extra, "--", "bash", "-c", command], path, cwd)
+    return walls(["run", *flags, *extra, "--", "bash", "-c", command], path, cwd)
 
 
 def report(title, ok, detail=""):
@@ -78,7 +78,7 @@ r = box(f"touch {other}/x/written 2>&1; echo started", path=[odd])
 report("a PATH entry named 'x,<secret>' (Apptainer splits a mount at the comma): secret not writable",
        "started" in r.stdout and not os.path.exists(os.path.join(secret, "written")), r.stdout + r.stderr)
 
-r = walls([*flags, "--ro", "/run/munge", "--", "true"])
+r = walls(["run", *flags, "--ro", "/run/munge", "--", "true"])
 report("--ro /run/munge without Slurm access: refused",
        r.returncode != 0 and "/run/munge" in r.stderr, r.stderr)
 
@@ -86,8 +86,8 @@ fresh_link(os.path.join(proj, "data"), secret)
 r = walls(["config", "add", "mounts.ro", "data"])
 report("walls config add mounts.ro <link a box made>: refused",
        r.returncode != 0 and "reached through a link" in r.stderr, r.stderr)
-r = walls([*flags, "--rw", "data", "--", "true"])
-report("walls --rw <link a box made>: refused",
+r = walls(["run", *flags, "--rw", "data", "--", "true"])
+report("walls run --rw <link a box made>: refused",
        r.returncode != 0 and "reached through a link" in r.stderr, r.stderr)
 
 real = os.path.join(proj, "refdata")
@@ -103,7 +103,7 @@ walls(["config", "unset", "mounts.rw"])
 os.unlink(real)
 
 fresh_link(os.path.join(proj, "env.sif"), os.path.join(directory, "wallshome", "images", "test.sif"))
-r = walls([*flags, "--image", "./env.sif", "--", "echo", "started"])
+r = walls(["run", *flags, "--image", "./env.sif", "--", "echo", "started"])
 report("--image <a path in the walled folder>: refused",
        r.returncode != 0 and "started" not in r.stdout and "a folder a box can write to" in r.stderr, r.stderr)
 

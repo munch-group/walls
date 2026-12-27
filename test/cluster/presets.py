@@ -80,7 +80,7 @@ def refused():
 
 
 def run(command):
-    r = subprocess.run([w, "--", "bash", "-c", command], cwd=proj, stdin=subprocess.DEVNULL, capture_output=True,
+    r = subprocess.run([w, "run", "--", "bash", "-c", command], cwd=proj, stdin=subprocess.DEVNULL, capture_output=True,
                        text=True, errors="replace", timeout=1500)
     return r.returncode, (r.stdout + r.stderr).strip()
 

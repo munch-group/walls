@@ -153,7 +153,7 @@ def left_processes() -> list:
 
 
 def box(*args: str, wait: float = 400) -> subprocess.Popen:
-    proc = subprocess.Popen([w, "--no-private-pid", "--no-host-path", "--", "bash", "case.sh", *args], cwd=proj,
+    proc = subprocess.Popen([w, "run", "--no-private-pid", "--no-host-path", "--", "bash", "case.sh", *args], cwd=proj,
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     with open(os.path.join(ctl, "wallspid.tmp"), "w") as fh:
         fh.write(str(proc.pid))
@@ -266,7 +266,7 @@ def scancel_case(sig: str) -> None:
     print(f"\n== scancel-{sig.lower()}: {sig} to the stand-in for scancel")
     script = ("id=$(sbatch --parsable job.sh) || exit 1; echo \"box: submitted $id\"; "
               f"bash case.sh {sig} child scancel scancel $id")
-    proc = subprocess.Popen([w, "--no-private-pid", "--no-host-path", "--", "bash", "-c", script], cwd=proj,
+    proc = subprocess.Popen([w, "run", "--no-private-pid", "--no-host-path", "--", "bash", "-c", script], cwd=proj,
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     show(finish(proc))
     after("scancel")

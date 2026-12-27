@@ -179,7 +179,7 @@ def test_without_an_identity_a_box_is_as_before(env: dict) -> None:
 
 
 def dry_run() -> str:
-    out = CliRunner().invoke(walls, ["--workdir", "/work", "--dry-run"])
+    out = CliRunner().invoke(walls, ["run", "--workdir", "/work", "--dry-run"])
     assert out.exit_code == 0, out.output
     return out.output
 

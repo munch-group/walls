@@ -48,7 +48,7 @@ apptainer exec --userns --contain --cleanenv --pid --ipc --no-mount bind-paths,h
   --bind $PWD:$PWD:rw --pwd $PWD --bind <extra mounts> <image>.sif bash --rcfile /walls/bashrc -i
 ```
 
-`walls --dry-run` prints the exact command for the current folder.
+`walls run --dry-run` prints the exact command for the current folder.
 
 | Option | What it does for the wall |
 |---|---|
@@ -119,7 +119,7 @@ cannot signal any on the host. This needs a host that lets a user
 namespace mount a new `/proc`. Some cluster front ends do not. There walls
 starts no box. `walls doctor` tells you which kind of host you are on.
 
-`walls --no-private-pid` starts a box that shares the host's processes. In
+`walls run --no-private-pid` starts a box that shares the host's processes. In
 such a box a program can list all host processes with their command lines
 and can signal your own. Measured on one cluster with the kernel setting
 `ptrace_scope` at 2: it could not read the environment of a host process
@@ -225,7 +225,7 @@ outlive both, and such a box can kill the guard. A walls that is stopped
 ### Slurm
 
 A box has neither the Slurm commands nor the munge socket, so it cannot
-reach Slurm. Without more, that is the whole cover. With `walls --slurm`
+reach Slurm. Without more, that is the whole cover. With `walls run --slurm`
 walls gives controlled access through a broker, because an unrestricted
 `sbatch` is a plain way out: a job runs outside any box, as you.
 
@@ -537,7 +537,7 @@ was looked at:
   to run (a shell function can take the name of any command, also one
   given by its full path), and why `walls-info` is `bash -p` with
   builtins only. What walls itself says is shown on the host by
-  `walls --dry-run`.
+  `walls run --dry-run`.
 - **An agent asking for a limit to be lifted.** The text names the host
   commands, which an agent that was talked into something can repeat to
   you. It therefore says that the commands are yours to decide, that

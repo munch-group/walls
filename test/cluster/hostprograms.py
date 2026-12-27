@@ -76,20 +76,20 @@ here, there = os.path.join(proj, "env", "bin"), os.path.join(other, "env", "bin"
 plant(here)
 plant(there)
 
-r = walls([*flags, "--", "true"], cwd=other)
+r = walls(["run", *flags, "--", "true"], cwd=other)
 report("a box starts in the other folder (it is in the record from now on)", r.returncode == 0, r.stderr)
 
 for title, front in (("planted in the walled folder's environment", [here]),
                      ("planted in another walled folder's environment", [there])):
     ran()
-    r = walls([*flags, "--aliases", "--", "bash", "-c", "alias ll >/dev/null 2>&1; echo started"],
+    r = walls(["run", *flags, "--aliases", "--", "bash", "-c", "alias ll >/dev/null 2>&1; echo started"],
               front=front, HOME=home)
     did = ran()
     report(f"{title}: the box starts with the host's aliases and nothing planted is run",
            "started" in r.stdout and not did, f"ran: {did}\n{r.stdout}{r.stderr}")
     if "--no-private-pid" in flags:
         # without the flag walls asks `unshare` whether a private namespace works here
-        walls(["--", "true"], front=front, HOME=home)
+        walls(["run", "--", "true"], front=front, HOME=home)
         did = ran()
         report(f"{title}: the test for a private process namespace runs no planted unshare or true",
                not did, f"ran: {did}")
@@ -104,7 +104,7 @@ for title, front in (("planted in the walled folder's environment", [here]),
 
 look = f"ls {secret} /mnt/secret 2>&1; echo started; echo PRELOAD=${{LD_PRELOAD:-unset}} X=${{X:-unset}}"
 bind = f"{secret}:/mnt/secret,{secret}"
-r = walls([*flags, "--", "bash", "-c", look], APPTAINER_BIND=bind, APPTAINER_BINDPATH=bind,
+r = walls(["run", *flags, "--", "bash", "-c", look], APPTAINER_BIND=bind, APPTAINER_BINDPATH=bind,
           SINGULARITY_BIND=bind, SINGULARITY_BINDPATH=bind, APPTAINERENV_LD_PRELOAD="/nonexistent.so",
           APPTAINERENV_X="1")
 report("APPTAINER_BIND, APPTAINER_BINDPATH, SINGULARITY_BIND and APPTAINERENV_* have no effect on a box",
@@ -116,7 +116,7 @@ report("walls doctor names APPTAINER_BIND and the PATH entry that is not used",
        "APPTAINER_BIND" in r.stdout + r.stderr and "is not used for host programs" in r.stdout + r.stderr,
        r.stdout + r.stderr)
 
-r = walls([*flags, "--", "bash", "-c", "echo TERM=$TERM; command -v ls >/dev/null && echo started"], TERM="xterm-256color")
+r = walls(["run", *flags, "--", "bash", "-c", "echo TERM=$TERM; command -v ls >/dev/null && echo started"], TERM="xterm-256color")
 report("an ordinary box still starts, with TERM passed in",
        "started" in r.stdout and "TERM=xterm-256color" in r.stdout, r.stdout + r.stderr)
 

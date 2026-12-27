@@ -31,7 +31,7 @@ short = "term" in sys.argv[2:]      # only the TERM and KILL cases
 w = os.path.join(directory, "w")
 proj = os.path.join(directory, "proj")
 flag = [] if private else ["--no-private-pid"]
-BOX = [w, *flag, "--no-host-path", "--", "bash", "inbox.sh"]
+BOX = [w, "run", *flag, "--no-host-path", "--", "bash", "inbox.sh"]
 
 IN_BOX = """
 cp /usr/bin/sleep ./squashfuse

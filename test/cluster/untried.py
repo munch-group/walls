@@ -10,7 +10,7 @@ started from one), changed (a mount turned into a link between ``sbatch``
 and the job's start), bind (``APPTAINER_BIND`` set when a box submits),
 comma (``shell.env_pass`` with a comma in the value), build (a definition
 that builds to its end, and ``--allow-box-file`` through a pseudo-terminal),
-srunpty (``srun --pty walls``; one short interactive job).  Test jobs: four
+srunpty (``srun --pty walls run``; one short interactive job).  Test jobs: four
 short ones, ledger numbers from 950000, account ``xy-drive``; what is left
 is cancelled by id at the end.
 """
@@ -40,7 +40,7 @@ def walls(*args, env=None, timeout=1800):
 
 
 def box(script, *options, env=None):
-    return walls("--no-host-path", *options, "--", "bash", "-c", script, env=env)
+    return walls("run", "--no-host-path", *options, "--", "bash", "-c", script, env=env)
 
 
 def report(title, ok, detail=""):
@@ -103,10 +103,10 @@ def wait_gone(job, tries=90):
 def part_pty():
     code, shown = on_pty(["bash", "-c", f"{w} --no-host-path -- bash -c 'sleep 2; echo from-the-background' & "
                                          "wait $!; echo waited=$?"])
-    report("'walls -- cmd &' from a script on a pseudo-terminal runs to its end and is not stopped",
+    report("'walls run -- cmd &' from a script on a pseudo-terminal runs to its end and is not stopped",
            "from-the-background" in shown and "waited=0" in shown, shown[-300:])
     slurm_on()
-    code, shown = on_pty([w, "--no-host-path"], typed=[b"sbatch --parsable --wrap 'echo x' | sed 's/^/job=/'; squeue --me -h | wc -l | sed 's/^/lines=/'\n",
+    code, shown = on_pty([w, "run", "--no-host-path"], typed=[b"sbatch --parsable --wrap 'echo x' | sed 's/^/job=/'; squeue --me -h | wc -l | sed 's/^/lines=/'\n",
                                                       b"exit\n"], seconds=240)
     report("a box with Slurm access started from a pseudo-terminal: sbatch and squeue answer, exit ends it",
            code == 0 and "job=" in shown and "lines=" in shown, shown[-400:])
@@ -200,7 +200,7 @@ def part_build():
 
 
 def part_srunpty():
-    code, shown = on_pty(["srun", "-A", "xy-drive", "-t", "5", "--mem", "4g", "--pty", w, "--no-host-path"],
+    code, shown = on_pty(["srun", "-A", "xy-drive", "-t", "5", "--mem", "4g", "--pty", w, "run", "--no-host-path"],
                          typed=[b"echo node=$(hostname -s) marker-$((6*7)); tty\n", b"exit\n"], seconds=600)
     report("srun --pty walls from the front end: prompt, a typed command, a terminal in the box, exit",
            code == 0 and "marker-42" in shown and "not a tty" not in shown, shown[-400:])

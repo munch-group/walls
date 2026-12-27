@@ -58,7 +58,7 @@ def main(folder: str) -> int:
         (proj / name).unlink(missing_ok=True)
 
     box = subprocess.run(["srun", "-A", ACCOUNT, "-t", "10", "--mem", "4g", "-c", "1", "--chdir", str(proj),
-                          str(area / "w"), "--", "bash", "inbox.sh"],
+                          str(area / "w"), "run", "--", "bash", "inbox.sh"],
                          capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL,
                          env={**os.environ, "PYTHON": os.environ.get("PYTHON", sys.executable)})
     print("box:", box.returncode, box.stdout.strip()[-200:], box.stderr.strip()[-400:])

@@ -33,7 +33,7 @@ def walls(args, path=(), cwd=proj):
 
 
 def box(command, path=()):
-    return walls([*flags, "--", "bash", "-c", command], path)
+    return walls(["run", *flags, "--", "bash", "-c", command], path)
 
 
 def report(title, ok, detail=""):

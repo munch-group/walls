@@ -7,10 +7,9 @@ from: markdown-smart
 
 Every command, as `walls --help` reports it.
 
-Without a subcommand, `walls` runs [`walls run`](#walls-run): `walls`,
-`walls /data/ref` and `walls --ro /data/ref -- claude` all start a box in the
-current folder. Everything after `--` is the command to run in the box instead
-of an interactive bash.
+[`walls run`](#walls-run) starts a box in the current folder. Everything after
+its `--` is the command to run in the box instead of an interactive bash:
+`walls run --ro /data/ref -- claude`. `walls` alone prints the help.
 
 ::: {.callout-note collapse="true" title="Where settings come from"}
 Settings are kept in `~/.walls/config.toml` (or under `$WALLS_HOME`), never in
@@ -29,14 +28,15 @@ walls [OPTIONS] COMMAND [ARGS]...
 
 Wall in Claude Code (or anything else) to the current folder.
 
-Run `walls` in a project folder to start a bash shell in an Apptainer box
+`walls run` in a project folder starts a bash shell in an Apptainer box
 where only that folder is writable (at its own path). Start `claude` there.
 
 ```text
 First time:   walls setup
-Every time:   cd my-project && walls
-Run a tool:   walls -- claude
-More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
+Every time:   cd my-project && walls run
+Run a tool:   walls run -- claude
+More access:  walls run --ro /data/ref
+To keep it:   walls config add mounts.ro /data/ref
 ```
 
 | Option | |
@@ -47,18 +47,18 @@ More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
 |---|---|
 | [`walls claude`](#walls-claude) | Install or update Claude Code in the shared box home. |
 | [`walls config`](#walls-config) | Show and change settings in \~/.walls/config.toml. |
-| [`walls doctor`](#walls-doctor) | Check the runtime, image, box home folder and the current folder. |
-| [`walls fetch`](#walls-fetch) | Bring what the remote has of BRANCH to a walled repository without running git in it. |
+| [`walls doctor`](#walls-doctor) | Check the runtime, image, box home and current folder. |
+| [`walls fetch`](#walls-fetch) | Bring BRANCH of the remote to a walled repository. |
 | [`walls home`](#walls-home) | The box homes of your folders: list them, or remove one. |
 | [`walls image`](#walls-image) | Download, build, list and select .sif images. |
-| [`walls job-run`](#walls-job-run) | Run a job submitted from a box (called by the job itself, not by hand). |
-| [`walls moved`](#walls-moved) | Tell walls that a walled folder was moved or renamed: OLD is where it was, NEW where it... |
-| [`walls net`](#walls-net) | Choose which hosts boxes reach, and see what they were refused. |
+| [`walls job-run`](#walls-job-run) | Run a job submitted from a box (the job itself calls this). |
+| [`walls moved`](#walls-moved) | Tell walls that a walled folder was moved or renamed. |
+| [`walls net`](#walls-net) | Choose which hosts boxes reach; see what they were refused. |
 | [`walls permissions`](#walls-permissions) | Change what a box is permitted, in lists to move in and tick. |
 | [`walls prune`](#walls-prune) | Delete what walls keeps for folders that no longer exist. |
 | [`walls push`](#walls-push) | Push BRANCH of a walled repository without running git in it. |
-| [`walls run`](#walls-run) | Start a box in the current folder: `walls [DIRS...] [-- CMD...]`. |
-| [`walls setup`](#walls-setup) | One-time setup: folders, config file, network, default image and Claude Code. |
+| [`walls run`](#walls-run) | Start a box in the current folder: a shell, or a command. |
+| [`walls setup`](#walls-setup) | One-time setup: folders, settings, network, image, Claude. |
 | [`walls slurm`](#walls-slurm) | Look at the jobs that boxes have submitted to Slurm. |
 
 ### `walls claude` {#walls-claude}
@@ -175,10 +175,10 @@ Changes apply to the current folder only (--folder DIR for another one); add --g
 | [`walls config get`](#walls-config-get) | Print the effective value of KEY. |
 | [`walls config path`](#walls-config-path) | Print the path of the config file. |
 | [`walls config remove`](#walls-config-remove) | Remove VALUES from the list KEY. |
-| [`walls config set`](#walls-config-set) | Set KEY to VALUES (lists take several values and replace the list). |
-| [`walls config show`](#walls-config-show) | Show the current folder's own settings, the config file or the effective settings. |
+| [`walls config set`](#walls-config-set) | Set KEY to VALUES (for a list, they replace what it holds). |
+| [`walls config show`](#walls-config-show) | Show the settings: the folder's own, all, or those in effect. |
 | [`walls config unset`](#walls-config-unset) | Remove KEY, so the inherited value applies again. |
-| [`walls config walled`](#walls-config-walled) | List what walls has let boxes write: walled folders and read-write mounts. |
+| [`walls config walled`](#walls-config-walled) | List the walled folders and read-write mounts of boxes. |
 
 #### `walls config add` {#walls-config-add}
 
@@ -258,7 +258,7 @@ Takes `KEY` and `VALUES...`.
 walls config set [OPTIONS] KEY [VALUES]...
 ```
 
-Set KEY to VALUES (lists take several values and replace the list).
+Set KEY to VALUES (for a list, they replace what it holds).
 
 ```text
 Examples:
@@ -281,7 +281,7 @@ Takes `KEY` and `[VALUES]...`.
 walls config show [OPTIONS]
 ```
 
-Show the current folder's own settings, the config file or the effective settings.
+Show the settings: the folder's own, all, or those in effect.
 
 | Option | |
 |---|---|
@@ -310,7 +310,7 @@ Takes `KEY`.
 walls config walled [OPTIONS]
 ```
 
-List what walls has let boxes write: walled folders and read-write mounts.
+List the walled folders and read-write mounts of boxes.
 
 walls records every folder it walls and every read-write mount it gives.
 A program, a PATH folder or a mount in one of these places is treated as
@@ -331,7 +331,7 @@ afterwards.
 walls doctor [OPTIONS]
 ```
 
-Check the runtime, image, box home folder and the current folder.
+Check the runtime, image, box home and current folder.
 
 ### `walls fetch` {#walls-fetch}
 
@@ -339,7 +339,7 @@ Check the runtime, image, box home folder and the current folder.
 walls fetch [OPTIONS] [BRANCH]
 ```
 
-Bring what the remote has of BRANCH to a walled repository without running git in it.
+Bring BRANCH of the remote to a walled repository.
 
 A box can write .git/config and .git/hooks of the repository in the
 walled folder, and 'git fetch' or 'git pull' on the host would run what
@@ -380,7 +380,7 @@ the folder wrote into their home.
 | Subcommand | |
 |---|---|
 | [`walls home list`](#walls-home-list) | List the box homes, with the folder each belongs to and its size. |
-| [`walls home remove`](#walls-home-remove) | Delete the box home of a folder: of DIR (default: the current folder), or by a NAME of... |
+| [`walls home remove`](#walls-home-remove) | Delete the box home of a folder. |
 
 #### `walls home list` {#walls-home-list}
 
@@ -396,7 +396,9 @@ List the box homes, with the folder each belongs to and its size.
 walls home remove [OPTIONS] [DIR|NAME]
 ```
 
-Delete the box home of a folder: of DIR (default: the current folder), or by a NAME of 'walls home list'.
+Delete the box home of a folder.
+
+The folder is DIR (default: the current one), or a NAME of 'walls home list'.
 
 Everything in it is deleted: Claude Code as installed for the folder,
 its login and its conversations there. The folder itself is not
@@ -514,7 +516,7 @@ Takes `NAME`.
 walls job-run [OPTIONS] SPEC_DIR
 ```
 
-Run a job submitted from a box (called by the job itself, not by hand).
+Run a job submitted from a box (the job itself calls this).
 
 Takes `SPEC_DIR`.
 
@@ -524,7 +526,9 @@ Takes `SPEC_DIR`.
 walls moved [OPTIONS] [OLD] [NEW]
 ```
 
-Tell walls that a walled folder was moved or renamed: OLD is where it was, NEW where it is now.
+Tell walls that a walled folder was moved or renamed.
+
+OLD is where it was, NEW where it is now.
 
 walls keeps what belongs to a folder by the folder's path: its
 permissions (walls permissions, walls config, walls net), its box home
@@ -553,7 +557,7 @@ Takes `[OLD]` and `[NEW]`.
 walls net [OPTIONS] COMMAND [ARGS]...
 ```
 
-Choose which hosts boxes reach, and see what they were refused.
+Choose which hosts boxes reach; see what they were refused.
 
 With apptainer.network = relay a box reaches only the hosts of the
 list network.allow. 'walls net allow python' adds a preset of hosts
@@ -754,15 +758,17 @@ Takes `[BRANCH]` and `[COMMIT]`.
 ### `walls run` {#walls-run}
 
 ```console
-walls run [OPTIONS] [RO_DIRS]...
+walls run [OPTIONS] [-- COMMAND [ARGS]...]
 ```
 
-Start a box in the current folder: `walls [DIRS...] [-- CMD...]`.
+Start a box in the current folder: a shell, or a command.
 
-DIRS are extra folders mounted read-only at their real paths. Anything
-after `--` is run in the box instead of an interactive bash.
+Anything after `--` is run in the box instead of an interactive bash.
 
-Takes `[RO_DIRS]...`.
+```text
+A shell:      walls run
+Claude Code:  walls run -- claude
+```
 
 | Option | |
 |---|---|
@@ -782,7 +788,7 @@ Takes `[RO_DIRS]...`.
 walls setup [OPTIONS]
 ```
 
-One-time setup: folders, config file, network, default image and Claude Code.
+One-time setup: folders, settings, network, image, Claude.
 
 Everything is kept in \~/.walls (or \$WALLS_HOME).  If an earlier walls
 version left files elsewhere, setup offers to move them there.
@@ -835,7 +841,7 @@ walls slurm [OPTIONS] COMMAND [ARGS]...
 Look at the jobs that boxes have submitted to Slurm.
 
 These commands are for the host: a box cannot run them. Slurm access
-itself is turned on with 'walls --slurm' or 'walls config set
+itself is turned on with 'walls run --slurm' or 'walls config set
 slurm.enabled true', and its limits are the slurm.\* settings.
 
 | Subcommand | |

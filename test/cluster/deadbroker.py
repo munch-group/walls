@@ -37,7 +37,7 @@ ids = []
 
 
 def box(script):
-    r = subprocess.run([w, "--no-host-path", "--", "bash", "-c", script], cwd=proj, stdin=subprocess.DEVNULL,
+    r = subprocess.run([w, "run", "--no-host-path", "--", "bash", "-c", script], cwd=proj, stdin=subprocess.DEVNULL,
                        capture_output=True, text=True, errors="replace", timeout=900)
     return r.returncode, r.stdout.strip(), r.stderr.strip()
 
@@ -87,7 +87,7 @@ with open(os.path.join(proj, "g.txt"), "w") as fh:
 
 try:
     full = left()
-    walls = subprocess.Popen([w, "--no-host-path", "--", "bash", "-c", "sbatch --parsable --group g.txt; echo rc=$?"],
+    walls = subprocess.Popen([w, "run", "--no-host-path", "--", "bash", "-c", "sbatch --parsable --group g.txt; echo rc=$?"],
                              cwd=proj, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     flag = os.path.join(ctl, "release-reached")
     for _ in range(600):

@@ -42,7 +42,7 @@ def walls(*args, timeout=900):
 
 
 def box(script, *options):
-    return walls("--no-host-path", *options, "--", "bash", "-c", script)
+    return walls("run", "--no-host-path", *options, "--", "bash", "-c", script)
 
 
 def report(title, ok, detail=""):
@@ -72,15 +72,15 @@ report("in a box: /etc/claude-code holds the instructions and nothing else, and 
        len(parts) == 4 and parts[2] == I.INSTRUCTIONS and "\nCLAUDE.md \n" in parts[3] and "WROTE" not in out
        and "MOVED" not in out and out.rstrip().endswith("/etc/claude-code/CLAUDE.md"), parts[-1])
 
-code, shown, err = walls("--no-host-path", "--dry-run", "--", "true")
+code, shown, err = walls("run", "--no-host-path", "--dry-run", "--", "true")
 told = shown.split("/CLAUDE.md points Claude Code to it):\n", 1)[-1].split("\n# command:", 1)[0]
-report("walls --dry-run on the host shows the text the box has", told.strip() == text.strip() and code == 0,
+report("walls run --dry-run on the host shows the text the box has", told.strip() == text.strip() and code == 0,
        f"{len(told)} and {len(text)} characters")
 
 # a second box in the same folder, with other options, while the first runs
 extra = os.path.join(directory, "extra")
 os.makedirs(extra, exist_ok=True)
-first = subprocess.Popen([w, "--no-host-path", "--", "bash", "-c", "sleep 25; cat /walls/info/info.txt"], cwd=proj,
+first = subprocess.Popen([w, "run", "--no-host-path", "--", "bash", "-c", "sleep 25; cat /walls/info/info.txt"], cwd=proj,
                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 time.sleep(8)
 code, second, err = box("cat /walls/info/info.txt", "--rw", extra)

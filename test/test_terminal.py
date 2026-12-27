@@ -112,7 +112,7 @@ def test_the_box_gets_a_terminal_of_its_own(tmp_path):
 
 
 def test_the_same_with_output_redirected(tmp_path):
-    """`walls -- cmd > file`: the box still cannot reach our terminal through /dev/tty."""
+    """`walls run -- cmd > file`: the box still cannot reach our terminal through /dev/tty."""
     rc, shown = on_a_terminal(tmp_path, BOX, stdout=tmp_path / "out.txt")
     assert rc == 0, shown
     outer = shown.split("OUTER ")[1].split()[0]
@@ -159,7 +159,7 @@ def test_ctrl_c_interrupts_the_program_in_the_box(tmp_path):
 
 
 def test_keys_reach_a_program_that_reads_dev_tty_while_input_is_piped(tmp_path):
-    """`x | walls -- less`: the keyboard is passed to the box's terminal."""
+    """`x | walls run -- less`: the keyboard is passed to the box's terminal."""
     box = ("import os, sys\n"
            "sys.stderr.write('PIPED ' + sys.stdin.read() + '\\n')\n"
            "tty = open('/dev/tty')\n"

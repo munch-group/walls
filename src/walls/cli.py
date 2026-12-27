@@ -158,24 +158,16 @@ def _setup_migrate(yes: bool) -> None:
 
 
 class WallsGroup(click.Group):
-    """A group that runs ``walls run`` when no subcommand is given.
+    """The group ``walls``: its help without arguments, and what stands after the ``--`` of ``walls run``.
 
-    ``walls``, ``walls /some/dir`` and ``walls --ro /x -- claude`` are all
-    treated as ``walls run ...``.  Everything after ``--`` is the command to
-    run in the box.
+    Everything after that ``--`` is the command to run in the box.
     """
 
-    _GROUP_OPTS = {"--help", "-h", "--version"}
-
     def parse_args(self, ctx: click.Context, args: List[str]) -> List[str]:
-        # Route to `run` when there are no args, or the first is an option or
-        # an existing path; anything else is (maybe a mistyped) subcommand.
-        if not args or (
-            args[0] not in self.commands
-            and args[0] not in self._GROUP_OPTS
-            and (args[0].startswith("-") or os.path.exists(args[0]))
-        ):
-            args = ["run", *args]
+        if not args:
+            args = ["--help"]
+        if args[0] == "--":         # click would drop it, and take 'claude' after it for the command of that name
+            raise click.UsageError("A box is started with 'walls run': walls run -- COMMAND", ctx)
         if args[0] == "run" and "--" in args:
             i = args.index("--")
             ctx.meta["walls.command"] = args[i + 1:]
@@ -188,14 +180,15 @@ class WallsGroup(click.Group):
 def walls() -> None:
     """Wall in Claude Code (or anything else) to the current folder.
 
-    Run `walls` in a project folder to start a bash shell in an Apptainer box
+    `walls run` in a project folder starts a bash shell in an Apptainer box
     where only that folder is writable (at its own path). Start `claude` there.
 
     \b
     First time:   walls setup
-    Every time:   cd my-project && walls
-    Run a tool:   walls -- claude
-    More access:  walls --ro /data/ref    (or: walls config add mounts.ro /data/ref)
+    Every time:   cd my-project && walls run
+    Run a tool:   walls run -- claude
+    More access:  walls run --ro /data/ref
+    To keep it:   walls config add mounts.ro /data/ref
     """
 
 
@@ -203,8 +196,8 @@ def walls() -> None:
 # run
 # --------------------------------------------------------------------------
 
-@walls.command(context_settings={"help_option_names": ["-h", "--help"]})
-@click.argument("ro_dirs", nargs=-1, type=click.Path(exists=True, file_okay=False))
+@walls.command(context_settings={"help_option_names": ["-h", "--help"]},
+               options_metavar="[OPTIONS] [-- COMMAND [ARGS]...]")
 @click.option("--ro", "ro", multiple=True, type=click.Path(exists=True, file_okay=False),
               help="Extra folder to mount read-only (repeatable).")
 @click.option("--rw", "rw", multiple=True, type=click.Path(exists=True, file_okay=False),
@@ -220,14 +213,17 @@ def walls() -> None:
               help="Give the box controlled access to Slurm, or none (default: slurm.enabled).")
 @click.option("--dry-run", is_flag=True, help="Print the apptainer command and rcfile; start nothing.")
 @click.pass_context
-def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Sequence[str],
+def run(ctx: click.Context, ro: Sequence[str], rw: Sequence[str],
         image: Optional[str], aliases: Optional[bool], host_path: Optional[bool],
         private_pid: Optional[bool], workdir: Optional[str], slurm: Optional[bool],
         dry_run: bool) -> None:
-    """Start a box in the current folder: `walls [DIRS...] [-- CMD...]`.
+    """Start a box in the current folder: a shell, or a command.
 
-    DIRS are extra folders mounted read-only at their real paths. Anything
-    after `--` is run in the box instead of an interactive bash.
+    Anything after `--` is run in the box instead of an interactive bash.
+
+    \b
+    A shell:      walls run
+    Claude Code:  walls run -- claude
     """
     cwd = Path.cwd()
     cfg = _cfg(cwd)
@@ -263,7 +259,7 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
         kw.setdefault("command", command)
         kw.setdefault("identity", who.text)
         kw.setdefault("apptainer", "apptainer" if dry_run else None)
-        return build_command(build_cfg, cwd, [*ro_dirs, *ro], rw, kw.pop("command"), image, **kw)
+        return build_command(build_cfg, cwd, ro, rw, kw.pop("command"), image, **kw)
 
     if not dry_run:
         _claude_for_this_folder(cfg, command, private_pid)
@@ -328,7 +324,7 @@ def run(ctx: click.Context, ro_dirs: Sequence[str], ro: Sequence[str], rw: Seque
         if msg == NO_PRIVATE_PID and broker is not None:
             msg += (" With Slurm access on, a box that shares the host's processes also needs "
                     "'walls config set slurm.allow_shared_pid true', or start it with "
-                    "'walls --no-slurm'.")
+                    "'walls run --no-slurm'.")
         _fail(msg)
 
 
@@ -404,7 +400,7 @@ def _first_time_told(launch) -> bool:
 @walls.command("job-run", hidden=True)
 @click.argument("spec_dir")
 def job_run(spec_dir: str) -> None:
-    """Run a job submitted from a box (called by the job itself, not by hand)."""
+    """Run a job submitted from a box (the job itself calls this)."""
     from . import broker as B
 
     try:
@@ -422,7 +418,7 @@ def slurm_group() -> None:
     """Look at the jobs that boxes have submitted to Slurm.
 
     These commands are for the host: a box cannot run them. Slurm access
-    itself is turned on with 'walls --slurm' or 'walls config set
+    itself is turned on with 'walls run --slurm' or 'walls config set
     slurm.enabled true', and its limits are the slurm.* settings.
     """
 
@@ -516,7 +512,7 @@ def slurm_log(count: int, refused: bool) -> None:
 
 @walls.group("net")
 def net_group() -> None:
-    """Choose which hosts boxes reach, and see what they were refused.
+    """Choose which hosts boxes reach; see what they were refused.
 
     With apptainer.network = relay a box reaches only the hosts of the
     list network.allow. 'walls net allow python' adds a preset of hosts
@@ -1007,7 +1003,7 @@ def push_command(branch: Optional[str], commit: Optional[str], setup_url: Option
 @click.option("--folder", metavar="DIR", default=".", help="The walled folder (default: the current folder).")
 @click.pass_context
 def pull_command(ctx: click.Context, branch: Optional[str], every: bool, folder: str) -> None:
-    """The earlier name of 'walls fetch' (versions 0.4.20 and 0.4.21): it does the same."""
+    """The earlier name of 'walls fetch'; it does the same."""
     click.echo("'walls pull' is called 'walls fetch' now: it fetches, and the merge is made in the box.", err=True)
     ctx.invoke(fetch_command, branch=branch, every=every, folder=folder)
 
@@ -1018,7 +1014,7 @@ def pull_command(ctx: click.Context, branch: Optional[str], every: bool, folder:
               help="Every branch of the repository instead of one: those that are at a commit the folder lacks.")
 @click.option("--folder", metavar="DIR", default=".", help="The walled folder (default: the current folder).")
 def fetch_command(branch: Optional[str], every: bool, folder: str) -> None:
-    """Bring what the remote has of BRANCH to a walled repository without running git in it.
+    """Bring BRANCH of the remote to a walled repository.
 
     A box can write .git/config and .git/hooks of the repository in the
     walled folder, and 'git fetch' or 'git pull' on the host would run what
@@ -1161,11 +1157,11 @@ def _admin_cfg(private_pid: Optional[bool]) -> C.Config:
 
 
 def _fail_box(exc: LaunchError, command: str) -> None:
-    """Fail with *exc*, naming *command* where the advice names plain ``walls``."""
+    """Fail with *exc*, naming *command* where the advice names ``walls run``."""
     msg = str(exc)
     if msg in (NO_PRIVATE_PID, NO_PRIVATE_PID_RELAY, RELAY_SHARED_PID):
-        msg = (msg.replace("'srun --pty walls'", f"'srun --pty {command}'")
-                  .replace("'walls --no-private-pid'", f"'{command} --no-private-pid'"))
+        msg = (msg.replace("'srun --pty walls run'", f"'srun --pty {command}'")
+                  .replace("'walls run --no-private-pid'", f"'{command} --no-private-pid'"))
     _fail(msg)
 
 
@@ -1434,7 +1430,7 @@ def _setup_network(new: bool, flag: Optional[str], yes: bool, ask: bool = True) 
                    "no GitHub.\n"
                    + ("  3. No limits: Claude reaches everything you reach from this machine, also programs of "
                       "yours\n     that listen on it (a Jupyter server, for example). This is how it is now.\n"
-                      "With 1 or 2, start walls on a compute node from then on (srun --pty walls)."
+                      "With 1 or 2, start walls on a compute node from then on (srun --pty walls run)."
                       if not new else ""))
         valid = ["1", "2"] + ([] if new else ["3"])
         answer = click.prompt("Choose", type=click.Choice(valid), default="2" if new else "3", show_choices=True)
@@ -1491,7 +1487,7 @@ def _setup_network(new: bool, flag: Optional[str], yes: bool, ask: bool = True) 
 @_PRIVATE_PID_OPTION
 def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], own_home: Optional[bool],
           alias: Optional[bool], git_guard: Optional[bool], private_pid: Optional[bool]) -> None:
-    """One-time setup: folders, config file, network, default image and Claude Code.
+    """One-time setup: folders, settings, network, image, Claude.
 
     Everything is kept in ~/.walls (or $WALLS_HOME).  If an earlier walls
     version left files elsewhere, setup offers to move them there.
@@ -1562,7 +1558,7 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], ow
                    "another with 'walls image use NAME --global' (see 'walls image list').")
 
     if not no_claude and cfg["paths"]["own_home"]:
-        click.echo("Claude Code is installed for each folder at its first start there: 'walls -- claude' in the "
+        click.echo("Claude Code is installed for each folder at its first start there: 'walls run -- claude' in the "
                    "folder asks. (Or 'walls claude install' in the folder.)")
     elif not no_claude and not P.claude_installed(cfg):
         if not img.exists():
@@ -1586,7 +1582,7 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], ow
                 _fail_box(exc, "walls setup")
             if rc != 0:
                 _fail("Claude Code installation failed")
-    start = "claude" if typed else ("srun --pty " if shutil.which("srun") else "") + "walls -- claude"
+    start = "claude" if typed else ("srun --pty " if shutil.which("srun") else "") + "walls run -- claude"
     click.echo("\nDone.\n"
                f"Start Claude in a project:   cd your-project\n"
                f"                             {start}\n"
@@ -1595,7 +1591,7 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], ow
 
 @walls.command()
 def doctor() -> None:
-    """Check the runtime, image, box home folder and the current folder."""
+    """Check the runtime, image, box home and current folder."""
     cfg = _cfg(Path.cwd())
     bad = 0
     for ok, msg in P.doctor(cfg, Path.cwd()):
@@ -2034,7 +2030,7 @@ def config_path_cmd() -> None:
 @click.option("--folder", is_flag=False, flag_value=".", metavar="DIR", help="Show the settings of the folder DIR instead of the current folder.")
 @click.option("--effective", is_flag=True, help="Show the merged settings (defaults, global, folder).")
 def config_show(global_: bool, folder: Optional[str], effective: bool) -> None:
-    """Show the current folder's own settings, the config file or the effective settings."""
+    """Show the settings: the folder's own, all, or those in effect."""
     raw = _load_raw()
     target = _scope(global_, folder)
     caps = "\n".join(f"# slurm.{k} is {v} for all folders together ({src})"
@@ -2109,7 +2105,7 @@ def _edit(fn, folder: Optional[str], *args) -> object:
 @click.option("--empty", is_flag=True, help="Set a list to no entries, in place of VALUES.")
 @_scope_options
 def config_set(key: str, values: Sequence[str], empty: bool, global_: bool, folder: Optional[str]) -> None:
-    """Set KEY to VALUES (lists take several values and replace the list).
+    """Set KEY to VALUES (for a list, they replace what it holds).
 
     \b
     Examples:
@@ -2456,7 +2452,9 @@ def home_list() -> None:
 @click.argument("which", required=False, metavar="[DIR|NAME]")
 @click.option("--yes", "-y", is_flag=True, help="Do not ask.")
 def home_remove(which: Optional[str], yes: bool) -> None:
-    """Delete the box home of a folder: of DIR (default: the current folder), or by a NAME of 'walls home list'.
+    """Delete the box home of a folder.
+
+    The folder is DIR (default: the current one), or a NAME of 'walls home list'.
 
     Everything in it is deleted: Claude Code as installed for the folder,
     its login and its conversations there. The folder itself is not
@@ -2503,7 +2501,9 @@ def home_remove(which: Optional[str], yes: bool) -> None:
                    "name, nothing is deleted) and replace its settings.")
 @click.option("--yes", "-y", is_flag=True, help="Do not ask.")
 def moved(old: Optional[str], new: Optional[str], replace: bool, yes: bool) -> None:
-    """Tell walls that a walled folder was moved or renamed: OLD is where it was, NEW where it is now.
+    """Tell walls that a walled folder was moved or renamed.
+
+    OLD is where it was, NEW where it is now.
 
     walls keeps what belongs to a folder by the folder's path: its
     permissions (walls permissions, walls config, walls net), its box home
@@ -2594,7 +2594,7 @@ def moved(old: Optional[str], new: Optional[str], replace: bool, yes: bool) -> N
 @click.option("--drop", "drop", metavar="DIR", multiple=True,
               help="Take DIR out of the record (it is not put back unless it is walled again).")
 def config_walled(drop: Sequence[str]) -> None:
-    """List what walls has let boxes write: walled folders and read-write mounts.
+    """List the walled folders and read-write mounts of boxes.
 
     walls records every folder it walls and every read-write mount it gives.
     A program, a PATH folder or a mount in one of these places is treated as

@@ -65,8 +65,8 @@ def test_the_function_knows_where_it_is_run(home: Path, tmp_path: Path) -> None:
 
     front = typed()
     assert front.startswith("srun -t 08:00:00 --mem-per-cpu 4g -A proj-1 -J claude-tmp-20")
-    assert front.endswith("--pty walls -- claude --continue a b")
-    assert typed(SLURM_JOB_ID="7") == "walls -- claude --continue a b"            # in a job: a box, no second job
+    assert front.endswith("--pty walls run -- claude --continue a b")
+    assert typed(SLURM_JOB_ID="7") == "walls run -- claude --continue a b"            # in a job: a box, no second job
     assert typed(WALLS_BOX="1", SLURM_JOB_ID="7") == "claude --continue a b"      # in a box: the box's own
 
 
@@ -96,9 +96,9 @@ def test_options_for_srun_stand_before_two_dashes(home: Path, tmp_path: Path, ty
 
     said = re.sub(r"-J\|claude-tmp-[0-9:-]+", "{J}", run().stdout)
     tail = f"|{claude}" if claude else ""
-    assert said == f"srun|-t|7-00:00:00|{srun}|--pty|walls|--|claude{tail}"
+    assert said == f"srun|-t|7-00:00:00|{srun}|--pty|walls|run|--|claude{tail}"
     in_job = run(SLURM_JOB_ID="7")
-    assert in_job.stdout == f"walls|--|claude{tail}"
+    assert in_job.stdout == f"walls|run|--|claude{tail}"
     assert ("not used" in in_job.stderr) == (typed.startswith("-") and " --" in typed and not typed.startswith("-- "))
     in_box = run(WALLS_BOX="1").stdout.split("|")
     assert in_box[0] == "claude" and ("--" in in_box) == ("-- " in typed + " " and "'fix" not in typed)
@@ -109,7 +109,7 @@ def test_a_person_is_asked_with_no_as_the_default_and_for_the_job(home: Path, mo
     out = setup(monkeypatch, input="\n", terminal=True)
     assert "These lines would be added:" in out.output and "claude() {" in out.output and "Add them to" in out.output
     assert "Not added. To add it later: walls setup --alias" in out.output and not rc.exists()
-    assert "walls -- claude" in out.output.split("Done.")[1]
+    assert "walls run -- claude" in out.output.split("Done.")[1]
     # yes, then a time Slurm would not take: all three are asked once more
     out = setup(monkeypatch, input="y\n$(reboot)\n\n\n12:00:00\n16G\nmy-project\n", terminal=True)
     assert "is not a time as Slurm writes it" in out.output and "reboot" not in rc.read_text()
@@ -131,7 +131,7 @@ def test_where_it_is_not_added(home: Path, monkeypatch) -> None:
     monkeypatch.setenv("WALLS_BOX", "1")                                         # in a box
     assert setup(monkeypatch, "--yes").exit_code == 0 and not rc.exists()
     monkeypatch.delenv("WALLS_BOX")
-    rc.write_text("alias claude='srun --pty walls -- claude'\n")                 # an alias of the person's own
+    rc.write_text("alias claude='srun --pty walls run -- claude'\n")                 # an alias of the person's own
     out = setup(monkeypatch, "--yes")
     assert "has an alias 'claude' of your own" in out.output and A.BEGIN not in rc.read_text()
     rc.unlink()

@@ -43,10 +43,10 @@ if not os.path.isdir(copy):
     shutil.copytree(src, copy, ignore=shutil.ignore_patterns("__pycache__"))
 box = [*flags, "--", "echo", "started"]
 
-r = run([w, *box], cwd=other)
+r = run([w, "run", *box], cwd=other)
 report("walls installed outside starts a box in B (B is in the record from now on)",
        "started" in r.stdout, r.stderr)
-r = run([w, *box])
+r = run([w, "run", *box])
 report("walls installed outside starts a box in A", "started" in r.stdout, r.stderr)
 
 r = run([python, "-P", "-m", "walls", *box], PYTHONPATH=copy)
@@ -56,7 +56,7 @@ report("walls from B's environment, started in A: refused",
 r = run([python, "-P", "-m", "walls", "--version"], PYTHONPATH=copy)
 report("... while a command that starts no box still runs from there", r.returncode == 0, r.stderr)
 
-r = run([w, "--rw", src, *box])
+r = run([w, "run", "--rw", src, *box])
 report("a read-write mount of walls' own source folder: refused",
        r.returncode != 0 and "started" not in r.stdout, r.stdout + r.stderr)
 

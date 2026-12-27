@@ -221,7 +221,7 @@ def resolve_tools(cfg: Config) -> Dict[str, str]:
             raise LaunchError(
                 f"Slurm access is on (slurm.enabled) but {path} was not found. If Slurm is installed "
                 "elsewhere, set it with 'walls config set slurm.bin_dir DIR --global'; "
-                "to start a box without Slurm access, use 'walls --no-slurm'.")
+                "to start a box without Slurm access, use 'walls run --no-slurm'.")
         tools[name] = os.path.realpath(path)
     return tools
 
@@ -266,7 +266,7 @@ def check_safe(launch: Launch, tools: Dict[str, str], apptainer: str, cfg: Optio
                 f"Slurm access is on (slurm.enabled), but {what} ({path}) is inside or reached through {place}, "
                 "which a box can write to. A job submitted from the box runs that program outside any "
                 "box, so this would let the box out. Start the box without Slurm access "
-                "('walls --no-slurm'), or use a walls that is installed outside this folder.")
+                "('walls run --no-slurm'), or use a walls that is installed outside this folder.")
         for w in writable:
             # either way round: a writable folder inside an installation changes it too
             if path and (_is_within(path, w) or (w != str(launch.cwd) and _is_within(w, path) and
@@ -275,20 +275,20 @@ def check_safe(launch: Launch, tools: Dict[str, str], apptainer: str, cfg: Optio
                     f"Slurm access is on (slurm.enabled), but {what} ({path}) is inside or around {w}, which the "
                     "box can write to. A job submitted from the box runs that program outside any box, "
                     "so this would let the box out. Start the box without Slurm access "
-                    "('walls --no-slurm'), or use a walls that is installed outside this folder.")
+                    "('walls run --no-slurm'), or use a walls that is installed outside this folder.")
     for m in launch.mounts:
         for folder in auth_socket_folders(tools):
             if _is_within(folder, m) or _is_within(m, folder):
                 raise LaunchError(
                     f"Slurm access is on (slurm.enabled), but the mount {m} would put the munge socket "
                     f"({folder}) in the box, which gives the box Slurm access without any limit. Remove the "
-                    "mount or use 'walls --no-slurm'.")
+                    "mount or use 'walls run --no-slurm'.")
     root = str(ledger_root())
     if not _SAFE_PATH_RE.fullmatch(root):
         raise LaunchError(
             f"Slurm access is on (slurm.enabled), but the path of the walls folder ({root}) has "
             "characters other than letters, digits and . _ / + -. It is passed to sbatch, and some "
-            "sites hand it to a shell. Set WALLS_HOME to a plainer path or use 'walls --no-slurm'.")
+            "sites hand it to a shell. Set WALLS_HOME to a plainer path or use 'walls run --no-slurm'.")
 
 
 #: Where the munge socket is unless the site says otherwise.
@@ -551,14 +551,14 @@ def make_run_dir(mounts: Sequence[str] = (), cfg: Optional[Config] = None) -> Pa
         raise LaunchError(
             f"Slurm access is on (slurm.enabled), but the folder for temporary files ({real}) is inside "
             f"{place}, which a box can write to. The Slurm commands walls makes for the box would lie "
-            "where a box can change them. Set TMPDIR to a folder outside it, or use 'walls --no-slurm'.")
+            "where a box can change them. Set TMPDIR to a folder outside it, or use 'walls run --no-slurm'.")
     for m in mounts:
         if _is_within(real, m):
             raise LaunchError(
                 f"Slurm access is on (slurm.enabled), but the folder for temporary files ({real}) is inside "
                 f"the mount {m}. The broker's socket would be reachable from every box with that mount, "
                 "also from a job's box. Remove the mount, set TMPDIR to a folder outside it, or use "
-                "'walls --no-slurm'.")
+                "'walls run --no-slurm'.")
     run = Path(tempfile.mkdtemp(prefix="walls-slurm-", dir=base))
     (run / "run").mkdir()
     (run / "bin").mkdir()
@@ -570,8 +570,8 @@ def make_run_dir(mounts: Sequence[str] = (), cfg: Optional[Config] = None) -> Pa
 SHARED_PID_REFUSAL = (
     "A box that shares the host's processes gets no Slurm access: it could signal the programs "
     "walls runs for it, such as the squeue that checks a job against the limits. Start the box "
-    "where it gets a process namespace of its own (on a compute node: 'srun --pty walls'; with "
-    "'--private-pid' if that was switched off), start it without Slurm access ('walls --no-slurm'), "
+    "where it gets a process namespace of its own (on a compute node: 'srun --pty walls run'; with "
+    "'--private-pid' if that was switched off), start it without Slurm access ('walls run --no-slurm'), "
     "or allow it: 'walls config set slurm.allow_shared_pid true' (for boxes of this folder; with --global for all folders).")
 
 #: Where the probe reads the name of its process namespace.
@@ -2665,7 +2665,7 @@ def doctor_check(cfg: Config, launch: Launch, apptainer: Optional[str]) -> Tuple
         image is then not checked for perl).
     """
     if not cfg["slurm"]["enabled"]:
-        return True, "Slurm access: off for this folder (turn it on with 'walls --slurm' or slurm.enabled)"
+        return True, "Slurm access: off for this folder (turn it on with 'walls run --slurm' or slurm.enabled)"
     try:
         tools = resolve_tools(cfg)
         check_safe(launch, tools, os.path.realpath(apptainer) if apptainer else "", cfg)
@@ -3206,7 +3206,7 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
         raise LaunchError(
             f"Slurm access is on (slurm.enabled), but the image {probe.image} has no perl with the "
             "module IO::Socket::UNIX, which the Slurm commands in a box need. "
-            "Use an image that has it, or 'walls --no-slurm'.")
+            "Use an image that has it, or 'walls run --no-slurm'.")
     _root, _wrapper, stubs = ensure_ledger()
     job = build(slurm_bin=str(stubs), pass_env=False, command=(), aliases=[], host_prompt="",
                 apptainer=apptainer, private_pid=True, relay=False,   # a job's box gets no relay

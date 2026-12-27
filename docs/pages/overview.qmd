@@ -47,8 +47,8 @@ srun --pty walls setup
 Now you can `cd` to the folder you want to work in and start Claude there, or a shell:
 
 ```bash
-srun --pty walls -- claude   # Claude Code in a box; the folder is at the same path
-srun --pty walls             # a bash shell in a box
+srun --pty walls run -- claude   # Claude Code in a box; the folder is at the same path
+srun --pty walls run             # a bash shell in a box
 ```
 
 The first time you start `claude` in a folder, walls offers to install Claude Code for that folder, and Claude asks you to log in. Each folder has a box home of its own, with its own Claude Code, login and conversations, so nothing a box writes there reaches the boxes of your other folders. (`walls config set paths.own_home false` in a folder gives it the one home that folders without their own share. If you used an earlier version of walls, all your boxes share that home until you choose: `walls setup` asks. `walls home list` shows the homes and their sizes, and `walls home remove` deletes the home of a folder you are done with.)
@@ -83,10 +83,10 @@ claude() {
     fi
     if [ -n "$SLURM_JOB_ID" ]; then           # in a job already: a box, without a job of its own
         [ ${#opts[@]} -eq 0 ] || echo "claude: in a job already, so not used: ${opts[*]}" >&2
-        walls -- claude "$@"
+        walls run -- claude "$@"
     else
         srun -t 7-00:00:00 ${mem[@]+"${mem[@]}"} \
-            -J "claude-$(basename "$PWD")-$(date +%F-%H:%M:%S)" ${opts[@]+"${opts[@]}"} --pty walls -- claude "$@"
+            -J "claude-$(basename "$PWD")-$(date +%F-%H:%M:%S)" ${opts[@]+"${opts[@]}"} --pty walls run -- claude "$@"
     fi
 }
 # <<< walls: claude in a box <<<
@@ -113,7 +113,7 @@ Replace the last `claude` of the `srun` line with `pixi run claude` to run `clau
 Claude in a box knows that it is in one. walls puts a short file where Claude Code reads instructions for every session (`/etc/claude-code/CLAUDE.md` in the box). It says that this is a walls box and that `/walls/info/info.txt` holds what the box allows. That file is written at each start from the settings in force: which folders can be written, which hosts can be reached, whether Slurm commands work, why `git push` does not, and the command you would run on the host to allow more. So Claude can tell you "this needs the `github` preset: `walls net allow github`" instead of trying one thing after another.
 
 ```bash
-walls --dry-run         # on the host: shows the text a box started here would get
+walls run --dry-run     # on the host: shows the text a box started here would get
 walls-info              # in a box: prints it
 ```
 
@@ -145,13 +145,13 @@ walls config show --effective
 To run a shell with write access to only the current folder, run:
 
 ```bash
-srun --pty walls
+srun --pty walls run
 ```
 
 You can of course add extra options to both `srun` and `walls`. To allow the shell to run for (at most) eight hours in the "shared-project" account, with 8 GB of memory, and with additional read-only access to `/faststorage/project/shared-project/data`, you would run:
 
 ```bash
-srun --time 08:00:00 --mem 8g --account shared-project --pty walls --ro /faststorage/project/shared-project/data
+srun --time 08:00:00 --mem 8g --account shared-project --pty walls run --ro /faststorage/project/shared-project/data
 ```
 
 > The wall protects what is *outside* the folder, not the folder from what happens in it. After a container has worked somewhere, treat the folder's contents as untrusted code: review `git status` and `git diff` before you run anything from it on the host.
@@ -518,7 +518,7 @@ walls net log --summary       # what boxes asked for and did not get
 The three science presets hold hosts of public services that do not hand out what a stranger sent them. They still receive every query, and a query can carry anything Claude has read in a box, so leave `sequences` and `pathways` off where the data in the folder, or the list of genes the work is about, is confidential. What they do not cover:
 
 - **Publishers' sites.** `doi.org` only says where a paper is; the journal's own site is another host, often behind a paywall. PubMed Central, Europe PMC and Unpaywall lead to the open copies.
-- **Cloud copies of data sets.** 1000 Genomes and gnomAD files are also served from Amazon and Google storage, and so are the data files of ENCODE and the bulk files of GTEx: a box can search those two and read their records, but not download the files. Those host names reach every bucket of the store, a stranger's included, so they are in no preset. The same files come from the listed download hosts (`ftp.1000genomes.ebi.ac.uk`, `ftp-trace.ncbi.nlm.nih.gov`); gnomAD's files are fetched outside the box and mounted with `walls --ro`.
+- **Cloud copies of data sets.** 1000 Genomes and gnomAD files are also served from Amazon and Google storage, and so are the data files of ENCODE and the bulk files of GTEx: a box can search those two and read their records, but not download the files. Those host names reach every bucket of the store, a stranger's included, so they are in no preset. The same files come from the listed download hosts (`ftp.1000genomes.ebi.ac.uk`, `ftp-trace.ncbi.nlm.nih.gov`); gnomAD's files are fetched outside the box and mounted with `walls run --ro`.
 - **Zenodo, figshare, OSF and Dryad**, where anyone can open an account and receive uploads.
 - **STRING's hosts for one release**, such as `version-12-0.string-db.org`. They change with every release; `string-db.org` serves the current one. For results that must stay with one release, allow its host by hand: `walls net allow version-12-0.string-db.org`.
 - **KEGG.** Its interface is free for academic use only; who may use it allows `rest.kegg.jp` by hand.
@@ -551,14 +551,14 @@ walls config get network.allow
 
 With `none`, a box and the jobs it submits have no network at all. The Slurm commands in a box keep working.
 
-With `relay`, a box has no network either, but can make connections to the entries of `network.allow`, each a host and a port. walls runs a relay on the host for this and points the box's proxy variables at it, so programs that use an HTTP proxy, such as `curl`, `pip` and Claude Code, work without change. Everything else is refused: other hosts, other ports, plain http, and whatever does not use the proxy (`ssh`, `git@` remotes, ftp and rsync downloads). Data that comes by ftp or rsync is fetched on the host and mounted read-only (`walls --ro FOLDER`).
+With `relay`, a box has no network either, but can make connections to the entries of `network.allow`, each a host and a port. walls runs a relay on the host for this and points the box's proxy variables at it, so programs that use an HTTP proxy, such as `curl`, `pip` and Claude Code, work without change. Everything else is refused: other hosts, other ports, plain http, and whatever does not use the proxy (`ssh`, `git@` remotes, ftp and rsync downloads). Data that comes by ftp or rsync is fetched on the host and mounted read-only (`walls run --ro FOLDER`).
 
 `walls net allow` takes host names on port 443 only. An IP address or another port goes on the list with `walls config add network.allow HOST:PORT --global`; an address is connected to as it stands, also one of the machine itself, so add one only when you know what listens there.
 
 What else to know:
 
 - The box of a job has no network under `relay`, as under `none`.
-- `relay` needs a box with a process list of its own, so it does not work on a cluster front end: start walls on a compute node (`srun --pty walls`).
+- `relay` needs a box with a process list of its own, so it does not work on a cluster front end: start walls on a compute node (`srun --pty walls run`).
 - The image needs perl, as for Slurm access.
 - For a box that must not send anything away, use `none`.
 
@@ -625,7 +625,7 @@ What to know:
 By default, a box cannot reach Slurm. With `--slurm`, walls gives it controlled access:
 
 ```bash
-walls --slurm -- claude                    # this once
+walls run --slurm -- claude                # this once
 walls config set slurm.enabled true        # always, for this folder
 walls config set slurm.account myproject   # the account jobs are charged to
 ```

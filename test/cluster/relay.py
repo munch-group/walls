@@ -40,7 +40,7 @@ def walls(*args, timeout=900):
 
 
 def box(script, *options):
-    return walls("--no-host-path", *options, "--", "bash", "-c", script)
+    return walls("run", "--no-host-path", *options, "--", "bash", "-c", script)
 
 
 def report(title, ok, detail=""):
@@ -136,7 +136,7 @@ report("the host's own listener on 127.0.0.1 is not reached: not directly, not t
 pid, fd = pty.fork()
 if pid == 0:
     os.chdir(proj)
-    os.execve(w, [w, "--no-host-path"], {**os.environ, "TERM": "xterm"})
+    os.execve(w, [w, "run", "--no-host-path"], {**os.environ, "TERM": "xterm"})
 shown, typed, last, deadline = b"", [b"echo proxy=$https_proxy marker-$((6*7))\n", b"exit\n"], time.time(), time.time() + 180
 while time.time() < deadline:
     ready, _, _ = select.select([fd], [], [], 1)
@@ -178,7 +178,7 @@ report("with Slurm access the box still reaches the allowed host, and the box of
        and "No such file" in after and "proxy-variables=0" in after, out + "\n" + err[-300:])
 
 # walls killed: the relay ends by its pipe, the box by the guard
-proc = subprocess.Popen([w, "--no-host-path", "--", "bash", "-c", "echo $$ > inbox.pid; sleep 300"], cwd=proj,
+proc = subprocess.Popen([w, "run", "--no-host-path", "--", "bash", "-c", "echo $$ > inbox.pid; sleep 300"], cwd=proj,
                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 relays = []
 for _ in range(150):

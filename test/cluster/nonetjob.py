@@ -54,12 +54,12 @@ inside = (f"echo \"box $({ask})\"; id=$(sbatch --parsable -o out-%j.txt job.sh) 
           "for i in $(seq 60); do [ -z \"$(squeue -h -j $id 2>/dev/null)\" ] && break; sleep 5; done; "
           "sleep 20; cat out-$id.txt")
 
-r = walls("--no-host-path", "--", "bash", "-c", inside)
+r = walls("run", "--no-host-path", "--", "bash", "-c", inside)
 report("with network: the box and its job reach the address through the proxy",
        "box 404" in r.stdout and "job 404" in r.stdout, r.stdout + r.stderr[-300:])
 r = walls("config", "set", "apptainer.network", "none", "--global")
 report("the setting is taken", r.returncode == 0, r.stderr)
-r = walls("--no-host-path", "--", "bash", "-c", inside)
+r = walls("run", "--no-host-path", "--", "bash", "-c", inside)
 report("network = none: the box reaches nothing, its Slurm commands work, and its job reaches nothing",
        "box 000" in r.stdout and "submitted" in r.stdout and "job 000" in r.stdout, r.stdout + r.stderr[-300:])
 

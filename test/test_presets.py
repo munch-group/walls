@@ -243,7 +243,7 @@ def test_a_person_is_asked_once_and_told_about_github(env: dict, no_box) -> None
     assert "How much of the network may Claude use in a box?" in out.output
     assert "3." not in out.output.split("Choose")[0]                 # no limits is not offered to a new setup
     assert "walls config set github.read public --global" in out.output and "net allow github" not in out.output
-    assert "walls push" in out.output and "walls -- claude" in out.output.split("Done.")[1]
+    assert "walls push" in out.output and "walls run -- claude" in out.output.split("Done.")[1]
     mode, allow = network()
     assert mode == "relay" and "pypi.org:443" in allow and "github.com:443" not in allow
     assert "How much" not in no_box(terminal=True).output            # not asked again
@@ -271,8 +271,8 @@ def test_an_earlier_setup_is_asked_with_keep_as_the_default_and_not_changed_unas
     assert "How much" not in no_box(terminal=True).output
     # and a start says one line while it is unset
     assert run("config", "unset", "apptainer.network", "--global").exit_code == 0
-    assert "was never chosen" in run("--workdir", "/work", "--", "true").output
-    assert "was never chosen" not in run("--workdir", "/work", "--dry-run").output
+    assert "was never chosen" in run("run", "--workdir", "/work", "--", "true").output
+    assert "was never chosen" not in run("run", "--workdir", "/work", "--dry-run").output
 
 
 def test_setup_installs_under_the_relay_and_says_where_to_go_on_a_front_end(env: dict, monkeypatch) -> None:

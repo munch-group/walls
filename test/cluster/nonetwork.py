@@ -89,7 +89,7 @@ if r.returncode != 0:
 look = ("(echo > /dev/tcp/127.0.0.1/1) 2>&1 | grep -q refused && echo lo-up; "
         f"curl -sS -o /dev/null -w '%{{http_code}}\\n' --max-time 8 --noproxy '*' {URL} 2>/dev/null | tail -1; "
         f"curl -sS -o /dev/null -w '%{{http_code}}\\n' --max-time 8 {URL} 2>/dev/null | tail -1; echo started")
-r = walls(*flags, "--no-host-path", "--", "bash", "-c", look)
+r = walls("run", *flags, "--no-host-path", "--", "bash", "-c", look)
 lines = r.stdout.split()
 report("--net --network none without root: the box starts, lo is up, nothing outside is reached",
        lines[-1:] == ["started"] and lines[:3] == ["lo-up", "000", "000"], r.stdout + r.stderr[-300:])
@@ -136,7 +136,7 @@ out = subprocess.run(["curl", "-sS", "-o", "/dev/null", "-w", "%{{http_code}}", 
 print("direct", out.stdout)
 '''
     for how in ("--ro", "--rw"):
-        r = walls(*flags, "--no-host-path", how, run, "--", "python3", "-c", inside)
+        r = walls("run", *flags, "--no-host-path", how, run, "--", "python3", "-c", inside)
         report(f"a relay through a socket file in a folder mounted {how[2:]}: the one address is reached, nothing else",
                "relayed 404" in r.stdout and "direct 000" in r.stdout, r.stdout + r.stderr[-300:])
     listener.close()

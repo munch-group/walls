@@ -67,16 +67,16 @@ def test_a_keyring_of_our_own_is_fine(env: dict, monkeypatch: pytest.MonkeyPatch
 def test_a_launch_is_refused_before_anything_is_started(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     started = []
     monkeypatch.setattr(cli_module, "execute", lambda *a, **k: started.append(a))
-    result = CliRunner().invoke(walls, ["--no-host-path", "--", "true"])
+    result = CliRunner().invoke(walls, ["run", "--no-host-path", "--", "true"])
     assert result.exit_code != 0 and "session keyring of its own" in result.output and not started
     allow()
     monkeypatch.setattr(L, "_keyring_done", None)
-    result = CliRunner().invoke(walls, ["--no-host-path", "--", "true"])
+    result = CliRunner().invoke(walls, ["run", "--no-host-path", "--", "true"])
     assert started, result.output
 
 
 def test_a_dry_run_starts_nothing_and_is_not_refused(env: dict) -> None:
-    result = CliRunner().invoke(walls, ["--no-host-path", "--dry-run"])
+    result = CliRunner().invoke(walls, ["run", "--no-host-path", "--dry-run"])
     assert result.exit_code == 0 and "apptainer exec" in result.output
 
 

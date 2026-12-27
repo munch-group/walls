@@ -33,7 +33,7 @@ def walls(*args, timeout=1500, input=None):
 
 
 def box(script):
-    return walls("--", "bash", "-c", script)
+    return walls("run", "--", "bash", "-c", script)
 
 
 def report(title, ok, detail=""):

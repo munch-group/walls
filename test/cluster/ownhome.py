@@ -43,7 +43,7 @@ def walls(where: str, *args: str, timeout: int = 900):
 
 
 def box(where: str, command: str):
-    return walls(where, "--no-host-path", "--", "bash", "-c", command)
+    return walls(where, "run", "--no-host-path", "--", "bash", "-c", command)
 
 
 def report(title: str, ok: bool, detail: str = "") -> None:
@@ -81,7 +81,7 @@ r2 = box("proj", LOOK)
 report("what a box in third leaves in the shared home does not reach proj",
        "left" in r.stdout and "file:from-proj" in r2.stdout and "prog:planted-by-proj" in r2.stdout
        and os.path.isfile(os.path.join(home, "home", "left-here")), r.stdout + r2.stdout + r2.stderr[-300:])
-r, r2 = walls("proj", "--dry-run"), walls("third", "--dry-run")
+r, r2 = walls("proj", "run", "--dry-run"), walls("third", "run", "--dry-run")
 report("a box is told whose home it has",
        "belongs to the boxes of" in r.stdout and "All of the user's boxes share" in r2.stdout, r.stdout[-600:])
 r = walls("proj", "config", "walled")
@@ -97,7 +97,7 @@ with open(os.path.join(home, "slurm", "last-job-number"), "w") as fh:
     fh.write("993000\n")
 with open(os.path.join(folders["proj"], "job.sh"), "w") as fh:
     fh.write(f"#!/bin/bash\n{LOOK}\n")
-r = walls("proj", "--no-host-path", "--", "bash", "-c",
+r = walls("proj", "run", "--no-host-path", "--", "bash", "-c",
           "id=$(sbatch --parsable -o out-%j.txt job.sh) || exit 1; echo submitted $id; "
           "for i in $(seq 60); do [ -z \"$(squeue -h -j $id 2>/dev/null)\" ] && break; sleep 5; done; "
           "sleep 20; cat out-$id.txt")

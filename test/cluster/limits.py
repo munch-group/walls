@@ -105,11 +105,11 @@ def walls(*args, cwd=proj, env=None, timeout=1500):
 
 
 def box(script, cwd=proj, env=None, timeout=1500):
-    return walls("--no-host-path", "--", "bash", "-c", script, cwd=cwd, env=env, timeout=timeout)
+    return walls("run", "--no-host-path", "--", "bash", "-c", script, cwd=cwd, env=env, timeout=timeout)
 
 
 def start_box(script, cwd=proj):
-    return subprocess.Popen([w, "--no-host-path", "--", "bash", "-c", script], cwd=cwd, stdin=subprocess.DEVNULL,
+    return subprocess.Popen([w, "run", "--no-host-path", "--", "bash", "-c", script], cwd=cwd, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
 
 
@@ -305,9 +305,9 @@ def case_mixed():
     old_src = os.path.realpath(sys.argv[sys.argv.index("mixed") + 1])
     old_env = {**os.environ, "WALLS_SRC": old_src}
     script = f": > err-$1.txt; for i in 1 2; do {SUBMIT.replace('err.txt', 'err-$1.txt')}; sleep 1; done; echo"
-    old = subprocess.Popen([w, "--no-host-path", "--", "bash", "-c", script, "x", "old"], cwd=proj, env=old_env,
+    old = subprocess.Popen([w, "run", "--no-host-path", "--", "bash", "-c", script, "x", "old"], cwd=proj, env=old_env,
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    new = subprocess.Popen([w, "--no-host-path", "--", "bash", "-c", script, "x", "new"], cwd=proj2,
+    new = subprocess.Popen([w, "run", "--no-host-path", "--", "bash", "-c", script, "x", "new"], cwd=proj2,
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     out_old, err_old = old.communicate(timeout=900)
     out_new, err_new = new.communicate(timeout=900)
