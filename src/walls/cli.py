@@ -175,6 +175,12 @@ class WallsGroup(click.Group):
             args = args[:i]
         return super().parse_args(ctx, args)
 
+    def resolve_command(self, ctx: click.Context, args: List[str]) -> tuple:
+        """Refuse a name that is no command: click 8.1 took one that starts with ``/`` for an option, and gave the help."""
+        if self.get_command(ctx, args[0]) is None and not ctx.resilient_parsing:
+            ctx.fail(f"No such command {args[0]!r}.")
+        return super().resolve_command(ctx, args)
+
 
 @click.group(cls=WallsGroup, context_settings={"help_option_names": ["-h", "--help"]})
 @click.version_option(__version__, prog_name="walls")
@@ -961,6 +967,8 @@ def slurm_prune(days: Optional[int]) -> None:
 @walls.command("push")
 @click.argument("branch", required=False)
 @click.argument("commit", required=False)
+@click.option("--tag", "tags", metavar="NAME", multiple=True,
+              help="Push this tag, after BRANCH if one is given. Can be repeated.")
 @click.option("--setup", "setup_url", metavar="URL",
               help="Make the push clone for this folder, pushing to the repository at URL. Needed once. "
                    "Given again with another URL, it changes where the folder pushes to, after a question.")
@@ -972,9 +980,9 @@ def slurm_prune(days: Optional[int]) -> None:
                    "its commit (default: the default branch of that repository).")
 @click.option("--folder", metavar="DIR", default=".", help="The walled folder (default: the current folder).")
 @click.option("--yes", "-y", is_flag=True, help="Push without asking.")
-def push_command(branch: Optional[str], commit: Optional[str], setup_url: Optional[str],
+def push_command(branch: Optional[str], commit: Optional[str], tags: Tuple[str, ...], setup_url: Optional[str],
                  submodule: Optional[str], submodule_branch: Optional[str], folder: str, yes: bool) -> None:
-    """Push BRANCH of a walled repository without running git in it.
+    """Push a branch or tag of a walled repository, from outside it.
 
     A box can write .git/config and .git/hooks of the repository in the
     walled folder, and git on the host would run what they name. This command
@@ -990,6 +998,10 @@ def push_command(branch: Optional[str], commit: Optional[str], setup_url: Option
     command shows where this folder pushes to. To push somewhere else from
     then on, run 'walls push --setup NEW-URL': it names the old address and
     asks before it changes it.
+
+    Tags: 'walls push --tag v1.0' pushes a tag whose commit is on the remote
+    already, 'walls push BRANCH --tag v1.0' the branch and then the tag. A
+    tag the remote has is never moved.
 
     Submodules: the commit BRANCH records for a submodule is pushed along,
     before BRANCH, once you have said where to:
@@ -1014,7 +1026,7 @@ def push_command(branch: Optional[str], commit: Optional[str], setup_url: Option
         elif setup_url:
             clone = _push_setup(lambda change: U.setup(folder, setup_url, change), yes)
             click.echo(f"Push clone: {clone}\n  pushes to: {U.printable(setup_url)}")
-        if not branch:
+        if not branch and not tags:
             if not setup_url:
                 info = U.status(folder)
                 if not info:
@@ -1025,10 +1037,17 @@ def push_command(branch: Optional[str], commit: Optional[str], setup_url: Option
                                f"  pushes to: {U.printable(sub['url'])}"
                                + (f", branch {sub['branch']}" if sub["branch"] else ""))
             return
-        what = U.review(folder, branch, commit)
-        if what.nothing_to_push:
-            click.echo(f"{branch} is already at {what.tip[:12]} on {U.printable(what.url)}; nothing to push.")
-            _push_left_out(what)
+        what = U.review(folder, branch, commit) if branch else None
+        marks = [U.review_tag(folder, name, what) for name in dict.fromkeys(tags)]
+        new_tags = [t for t in marks if not t.on_remote]
+        for t in marks:
+            if t.on_remote:
+                click.echo(f"Tag {t.name} is already on {U.printable(t.url)}.")
+        if what is None or what.nothing_to_push:
+            if what is not None:
+                click.echo(f"{branch} is already at {what.tip[:12]} on {U.printable(what.url)}; nothing to push.")
+                _push_left_out(what)
+            _push_tags(folder, new_tags, yes)
             return
         if what.up_to_date:
             click.echo(f"{branch} is already at {what.tip[:12]} on {U.printable(what.url)}.")
@@ -1043,11 +1062,15 @@ def push_command(branch: Optional[str], commit: Optional[str], setup_url: Option
             _push_show(sub, "  ")
         _push_left_out(what)
         parts = ([] if what.up_to_date else [branch]) + (
-            [f"{len(what.submodules)} submodule(s)"] if what.submodules else [])
+            [f"{len(what.submodules)} submodule(s)"] if what.submodules else []) + [f"tag {t.name}" for t in new_tags]
+        for t in new_tags:
+            _push_show_tag(t)
         if not yes and not click.confirm(f"Push {' and '.join(parts)}?", default=False):
             click.echo("Not pushed.")
             return
         U.push(folder, what)
+        for t in new_tags:
+            U.push_tag(folder, t)
     except U.PushError as exc:
         _fail(str(exc))
 
@@ -1161,6 +1184,40 @@ def _push_show(what: "Any", indent: str = "") -> None:
         for name in what.sensitive:
             click.echo(f"{indent}  {U.printable(name)}")
     click.echo(f"{indent}(all changes: git --git-dir={what.clone} log -p {what.tip[:12]} --not --remotes=origin)")
+
+
+def _push_show_tag(tag: "Any") -> None:
+    """Print what one new tag is (a `walls.push.Tag`)."""
+    from . import push as U
+
+    c = tag.commit
+    click.echo(f"Tag {tag.name}, to {U.printable(tag.url)} (new there)\n"
+               f"  at {c.short} {c.subject} ({c.author}, {c.date})")
+    if tag.tagger or tag.message:
+        click.echo(f"  by {tag.tagger or 'nobody named'}, with the message:")
+        for line in tag.message[:U.TAG_LINES_SHOWN]:
+            click.echo(f"    {line}".rstrip())
+        if len(tag.message) > U.TAG_LINES_SHOWN:
+            click.echo(f"    and {len(tag.message) - U.TAG_LINES_SHOWN} more line(s)")
+    if tag.automation:
+        click.echo("  A new tag can start what these files say, such as publishing a release:")
+        for name in tag.automation:
+            click.echo(f"    {U.printable(name)}")
+
+
+def _push_tags(folder: str, tags: "List[Any]", yes: bool) -> None:
+    """Show the new *tags*, ask, and push them."""
+    from . import push as U
+
+    if not tags:
+        return
+    for t in tags:
+        _push_show_tag(t)
+    if not yes and not click.confirm(f"Push {' and '.join(f'tag {t.name}' for t in tags)}?", default=False):
+        click.echo("Not pushed.")
+        return
+    for t in tags:
+        U.push_tag(folder, t)
 
 
 def _push_left_out(what: "Any") -> None:

@@ -1,0 +1,54 @@
+name: Tests
+
+# On every push of a branch and every pull request, and called by the two
+# workflows that publish a release: neither publishes when a test fails.
+on:
+  push:
+    branches:
+      - '**'
+      - '!gh-pages'
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+
+  pytest:
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # the oldest two walls supports, and the newest the pixi environment takes
+        python-version: ["3.9", "3.10", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      # walls itself is not installed: the tests run the source tree
+      - name: Install what the tests need
+        run: python -m pip install pytest "click>=8" "tomli>=2" "tomli-w>=1"
+
+      - name: Run the tests
+        run: python -m pytest test/ -q -p no:cacheprovider
+        env:
+          PYTHONPATH: src
+
+  release:
+    name: The tag, the version and the changelog agree
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 scripts/check_release.py "$GITHUB_REF_NAME"

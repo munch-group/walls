@@ -8,6 +8,9 @@ on:
       - v[0-9]+.[0-9]+.[0-9]+.rc[0-9]+
 
 jobs:
+  tests:
+    uses: ./.github/workflows/test.yml
+
   build-sdist:
     name: Build source distribution
     runs-on: ubuntu-latest
@@ -123,6 +126,7 @@ jobs:
   publish-to-pypi:
     name: Publish Python distribution to PyPI
     needs:
+    - tests
     - build-sdist
     - build-wheel  # Change to "build-wheels" if using platform-specific builds
     runs-on: ubuntu-latest

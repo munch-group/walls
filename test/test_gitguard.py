@@ -97,7 +97,9 @@ def test_what_only_reads_is_run_without_the_box_s_monitor_pager_and_hooks(home: 
     assert bash(tmp_path, "git remote -v").returncode == 0
     assert ran(tmp_path) == ""
     # the same without the function does run what the box set: the test would notice a guard that guards nothing
-    subprocess.run(["git", "status", "--short"], cwd=tmp_path / "walled", capture_output=True)
+    # (git 2.56 runs no monitor on NFS unless told to)
+    subprocess.run(["git", "-c", "fsmonitor.allowRemote=true", "status", "--short"], cwd=tmp_path / "walled",
+                   capture_output=True)
     assert "monitor" in ran(tmp_path)
 
 

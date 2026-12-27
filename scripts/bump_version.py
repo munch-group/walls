@@ -66,9 +66,6 @@ if not sum([major, minor, patch, pre, release]):
 if release and sum([major, minor, patch]) > 0:
     print("When using --release, do not give any of --major, --minor, or --patch")
     sys.exit(1)
-elif release and sum([major, minor, patch]) == 0:
-    print("Please specify exactly one of --major, --minor, or --patch")
-    sys.exit(1)
 
 
 # file, regex pairs
@@ -93,7 +90,11 @@ def bump(content, regex):
 
     print(version)
 
-    assert not (_pre == 0 and release), "Cannot release a version with a pre-release tag"
+    if release and not _pre:
+        sys.exit(f"{version} is not a release candidate: --release only takes the rc suffix away")
+    if pre and not _pre and not (major or minor or patch):
+        sys.exit(f"{version} is released: a candidate for it would count as older. "
+                 "Say which version it is for, with --major, --minor or --patch")
 
     # zero pre if other tag is bumped without --pre flag
     if (major or minor or patch) and not pre:

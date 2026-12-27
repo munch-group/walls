@@ -1147,13 +1147,24 @@ def test_supervise_returns_the_exit_code_and_passes_interrupts_on(tmp_path):
     import signal
     import sys
     import threading
+    import time
     from walls.launch import supervise
 
     assert supervise([sys.executable, "-c", "import sys; sys.exit(7)"]) == 7
-    timer = threading.Timer(0.3, lambda: os.kill(os.getpid(), signal.SIGINT))
-    timer.start()
-    # the box is in a session of its own, so walls passes the interrupt on to it
-    assert supervise([sys.executable, "-c", "import time; time.sleep(5)"]) == 130
+    ready = tmp_path / "ready"
+
+    def interrupt() -> None:                                       # once the box runs, not a set time after the start
+        for _ in range(600):
+            if ready.exists():
+                break
+            time.sleep(0.05)
+        os.kill(os.getpid(), signal.SIGINT)
+
+    threading.Thread(target=interrupt, daemon=True).start()
+    # the box is in a session of its own, so walls passes the interrupt on to it; one long sleep would miss
+    # an interrupt that comes just before it
+    code = "import sys, time; open(sys.argv[1], 'w').close(); [time.sleep(0.05) for _ in range(600)]"
+    assert supervise([sys.executable, "-c", code, str(ready)]) == 130
 
 
 def test_descendants_leaves_out_the_file_system_helpers(tmp_path):

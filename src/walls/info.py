@@ -381,6 +381,8 @@ def render(facts: Facts) -> str:
         item("Set user.name and user.email in the project (git config, without --global) if git asks who you are.")
     item("The user's keys and logins are not in the box: tell the user the branch and the commit, and the user pushes "
          "on the host with 'walls push BRANCH' (after 'walls push --setup URL' once).")
+    item("A tag you made goes the same way, with 'walls push --tag NAME', or with its branch: "
+         "'walls push BRANCH --tag NAME'. A tag can start a release: make one only when asked to.")
     item("Commits made in a submodule go along with the branch that records them, after the user has run "
          "'walls push --setup URL --submodule PATH' once.")
 

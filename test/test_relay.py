@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import select
 import socket
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -750,3 +752,15 @@ def test_the_process_writes_the_log_and_walls_net_log_shows_it(env: dict, tmp_pa
     monkeypatch.chdir(tmp_path)
     assert "Nothing recorded." in CliRunner().invoke(walls, ["net", "log", "--here"]).output
 
+
+def test_the_relay_s_process_runs_this_walls_and_not_an_installed_one(tmp_path: Path) -> None:
+    other = tmp_path / "site" / "walls"
+    other.mkdir(parents=True)
+    (other / "__init__.py").write_text("")
+    (other / "relay.py").write_text("def main(fd):\n    pass\n")
+    source = Path(R.__file__).resolve().parents[1]
+    code = R.RELAY_CODE.replace("main(int(sys.argv[2]))", "print(main.__code__.co_filename)")
+    assert code != R.RELAY_CODE
+    out = subprocess.run([sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {str(other.parent)!r})\n" + code,
+                          str(source), "0"], capture_output=True, text=True, cwd="/")
+    assert os.path.realpath(out.stdout.strip()) == str(source / "walls" / "relay.py"), out.stderr

@@ -9,8 +9,12 @@ on:
 
 jobs:
 
+  tests:
+    uses: ./.github/workflows/test.yml
+
   release_with_new_tag:
 
+    needs: tests
     runs-on: ubuntu-latest
 
     permissions:
@@ -35,7 +39,9 @@ jobs:
         with:
           allowUpdates: true
           draft: false
-          makeLatest: true
+          # a release candidate is not what 'latest' leads to
+          makeLatest: ${{ !contains(github.ref_name, 'rc') }}
+          prerelease: ${{ contains(github.ref_name, 'rc') }}
           name: ${{ github.ref_name }}
           bodyFile: release-notes.md
           token: ${{ github.token }}
@@ -44,6 +50,7 @@ jobs:
   conda_deployment_with_new_tag:
 
     name: Conda deployment of package for platform ${{ matrix.os }} 
+    needs: tests
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -89,6 +96,9 @@ jobs:
         with:
           meta_yaml_dir: conda-build
           user: munch-group
+          # a release candidate is installed only by who asks for the label: -c munch-group/label/rc
+          # (said to conda build: this version of the action does nothing with its own input 'label')
+          conda_build_args: ${{ contains(github.ref_name, 'rc') && '--label rc' || '' }}
           token: ${{ secrets.ANACONDA_TOKEN }}
           overwrite: true
           # # ==============================================================================

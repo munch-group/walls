@@ -2,6 +2,14 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## Unreleased
+
+- **New: `walls push` pushes tags.** `walls push --tag v1.0` pushes a tag whose commit is on the remote, and `walls push main --tag v1.0` a branch and then a tag on it. walls shows the tag's commit, its message and the workflow files a new tag can start, and asks. A tag the remote has already is never moved.
+- **Fixed: `walls /DIR` printed the help and ended without an error on Python 3.9.** With click 8.1 a word that starts with `/` was not refused as an unknown command.
+- **The relay always runs the walls that started it.** Started from a source checkout beside an installed walls, it ran the installed one. An installed walls was not affected.
+- In `walls permissions`, "Show what was refused" and "Show what a box started here is allowed" start with one empty line, as the other screens do.
+- **Releases are tested first.** The tests run on GitHub for every push, on Python 3.9, 3.10 and 3.13, and no package is published when one fails. The conda package is built from the tag of its version. `pixi run release` refuses a commit that is not on GitHub's `main`.
+
 ## 0.5.0 (2026-12-27)
 
 - **Changed behaviour: only `walls run` starts a box.** `walls` alone prints the help. Before, `walls`, `walls -- claude`, `walls --ro DIR` and `walls DIR` were all taken as `walls run ...`; write `walls run`, `walls run -- claude` and `walls run --ro DIR`. **What to do once:** the function `claude` that `walls setup` put into `~/.bashrc` uses the old form and fails until it is written anew: `walls setup --alias`, then open a new shell. Add `run` in scripts of your own too.

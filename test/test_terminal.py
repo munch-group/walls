@@ -153,7 +153,8 @@ def test_redirected_output_is_exact_and_keys_reach_the_box(tmp_path):
 
 
 def test_ctrl_c_interrupts_the_program_in_the_box(tmp_path):
-    box = "import sys, time\nsys.stderr.write('READY\\n'); sys.stderr.flush()\ntime.sleep(30)\n"
+    box = "import sys, time\nsys.stderr.write('READY\\n'); sys.stderr.flush()\n" \
+          "for _ in range(300):\n    time.sleep(0.1)\n"           # one long sleep misses a signal that comes just before it
     rc, shown = on_a_terminal(tmp_path, box, keys=b"\x03")
     assert "RC 130" in shown, shown
 

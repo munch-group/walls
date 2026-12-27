@@ -205,7 +205,7 @@ def test_hooks_and_settings_of_the_walled_repository_do_not_run(env: dict) -> No
     assert remote_tip(env, "main") == what.tip
     assert not mark.exists()
     # the control: git run in the walled repository itself does run what was planted
-    git(walled, "status")
+    git(walled, "-c", "fsmonitor.allowRemote=true", "status")            # git 2.56 runs no monitor on NFS without it
     assert mark.exists()
 
 
@@ -895,3 +895,99 @@ def test_a_trace_file_in_the_users_git_settings_is_not_written(tmp_path: Path, m
     subprocess.run([U._git_program(), "init", "--quiet", "--bare", str(clone)], env=U._git_env(), check=True, cwd="/")
     U._git(clone, "config", "--get", "user.name", check=False)
     assert not any(t.exists() for t in targets)
+
+
+# --- tags ---------------------------------------------------------------------------
+
+def remote_tags(env: dict) -> dict:
+    """The tags of the remote and what each names."""
+    lines = git(env["remote"], "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/tags").splitlines()
+    return dict(line.split() for line in lines)
+
+
+def push_cli(env: dict, *args: str, input: str = "y\n"):
+    return CliRunner().invoke(walls, ["push", *args, "--folder", str(env["walled"])], input=input)
+
+
+def test_a_tag_is_shown_and_pushed_as_it_is(env: dict) -> None:
+    walled = env["walled"]
+    U.setup(walled, str(env["remote"]))
+    git(walled, "tag", "light")
+    git(walled, "tag", "-a", "v1.0", "-m", "First\n\nwith \x1b[31mcolour")
+    git(walled, "tag", "other")
+    no = push_cli(env, "--tag", "v1.0", input="n\n")
+    assert "Not pushed." in no.output and remote_tags(env) == {}
+    yes = push_cli(env, "--tag", "v1.0", "--tag", "light")
+    assert yes.exit_code == 0 and "Push tag v1.0 and tag light?" in yes.output, yes.output
+    assert "with the message:\n    First\n\n    with ?[31mcolour\n" in yes.output and "add README" in yes.output
+    assert "can start" not in yes.output                                   # there is no workflow
+    # the tag object itself, with its message; and no tag that was not named
+    assert remote_tags(env) == {"v1.0": git(walled, "rev-parse", "refs/tags/v1.0"), "light": env["first"]}
+    again = push_cli(env, "--tag", "v1.0", input="")
+    assert again.exit_code == 0 and "already on" in again.output and "?" not in again.output
+
+
+def test_a_branch_and_a_tag_on_it_go_together(env: dict) -> None:
+    walled = env["walled"]
+    U.setup(walled, str(env["remote"]))
+    tip = commit(walled, ".github/workflows/release.yml")
+    git(walled, "tag", "v2")
+    alone = push_cli(env, "--tag", "v2")
+    assert alone.exit_code != 0 and "no branch on the remote has" in alone.output and remote_tags(env) == {}
+    both = push_cli(env, "main", tip[:8], "--tag", "v2")
+    assert both.exit_code == 0 and "Push main and tag v2?" in both.output, both.output
+    assert "A new tag can start" in both.output
+    assert remote_tip(env, "main") == tip and remote_tags(env) == {"v2": tip}
+    # the branch is there already: only the tag is asked about
+    git(walled, "tag", "v3")
+    late = push_cli(env, "main", "--tag", "v3")
+    assert late.exit_code == 0 and "nothing to push" in late.output and "Push tag v3?" in late.output
+    assert set(remote_tags(env)) == {"v2", "v3"}
+    # a tag beside the branch would bring a commit nobody was shown
+    git(walled, "checkout", "--quiet", "-b", "side")
+    commit(walled, "hidden")
+    git(walled, "tag", "v4")
+    git(walled, "checkout", "--quiet", "main")
+    commit(walled, "seen")
+    beside = push_cli(env, "main", "--tag", "v4")
+    assert beside.exit_code != 0 and "nor main" in beside.output and remote_tip(env, "main") == tip
+
+
+def test_a_tag_of_the_remote_is_not_moved(env: dict) -> None:
+    walled = env["walled"]
+    U.setup(walled, str(env["remote"]))
+    git(walled, "tag", "v1")
+    shown = U.review_tag(walled, "v1")
+    git(env["remote"], "tag", "-a", "v1", "-m", "somebody else's", "main")          # between the question and the push
+    there = remote_tags(env)
+    with pytest.raises(U.PushError, match="failed"):
+        U.push_tag(walled, shown)
+    assert push_cli(env, "--tag", "v1").exit_code != 0 and remote_tags(env) == there
+    with pytest.raises(U.PushError, match="another tag v1 already"):
+        U.review_tag(walled, "v1")
+
+
+def test_what_is_pushed_is_the_tag_that_was_shown(env: dict) -> None:
+    walled = env["walled"]
+    U.setup(walled, str(env["remote"]))
+    git(walled, "tag", "-a", "v1", "-m", "one")
+    shown = U.review_tag(walled, "v1")
+    was = git(walled, "rev-parse", "refs/tags/v1")
+    git(walled, "tag", "-f", "-a", "v1", "-m", "two")
+    U.push_tag(walled, shown)
+    assert shown.message == ["one"] and remote_tags(env) == {"v1": was}
+
+
+def test_tags_that_do_not_name_a_commit_or_are_no_names(env: dict) -> None:
+    walled = env["walled"]
+    U.setup(walled, str(env["remote"]))
+    git(walled, "tag", "tree", "HEAD^{tree}")
+    git(walled, "tag", "-a", "inner", "-m", "x")
+    git(walled, "tag", "-a", "nested", "-m", "x", "inner")
+    for name, why in (("tree", "does not name a commit"), ("nested", "does not name a commit"), ("gone", "could not fetch tag"),
+                      ("--all", "not a tag name"), ("a:b", "not a tag name"), ("", "not a tag name")):
+        with pytest.raises(U.PushError, match=why):
+            U.review_tag(walled, name)
+    git(walled, "update-ref", "refs/tags/v9", "refs/tags/inner")                    # a tag object under another name
+    with pytest.raises(U.PushError, match="calls itself 'inner'"):
+        U.review_tag(walled, "v9")

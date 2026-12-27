@@ -6,6 +6,8 @@ package:
 
 source:
   git_url: https://github.com/munch-group/walls.git
+  # the tag of this version, not whatever is on main when the package is built
+  git_rev: v{{ pyproject.get("project").get("version") }}
 
 build:
   number: 0

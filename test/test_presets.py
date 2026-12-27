@@ -260,7 +260,8 @@ def test_the_choices(env: dict, no_box) -> None:
     assert no_box("--network", "everything").exit_code != 0
 
 
-def test_an_earlier_setup_is_asked_with_keep_as_the_default_and_not_changed_unasked(env: dict, no_box) -> None:
+def test_an_earlier_setup_is_asked_with_keep_as_the_default_and_not_changed_unasked(env: dict, no_box,
+                                                                                     monkeypatch) -> None:
     assert run("config", "set", "mounts.workdir", "/work", "--global").exit_code == 0      # a file, no network key
     quiet = no_box("--yes")
     assert "was never chosen" in quiet.output and "Left as it is" in quiet.output
@@ -270,6 +271,8 @@ def test_an_earlier_setup_is_asked_with_keep_as_the_default_and_not_changed_unas
     assert network()[0] == "host" and C.load_raw()["apptainer"]["network"] == "host"      # chosen now, in writing
     assert "How much" not in no_box(terminal=True).output
     # and a start says one line while it is unset
+    monkeypatch.setattr("walls.launch.find_apptainer", lambda cfg, *a, **k: "/usr/bin/apptainer")       # also where there is none
+    monkeypatch.setattr("walls.cli.execute", lambda *a, **k: 0)
     assert run("config", "unset", "apptainer.network", "--global").exit_code == 0
     assert "was never chosen" in run("run", "--workdir", "/work", "--", "true").output
     assert "was never chosen" not in run("run", "--workdir", "/work", "--dry-run").output

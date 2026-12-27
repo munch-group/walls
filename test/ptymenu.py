@@ -164,7 +164,8 @@ class Menu:
 
 
 #: Starts walls from the source tree without the current folder on the module path (``python -P``, also before 3.11).
-START = "import sys; sys.path[:] = [p for p in sys.path if p]; from walls.cli import walls; walls(prog_name='walls')"
+START = ("import sys; sys.path[:] = [p for p in sys.path if p]; from walls import menu; menu.BOX_INFO = '/nonexistent'; "
+         "from walls.cli import walls; walls(prog_name='walls')")
 
 
 def local(walls_home: str, cwd: str, *args: str, home: Optional[str] = None, term: str = "xterm",

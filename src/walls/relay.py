@@ -784,6 +784,22 @@ def make_folder(avoid: Sequence[str] = ()) -> Path:
                      "box can reach, and so is /tmp. Set TMPDIR to a folder outside them.")
 
 
+#: What the relay's process runs: this walls, from the folder in the first argument, and not another one that
+#: is installed.  That folder is appended to the module path: nothing beside walls in it comes before the
+#: standard library.
+RELAY_CODE = """
+import importlib.util, os, sys
+folder = os.path.join(sys.argv[1], "walls")
+spec = importlib.util.spec_from_file_location("walls", os.path.join(folder, "__init__.py"),
+                                              submodule_search_locations=[folder])
+sys.modules["walls"] = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sys.modules["walls"])
+sys.path.append(sys.argv[1])
+from walls.relay import main
+main(int(sys.argv[2]))
+"""
+
+
 def start(allow: Sequence[str], environ: Dict[str, str], avoid: Sequence[str] = (),
           log: Optional[os.PathLike] = None, box_folder: str = "",
           github: Optional[Dict[str, object]] = None) -> Running:
@@ -820,12 +836,9 @@ def start(allow: Sequence[str], environ: Dict[str, str], avoid: Sequence[str] = 
         parse_proxy(proxy)                  # refuse here, with the reason, what the relay could not use
     folder = make_folder(avoid)
     read_end, write_end = os.pipe()
-    # appended: nothing beside walls in that folder comes before the standard library
-    code = ("import sys; sys.path.append(sys.argv[1]); "
-            "from walls.relay import main; main(int(sys.argv[2]))")
     parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     try:
-        process = subprocess.Popen([sys.executable, "-I", "-c", code, parent, str(read_end)],
+        process = subprocess.Popen([sys.executable, "-I", "-c", RELAY_CODE, parent, str(read_end)],
                                    pass_fds=(read_end,), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                    stderr=subprocess.DEVNULL, start_new_session=True, cwd="/",
                                    env={"PATH": "/usr/bin:/bin"})

@@ -56,7 +56,7 @@ To keep it:   walls config add mounts.ro /data/ref
 | [`walls net`](#walls-net) | Choose which hosts boxes reach; see what they were refused. |
 | [`walls permissions`](#walls-permissions) | Change what a box is permitted, in lists to move in and tick. |
 | [`walls prune`](#walls-prune) | Delete what walls keeps for folders that no longer exist. |
-| [`walls push`](#walls-push) | Push BRANCH of a walled repository without running git in it. |
+| [`walls push`](#walls-push) | Push a branch or tag of a walled repository, from outside it. |
 | [`walls run`](#walls-run) | Start a box in the current folder: a shell, or a command. |
 | [`walls setup`](#walls-setup) | One-time setup: folders, settings, network, image, Claude. |
 | [`walls slurm`](#walls-slurm) | Look at the jobs that boxes have submitted to Slurm. |
@@ -721,7 +721,7 @@ Takes `[DIR]...`.
 walls push [OPTIONS] [BRANCH] [COMMIT]
 ```
 
-Push BRANCH of a walled repository without running git in it.
+Push a branch or tag of a walled repository, from outside it.
 
 A box can write .git/config and .git/hooks of the repository in the
 walled folder, and git on the host would run what they name. This command
@@ -738,6 +738,10 @@ command shows where this folder pushes to. To push somewhere else from
 then on, run 'walls push --setup NEW-URL': it names the old address and
 asks before it changes it.
 
+Tags: 'walls push --tag v1.0' pushes a tag whose commit is on the remote
+already, 'walls push BRANCH --tag v1.0' the branch and then the tag. A
+tag the remote has is never moved.
+
 Submodules: the commit BRANCH records for a submodule is pushed along,
 before BRANCH, once you have said where to:
 'walls push --setup URL --submodule PATH', in the top folder of the
@@ -749,6 +753,7 @@ Takes `[BRANCH]` and `[COMMIT]`.
 
 | Option | |
 |---|---|
+| `--tag NAME` | Push this tag, after BRANCH if one is given. Can be repeated. |
 | `--setup URL` | Make the push clone for this folder, pushing to the repository at URL. Needed once. Given again with another URL, it changes where the folder pushes to, after a question. |
 | `--submodule PATH` | With --setup: URL is where the commits of the submodule at PATH are pushed. Needed once for each submodule whose commits are yours to push. |
 | `--submodule-branch NAME` | With --setup and --submodule: the branch of the submodule's repository that is moved to its commit (default: the default branch of that repository). |

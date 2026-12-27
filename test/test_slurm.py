@@ -1126,7 +1126,8 @@ def test_walls_as_parent_returns_the_exit_code_and_cleans_up(broker):
     import sys
     broker.start()
     assert broker.run_box([sys.executable, "-c", "import sys; sys.exit(7)"]) == 7
-    assert not broker.run_dir.exists()
+    # on NFS a socket that is still held open leaves a file .nfs...; nothing else may be left
+    assert not [f for _, _, files in os.walk(broker.run_dir) for f in files if not f.startswith(".nfs")]
 
 
 @pytest.mark.parametrize("signame,expected", [("SIGTERM", 143), ("SIGHUP", 129), ("SIGINT", 130), ("SIGQUIT", 131)])
@@ -1569,6 +1570,7 @@ def test_lock_held_too_long_is_later_and_names_the_holder(broker, monkeypatch):
         os.utime(broker.root / "jobs" / "7", (1_000_000.0, 1_000_000.0))
         broker._prune()                                   # skipped, not stuck and not an error
         assert (broker.root / "jobs" / "7").exists()
+        monkeypatch.setattr(B, "host_slurm", lambda cfg: ({t: f"/usr/bin/{t}" for t in B.TOOLS}, broker.fake))
         res = CliRunner().invoke(walls, ["slurm", "prune"])
         assert res.exit_code != 0 and f"locked by process {proc.pid}" in res.output
     finally:

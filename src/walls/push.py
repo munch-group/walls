@@ -1,4 +1,4 @@
-"""Push branches from a walled repository without running git in it.
+"""Push branches and tags from a walled repository without running git in it.
 
 A box, and every job it submits, can write ``.git/config`` and ``.git/hooks``
 of the repository in the walled folder, and git runs the commands those name.
@@ -45,6 +45,12 @@ FETCHED = "refs/walled/"
 
 #: Where the commit of a submodule is kept in the submodule's push clone.
 FETCHED_SUBMODULE = "refs/walled-submodule/at"
+
+#: Where a fetched tag is kept in the push clone, one at a time.
+FETCHED_TAG = "refs/walled-tag/at"
+
+#: How many lines of a tag's message `walls push` prints.
+TAG_LINES_SHOWN = 20
 
 #: How much of a submodule's ``.git`` file is read.
 GITFILE_READ = 4096
@@ -112,6 +118,25 @@ class Review:
     def nothing_to_push(self) -> bool:
         """True if neither the branch nor a submodule has a commit the remotes lack."""
         return self.up_to_date and not self.submodules
+
+
+@dataclass
+class Tag:
+    """What a push of one tag would send."""
+
+    name: str
+    #: What the tag names: a tag object, or for a tag without a message the commit itself.
+    object: str
+    #: The commit it leads to.
+    commit: Commit
+    url: str
+    #: True if the remote has this very tag already.
+    on_remote: bool
+    #: Who made it and what it says; empty for a tag without a message.
+    tagger: str = ""
+    message: List[str] = field(default_factory=list)
+    #: Files in the commit that a new tag can set off on the remote.
+    automation: List[str] = field(default_factory=list)
 
 
 def printable(text: str) -> str:
@@ -481,10 +506,15 @@ def check_url(url: str, folder: str) -> None:
 
 def check_branch(clone: Path, branch: str) -> None:
     """Refuse a branch name that is not a plain branch name."""
-    bad = (not branch or branch.startswith("-") or branch == "HEAD"
-           or any(c in branch for c in ":*?[\\^~ \t\n") or ".." in branch or "@{" in branch)
-    if bad or _git(clone, "check-ref-format", f"refs/heads/{branch}", check=False, quiet=True).returncode != 0:
-        raise PushError(f"not a branch name: {printable(branch)!r}")
+    _check_name(clone, branch, "heads", "branch")
+
+
+def _check_name(clone: Path, name: str, kind: str, called: str) -> None:
+    """Refuse a *name* that is no plain name of a ref in ``refs/KIND``."""
+    bad = (not name or name.startswith("-") or name == "HEAD"
+           or any(c in name for c in ":*?[\\^~ \t\n") or ".." in name or "@{" in name)
+    if bad or _git(clone, "check-ref-format", f"refs/{kind}/{name}", check=False, quiet=True).returncode != 0:
+        raise PushError(f"not a {called} name: {printable(name)!r}")
 
 
 def is_set_up(folder: os.PathLike | str) -> bool:
@@ -699,6 +729,18 @@ def fetch_remote(clone: Path) -> None:
                         + (f"; git said: {said[:REASON_SHOWN]}" if said else "") + not_there_hint(url, said))
 
 
+def _fetch_ref(clone: Path, folder: str, ref: str, to: str, called: str) -> None:
+    """Copy *ref* of the walled repository to the ref *to* of the push clone, every object checked."""
+    proc = _git(clone, "-c", "protocol.file.allow=always", "-c", "fetch.fsckObjects=true",
+                "fetch", "--quiet", "--no-tags",
+                "--no-recurse-submodules", "--no-write-fetch-head", "file://" + folder,
+                f"+{ref}:{to}", check=False, quiet=True)
+    if proc.returncode != 0:
+        said = printable(" ".join((proc.stderr or "").split()))[:REASON_SHOWN]
+        raise PushError(f"could not fetch {called} from {folder}"
+                        + (f"; git said: {said}" if said else f" (is there such a {called.split()[0]}?)"))
+
+
 def fetch_branch(clone: Path, folder: str, branch: str) -> str:
     """Copy *branch* from the walled repository into the push clone.
 
@@ -710,15 +752,7 @@ def fetch_branch(clone: Path, folder: str, branch: str) -> str:
         The commit the branch is at.
     """
     check_branch(clone, branch)
-    source = "file://" + folder
-    proc = _git(clone, "-c", "protocol.file.allow=always", "-c", "fetch.fsckObjects=true",
-                "fetch", "--quiet", "--no-tags",
-                "--no-recurse-submodules", "--no-write-fetch-head", source,
-                f"+refs/heads/{branch}:{FETCHED}{branch}", check=False, quiet=True)
-    if proc.returncode != 0:
-        said = printable(" ".join((proc.stderr or "").split()))[:REASON_SHOWN]
-        raise PushError(f"could not fetch branch {branch} from {folder}"
-                        + (f"; git said: {said}" if said else " (is there such a branch?)"))
+    _fetch_ref(clone, folder, f"refs/heads/{branch}", FETCHED + branch, f"branch {branch}")
     tip = _resolve(clone, FETCHED + branch)
     if tip is None:
         raise PushError(f"branch {branch} did not arrive from {folder}")
@@ -813,6 +847,15 @@ def _changed_files(clone: Path, tip: str, remote_tip: Optional[str]) -> List[str
     return sorted(found)
 
 
+def _set_up(folder: os.PathLike | str) -> Tuple[str, Path]:
+    """The key of *folder* and its push clone; a `PushError` when there is none."""
+    key = check_folder(folder)
+    if not is_set_up(key):
+        raise PushError("no push clone for this folder yet; run 'walls push --setup URL' "
+                        "with the address of the repository to push to")
+    return key, clone_path(key)
+
+
 def review(folder: os.PathLike | str, branch: str, expect: Optional[str] = None) -> Review:
     """Fetch *branch* from the walled repository and describe what a push would send.
 
@@ -827,11 +870,7 @@ def review(folder: os.PathLike | str, branch: str, expect: Optional[str] = None)
             is not at the expected commit, or the remote branch has commits
             the walled one lacks.
     """
-    key = check_folder(folder)
-    clone = clone_path(key)
-    if not is_set_up(key):
-        raise PushError("no push clone for this folder yet; run 'walls push --setup URL' "
-                        "with the address of the repository to push to")
+    key, clone = _set_up(folder)
     url = remote_url(clone)
     if expect is not None and not re.fullmatch(rf"[0-9a-fA-F]{{{MIN_EXPECT},64}}", expect):
         raise PushError(f"the expected commit must be at least {MIN_EXPECT} characters of its hash")
@@ -918,6 +957,88 @@ def review_submodule(key: str, path: str, commit: str) -> Optional[Review]:
         return None
     fetch_submodule(clone, submodule_git_dir(key, path), commit)
     return _describe(clone, submodule_branch(clone), commit, remote_url(clone), path=path)
+
+
+def _commit(clone: Path, commit: str) -> Commit:
+    """One commit of the push clone, as it is shown."""
+    said = _git(clone, "log", "-1", "--format=%h%x1f%s%x1f%an%x1f%ad", "--date=short", commit, quiet=True).stdout
+    return Commit(*(printable(p) for p in (said.strip("\n").split("\x1f") + ["", "", ""])[:4]))
+
+
+def _remote_tag(clone: Path, name: str) -> Optional[str]:
+    """What the tag *name* is on the remote now, or None when there is none."""
+    ref = f"refs/tags/{name}"
+    proc = _git(clone, "ls-remote", "--quiet", "origin", ref, check=False, quiet=True)
+    if proc.returncode != 0:
+        said = printable(" ".join((proc.stderr or "").split()))[:REASON_SHOWN]
+        raise PushError(f"could not ask {printable(remote_url(clone))} for its tags" + (f"; git said: {said}" if said else ""))
+    for line in proc.stdout.splitlines():
+        found, _, called = line.partition("\t")
+        if called == ref:
+            return found
+    return None
+
+
+def review_tag(folder: os.PathLike | str, name: str, branch: Optional[Review] = None) -> Tag:
+    """Fetch the tag *name* from the walled repository and describe it.
+
+    A tag brings no commits of its own to the remote: they would go there
+    without having been listed.  Its commit has to be on a branch of the
+    remote, or in the branch that is pushed before it.
+
+    Parameters
+    ----------
+    folder
+        The walled folder, the top of its repository.
+    name
+        The tag.
+    branch
+        What `review` said of the branch that is pushed before the tag, if one is.
+
+    Raises
+    ------
+    PushError
+        If the tag cannot be fetched, does not name a commit, is another one
+        on the remote already, or its commit would not be on the remote.
+    """
+    key, clone = _set_up(folder)
+    _check_name(clone, name, "tags", "tag")
+    if branch is None:
+        fetch_remote(clone)
+    _fetch_ref(clone, key, f"refs/tags/{name}", FETCHED_TAG, f"tag {name}")
+    found = _git(clone, "rev-parse", "--verify", "--quiet", FETCHED_TAG, quiet=True).stdout.strip()
+    kind = _git(clone, "cat-file", "-t", found, quiet=True).stdout.strip()
+    commit, tagger, message = found, "", []
+    if kind == "tag":
+        head, _, text = _git(clone, "cat-file", "tag", found, quiet=True).stdout.partition("\n\n")
+        fields = dict(line.partition(" ")[::2] for line in reversed(head.splitlines()))
+        commit, kind = fields.get("object", ""), fields.get("type", "")
+        if fields.get("tag") != name:
+            raise PushError(f"tag {name} calls itself {printable(fields.get('tag', ''))!r}; nothing pushed")
+        tagger = printable(re.sub(r" \d+ [+-]\d+$", "", fields.get("tagger", "")))
+        message = [printable(line) for line in text.strip("\n").split("\n")]
+    if kind != "commit":
+        raise PushError(f"tag {name} does not name a commit; nothing pushed")
+    there = _remote_tag(clone, name)
+    if there is not None and there != found:
+        raise PushError(f"the remote has another tag {name} already. walls does not move a tag: give the new one "
+                        "another name; nothing pushed")
+    pushed = [branch.tip] if branch is not None else []
+    if there is None and _git(clone, "rev-list", "-n", "1", commit, "--not", "--remotes=origin", *pushed,
+                              quiet=True).stdout.strip():
+        raise PushError(f"tag {name} is at {commit[:12]}, which no branch on the remote has"
+                        + (f", nor {branch.branch}" if branch is not None else "")
+                        + f". Push it with its branch: walls push BRANCH --tag {name}; nothing pushed")
+    automation = [f for f in _names(clone, "ls-tree", "-r", "--name-only", "-z", commit)
+                  if f.startswith(".github/workflows/") or f == ".gitlab-ci.yml"]
+    return Tag(name=name, object=found, commit=_commit(clone, commit), url=remote_url(clone), on_remote=there is not None,
+               tagger=tagger, message=message, automation=automation)
+
+
+def push_tag(folder: os.PathLike | str, tag: Tag) -> None:
+    """Push exactly the tag that *tag* described. Git refuses it when the remote got one of that name meanwhile."""
+    if _git(clone_path(folder), "push", "origin", f"{tag.object}:refs/tags/{tag.name}", check=False).returncode != 0:
+        raise PushError(f"git push of tag {tag.name} failed; the tag is not on the remote")
 
 
 def push(folder: os.PathLike | str, what: Review) -> None:

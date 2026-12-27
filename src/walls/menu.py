@@ -1825,7 +1825,7 @@ def allowed_now() -> None:
     if start < 0:
         _paged("\n".join(["", "", "", told if told else "  walls could not work out a box for this folder."]))
         return
-    _by_screen(["", _margin() + _paint("What Claude is told in a box started here", "title"), "", *_told(told)])
+    _by_screen([_margin() + _paint("What Claude is told in a box started here", "title"), "", *_told(told)])
 
 
 def _margin() -> str:
@@ -1889,6 +1889,9 @@ def _told(text: str) -> List[str]:
     return out
 
 
+#: A folder every walls box has: where it is, the menu does not run.  The tests name another, to run in a box too.
+BOX_INFO = "/walls/info"
+
 #: At most this many refused Slurm requests are shown, the latest.
 REQUESTS_MAX = 30
 
@@ -1896,9 +1899,9 @@ REQUESTS_MAX = 30
 def refused() -> None:
     """What boxes asked for and did not get: hosts, and Slurm requests."""
     def heading(text: str) -> List[str]:
-        return ["", *(_margin() + _paint(ln, "title") for ln in _fold(text, _width() - len(_margin()))), ""]
+        return [*(_margin() + _paint(ln, "title") for ln in _fold(text, _width() - len(_margin()))), ""]
 
-    _by_screen([*heading("Hosts that boxes of this folder asked for:"), *_refused_hosts(),
+    _by_screen([*heading("Hosts that boxes of this folder asked for:"), *_refused_hosts(), "",
                 *heading("Slurm requests of boxes that were refused:"), *_refused_requests()])
 
 
@@ -1997,7 +2000,7 @@ def main(numbers: bool = False) -> None:
     """
     from . import cli
 
-    if os.environ.get("WALLS_BOX") or os.path.isdir("/walls/info"):
+    if os.environ.get("WALLS_BOX") or os.path.isdir(BOX_INFO):
         raise click.ClickException("this is a walls box. Settings are changed outside the box: run "
                                    "'walls permissions' in a terminal there.")
     cli._net_state()          # the installation check of a box start: a box must not have changed what runs here

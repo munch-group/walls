@@ -304,6 +304,12 @@ repository play no part. It then lists the commits, points out changes to
 files that a tool acts on by itself (`.github`, `.claude`, `.vscode`,
 `.envrc`, `.gitmodules`), asks, and pushes exactly the commit it showed.
 
+A tag (`walls push --tag NAME`) is copied and checked the same way, and
+the object that was shown is the one that is pushed. It has to lead
+straight to a commit that a branch of the remote has, or the branch pushed
+before it, so a tag cannot carry commits that were not listed. A tag of
+that name on the remote is never replaced.
+
 walls asks for a git with the security fixes of May 2024, and for a `.git`
 that is a folder with all its parts inside the walled folder. A linked
 worktree, a `.git` that is a link, a `commondir` file and an alternates
