@@ -23,12 +23,12 @@ Written 2026-12-27, at version 0.5.0. No large feature is missing. What is missi
 ## 2. The last breaking changes (0.6.0)
 
 - [x] Remove `walls pull`, the old name of `walls fetch`.
-- [ ] Move the owner's own setup to a box home for each folder. Then remove the shared home and the code that moves older setups. (To decide. The cost: a new login to Claude in each folder, and old conversations are not in the new homes.)
-- [ ] Decide whether the preset `github` stays, now that there is read-only GitHub.
-- [ ] Remove the `allow_*` settings nobody uses.
+- [x] Remove the shared box home and the code that moves older setups.
+- [x] Remove the preset `github`, now that there is read-only GitHub.
+- [x] Remove the `allow_*` settings nobody uses. `install.allow_writable` stays, for developing walls.
 - [x] A format number in the config file, and an older walls says that the file may be from a newer one.
 - [x] Close the small gaps of the review of 2026-12-23: hexadecimal addresses on `network.allow`, and tokens passed in with `--with-network`.
-- [ ] Go through `NEW-FEATURES.md` and `notes.txt`: each point goes in now, or waits for 1.1.
+- [x] Go through `NEW-FEATURES.md` and `notes.txt`: all of it is in.
 
 After 0.6.0 only fixes go in until 1.0.
 

@@ -17,7 +17,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import hostenv, selfcheck, walled
 from . import info as INFO
-from .config import Config, ConfigError, check_extra_args, expand, load_raw, walls_home
+from .config import Config, ConfigError, check_extra_args, expand, homes, load_raw, walls_home
 from .shellenv import (
     _is_within, box_prompt, capture_host_shell, color_aliases, host_path_mounts, render_rcfile,
 )
@@ -88,8 +88,6 @@ class Launch:
     left_out: List[str] = field(default_factory=list)
     #: The setting ``install.allow_writable`` (see `walls.selfcheck`).
     allow_writable_install: bool = False
-    #: The setting ``launch.allow_shared_keyring``.
-    allow_shared_keyring: bool = False
     #: What the box is told about itself (`walls.info`): the text of
     #: ``/walls/info/info.txt``, the folder in ``WALLS_HOME`` it is mounted
     #: from (made by `write_info`), and the setting ``claude.instructions``.
@@ -621,6 +619,9 @@ def build_command(
         raise LaunchError(f"cannot wall {walled.printable(given_cwd)}: {why}")
 
     claude_home = Path(os.path.realpath(expand(cfg["paths"]["home"])))
+    if claude_home == Path(os.path.realpath(homes())):
+        raise LaunchError("the settings of no folder were given: a box has the home of the folder it is started in, "
+                          f"and {walled.printable(str(claude_home))} holds the homes of all")
     work_root = Path(os.path.realpath(expand(cfg["paths"]["work"])))
     box_home = f"/home/{user}"
     display, scratch = box_names(cwd)
@@ -829,16 +830,16 @@ def build_command(
             walled.is_within(str(cwd), p) and p != str(cwd) for p in modes),
         proxies_left_out=[] if no_network else logins,
         ro=[p for p, mode in modes.items() if mode == "ro"],
-        home_in_box=box_home, own_home=bool(cfg["paths"].get("own_home")),
+        home_in_box=box_home,
         network="none" if job and no_network else network,
         allow=[e for e in listed if e not in filtered] if network == "relay" and not job else [],
         presets=[(name, preset.label) for name, preset in PRESETS.PRESETS.items()
-                 if name != "github" and PRESETS.state(name, listed) != "all"]
+                 if PRESETS.state(name, listed) != "all"]
         if network == "relay" and not job else [],
         github=cfg["github"]["read"] if reads_github else "",
         github_repos=list(cfg["github"]["repos"]) if cfg["github"]["read"] == "list" else [],
         github_public=bool(cfg["github"]["public"]),
-        github_offered=relayed and not job and not reads_github and PRESETS.state("github", listed) != "all",
+        github_offered=relayed and not job and not reads_github and not all(e in listed for e in PRESETS.GITHUB_SENDS),
         slurm=bool(slurm_bin) and not job, job=job,
         private_pid=bool(cfg["apptainer"]["private_pid"]),
         identity=bool(identity),
@@ -859,7 +860,7 @@ def build_command(
             raise LaunchError(
                 f"{walled.printable(told)}, where walls keeps what boxes are told about themselves, is "
                 f"inside {walled.printable(str(place))}, which a box can write. Move that folder out of "
-                "WALLS_HOME/info (paths.home, paths.work or the mount).")
+                "WALLS_HOME/info (paths.work or the mount).")
     argv += ["--bind", f"{info_dir / 'info'}:{INFO.INFO_IN_BOX}:ro"]
     if instructions:
         argv += ["--bind", f"{info_dir / 'claude'}:{INFO.CLAUDE_IN_BOX}:ro"]
@@ -909,7 +910,6 @@ def build_command(
         environ=box_env,
         left_out=left_out,
         allow_writable_install=bool(cfg.get("install", {}).get("allow_writable", False)),
-        allow_shared_keyring=bool(cfg.get("launch", {}).get("allow_shared_keyring", False)),
         network=network,
         info_text=info_text,
         info_dir=info_dir,
@@ -1004,26 +1004,17 @@ def private_pid_supported(timeout: float = 20.0) -> Optional[bool]:
 _KEYCTL_SYSCALL = {"x86_64": 250, "aarch64": 219, "ppc64le": 271, "s390x": 280}
 _KEYCTL_JOIN_SESSION_KEYRING = 1
 
-#: Printed when the box could not be given a session keyring of its own.
-KEYRING_WARNING = (
-    "could not give the box its own session keyring; it can read the keys in the "
-    "session keyring of this shell (a Kerberos ticket kept there, for example)"
-)
-
-
 #: Said when a box is not started because it would share the keyring.
 KEYRING_REFUSAL = (
     "could not give the box a session keyring of its own (this machine or its kernel refuses the "
     "call). The box would share the session keyring of this shell and could read the keys in it, "
-    "a Kerberos ticket kept there for example, so it is not started. To start boxes with the "
-    "shared keyring anyway: 'walls config set launch.allow_shared_keyring true' (for boxes of this folder; with --global for all folders)."
+    "a Kerberos ticket kept there for example, so it is not started."
 )
 
 _keyring_done: Optional[bool] = None
-_keyring_warned = False
 
 
-def own_keyring(allow_shared: bool = False) -> bool:
+def own_keyring() -> None:
     """Give this process a new session keyring, once, or refuse to go on.
 
     Called before the first program from an image runs (the probes that ask
@@ -1031,31 +1022,13 @@ def own_keyring(allow_shared: bool = False) -> bool:
     again harmlessly when the box is.  Everything walls starts afterwards,
     the host's ``bash -ic`` included, has the empty keyring too.
 
-    Parameters
-    ----------
-    allow_shared
-        The setting ``launch.allow_shared_keyring``: when the keyring cannot
-        be replaced, warn once and go on.
-
-    Returns
-    -------
-    :
-        True if this process has a keyring of its own.
-
     Raises
     ------
     LaunchError
-        If the keyring could not be replaced and *allow_shared* is false.
+        If the keyring could not be replaced.
     """
-    global _keyring_warned
-    if keyring_is_our_own():
-        return True
-    if not allow_shared:
+    if not keyring_is_our_own():
         raise LaunchError(KEYRING_REFUSAL)
-    if not _keyring_warned:
-        _keyring_warned = True
-        print(f"walls: warning: {KEYRING_WARNING}", file=sys.stderr)
-    return False
 
 
 def keyring_is_our_own() -> bool:
@@ -1197,7 +1170,7 @@ def prepare(launch: Launch) -> None:
                 "made it as a plain folder; remove it (or the scratch folder) and start again.")
     write_plain(launch.rcfile, launch.rcfile_text)
     write_info(launch)
-    own_keyring(launch.allow_shared_keyring)
+    own_keyring()
 
 
 def write_plain(path: os.PathLike | str, text: str) -> None:

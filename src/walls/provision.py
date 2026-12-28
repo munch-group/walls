@@ -5,9 +5,7 @@ from __future__ import annotations
 import getpass
 import os
 import re
-import shutil
 import subprocess
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence, Tuple
 
@@ -33,147 +31,18 @@ INSTALL_SCRIPT = "curl -fsSL https://claude.ai/install.sh | bash"
 INSTALL_SCRIPT = (f'set -o pipefail; f=`mktemp`; {INSTALL_SCRIPT} > "$f" 2>&1; rc=$?; '
                   '[ $rc = 0 ] || cat "$f"; rm -f "$f"; exit $rc')
 
-BASHRC_STUB = """\
-# Shared by all walls boxes (this folder is $HOME inside every box).
-# walls sources this file first and then sets the prompt, PATH and aliases
-# for the box, so per-box settings belong in 'walls config', not here.
-"""
-
-
-#: Where walls kept its folders before everything moved into ``~/.walls``:
-#: new key -> (old key, old default location).
-LEGACY_PATHS = {
-    "home": ("claude_home", "~/claude-home"),
-    "work": ("work_root", "~/claude-work"),
-    "images": ("image_dir", "~/.local/share/walls/images"),
-}
-
-
-@dataclass
-class Legacy:
-    """Something an earlier walls version left outside ``~/.walls``."""
-
-    what: str
-    old: Path
-    new: Path
-    #: False if *new* is already in use, so *old* cannot be moved there.
-    movable: bool
-
-
-def legacy_config_path() -> Path:
-    """Where the configuration file was kept before ``~/.walls``."""
-    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
-    return Path(base) / "walls" / "config.toml"
-
-
-def _legacy_cache_file() -> Path:
-    base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
-    return Path(base) / "walls" / "image-glibc.json"
-
-
-def _legacy_raw() -> C.Config:
-    """Read the old configuration file with its path keys renamed to today's."""
-    try:
-        with open(legacy_config_path(), "rb") as fh:
-            raw = C.tomllib.load(fh)
-    except C.tomllib.TOMLDecodeError as exc:
-        raise C.ConfigError(f"{legacy_config_path()}: {exc}") from exc
-    paths = raw.get("paths")
-    if isinstance(paths, dict):
-        for new, (old, _) in LEGACY_PATHS.items():
-            if old in paths:
-                paths[new] = paths.pop(old)
-    C.validate_table(raw, str(legacy_config_path()))
-    return raw
-
-
-def _free(p: Path) -> bool:
-    """Whether *p* can be taken over: it does not exist or is an empty folder."""
-    if p.is_symlink() or not p.exists():
-        return not p.is_symlink()
-    return p.is_dir() and not any(p.iterdir())
-
-
-def find_legacy() -> List[Legacy]:
-    """Return what an earlier walls version left in its old locations.
-
-    The old configuration file is carried over only if there is no new one.
-    A folder is listed only where the old configuration did not name another
-    location for it: a location the user chose stays where it is.
-    """
-    found: List[Legacy] = []
-    old_cfg, new_cfg = legacy_config_path(), C.config_path()
-    carry = old_cfg.is_file() and not new_cfg.exists()
-    if old_cfg.is_file():
-        found.append(Legacy("configuration", old_cfg, new_cfg, carry))
-    raw = _legacy_raw() if carry else C.load_raw()
-    cfg = C.effective(raw)
-    for new, (_, default) in LEGACY_PATHS.items():
-        old = C.expand(default)
-        target = C.expand(cfg["paths"][new])
-        if new in raw.get("paths", {}) or not old.is_dir() or old == target:
-            continue
-        found.append(Legacy(f"{new} folder", old, target, _free(target)))
-    return found
-
-
-def _rmdir_if_empty(p: Path) -> None:
-    try:
-        p.rmdir()
-    except OSError:
-        pass
-
-
-def migrate(found: List[Legacy]) -> List[Legacy]:
-    """Move the movable entries of *found* into place and return those moved."""
-    moved = []
-    for item in found:
-        if not item.movable:
-            continue
-        if item.what == "configuration":
-            C.save_raw(_legacy_raw())
-            item.old.unlink()
-        else:
-            item.new.parent.mkdir(parents=True, exist_ok=True)
-            _rmdir_if_empty(item.new)
-            shutil.move(str(item.old), str(item.new))
-        _rmdir_if_empty(item.old.parent)
-        moved.append(item)
-    if moved:
-        # image versions are remembered by path, so the old cache is of no use
-        cache = _legacy_cache_file()
-        try:
-            cache.unlink()
-        except OSError:
-            pass
-        _rmdir_if_empty(cache.parent)
-    return moved
-
-
 def ensure_dirs(cfg: C.Config) -> List[Path]:
-    """Create the box home folder, scratch root and image dir; return those created.
+    """Create the place of the box homes, the scratch root and the image dir; return those created.
 
-    Also gives the box home folder a ``.bashrc`` if it has none.  The box home folder
-    is writable from inside every box, so that file is only ever created
-    anew: an existing one is left alone, and a symlink there is never
-    followed, since a program in a box could point it outside the box.
+    The home of a folder's boxes is made at their first start (`walls.launch.make_home`).
     """
     made = []
-    for key in ("home", "work", "images"):
-        p = C.expand(cfg["paths"][key])
+    for p in (C.homes(), C.expand(cfg["paths"]["work"]), C.expand(cfg["paths"]["images"])):
         if not p.exists():
             p.mkdir(parents=True)
             made.append(p)
-    for key in ("home", "work"):
-        os.chmod(C.expand(cfg["paths"][key]), 0o700)
-    bashrc = C.expand(cfg["paths"]["home"]) / ".bashrc"
-    try:
-        fd = os.open(bashrc, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
-    except FileExistsError:
-        pass  # a file, or a symlink (even a dangling one): not ours to touch
-    else:
-        with os.fdopen(fd, "w") as fh:
-            fh.write(BASHRC_STUB)
+    for p in (C.homes(), C.expand(cfg["paths"]["work"])):
+        os.chmod(p, 0o700)
     return made
 
 
@@ -222,14 +91,12 @@ def admin_dir(cfg: C.Config) -> Path:
     home, so with a folder for all, what the box for one home left would be
     met by the box for another.
     """
-    home = C.expand(cfg["paths"]["home"])
-    own = cfg["paths"].get("own_home") and home.parent == C.walls_home() / "homes"
-    return C.expand(cfg["paths"]["work"]) / (f"{ADMIN}-{home.name}" if own else ADMIN)
+    return C.expand(cfg["paths"]["work"]) / f"{ADMIN}-{C.expand(cfg['paths']['home']).name}"
 
 
 def is_admin_dir(folder: str) -> bool:
     """Whether *folder* (as the relay's log names it) is one of the folders of `admin_dir`."""
-    return os.path.basename(folder) == ADMIN or os.path.basename(folder).startswith(ADMIN + "-")
+    return os.path.basename(folder).startswith(ADMIN + "-")
 
 
 def admin_launch(cfg: C.Config, command: Sequence[str], **kw):
@@ -447,14 +314,6 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
     """
     out: List[Tuple[Optional[bool], str]] = []
 
-    for item in find_legacy():
-        if item.movable:
-            out.append((None, f"{item.what}: {item.old} is from an earlier walls version and not used; "
-                              f"'walls setup' offers to move it to {item.new}"))
-        else:
-            out.append((None, f"{item.what}: {item.old} is no longer used, since {item.new} exists; "
-                              "delete it if you do not need it"))
-
     app: Optional[str] = None
     try:
         app = find_apptainer(cfg)
@@ -484,10 +343,11 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
     from . import presets
 
     listed = presets.normal(cfg["network"]["allow"])
-    if cfg["apptainer"].get("network", "host") == "relay" and any(e in listed for e in presets.GITHUB_CORE):
-        out.append((None, "GitHub is on the list of hosts (the preset github): a box can upload what it reads to "
-                          "any GitHub account. To only read from GitHub: walls net remove github, then "
-                          "walls config set github.read public"))
+    if cfg["apptainer"].get("network", "host") == "relay" and any(e in listed for e in presets.GITHUB_SENDS):
+        out.append((None, "GitHub is on the list of hosts: a box can upload what it reads to any GitHub account. To "
+                          "only read from GitHub, take off the hosts (walls net remove "
+                          + " ".join(e.rpartition(":")[0] for e in presets.GITHUB_SENDS if e in listed)
+                          + "), then: walls config set github.read public"))
 
     try:
         launch = build_command(cfg, cwd, apptainer="apptainer", aliases=[], host_prompt="")
@@ -496,14 +356,10 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
         # Without a keyring of its own it runs none of them, and says why.
         own = launch_module.keyring_is_our_own()
         if not own:
-            allowed = cfg["launch"]["allow_shared_keyring"]
-            out.append((None if allowed else False,
+            out.append((False,
                         "session keyring: a box cannot be given one of its own on this host, so it would "
                         "share the keyring of your shell and could read the keys in it. "
-                        + ("Boxes start anyway (launch.allow_shared_keyring is on)." if allowed else
-                           "No box is started. To start boxes anyway: walls config set "
-                           "launch.allow_shared_keyring true (for this folder; --global: for all)")
-                        + " The checks that run a program of the image were left out."))
+                        "No box is started. The checks that run a program of the image were left out."))
         out.append(_identity_check(cfg, launch.cwd))
         overridden = _identity_overridden(cfg)
         if overridden:

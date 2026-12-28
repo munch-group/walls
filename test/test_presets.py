@@ -35,8 +35,7 @@ def allowed() -> list:
 
 
 def test_the_presets_are_entries_of_the_list_and_hold_no_upload_host() -> None:
-    assert list(PR.PRESETS) == ["claude", "python", "conda", "github", "literature", "sequences", "pathways",
-                                "connectors"]
+    assert list(PR.PRESETS) == ["claude", "python", "conda", "literature", "sequences", "pathways", "connectors"]
     every = [e for p in PR.PRESETS.values() for e in p.entries]
     for name, preset in PR.PRESETS.items():
         assert preset.label and preset.opens.endswith(".") and preset.entries
@@ -52,8 +51,8 @@ def test_the_presets_are_entries_of_the_list_and_hold_no_upload_host() -> None:
         assert f"{host}:443" not in every, host
     # storage where anyone can rent a part: the host name of a connection reaches every bucket
     assert not [e for e in every if "amazonaws.com" in e or "googleapis.com" in e or "cloudfront.net" in e]
-    assert [n for n, p in PR.PRESETS.items() if p.sends] == ["github", "connectors"]
-    assert "upload" in PR.PRESETS["github"].opens and "walls push" in PR.PRESETS["github"].opens
+    assert [n for n, p in PR.PRESETS.items() if p.sends] == ["connectors"]
+    assert not [e for e in every if "github" in e] and "walls push" in PR.danger("github.com:443")
     assert PR.OPTIONAL <= set(PR.PRESETS["claude"].entries)
     assert all(len(p.label) <= 54 for p in PR.PRESETS.values())
     assert len(PR.PRESETS["pathways"].label) <= 54                   # no wider than the widest label before it
@@ -89,7 +88,7 @@ def test_allow_list_and_remove(env: dict) -> None:
     assert "only the hosts below" in shown and "python (Python packages (PyPI))" in shown and "conda (" in shown
     assert "Not on the list: claude, literature" in shown and "github" not in shown and "in no preset" not in shown
     every = run("net", "list", "--presets").output
-    assert "github: GitHub: download, and upload  [not on the list]" in every and "walls net allow github" in every
+    assert "github" not in every.lower()
     assert "python: Python packages (PyPI)  [on the list]" in every
 
     gone = run("net", "remove", "python")
@@ -100,18 +99,18 @@ def test_allow_list_and_remove(env: dict) -> None:
 
 
 def test_what_is_asked_for_before_it_is_allowed(env: dict) -> None:
-    # a preset that data can be sent to: asked, default no
-    no = run("net", "allow", "github", input="\n")
+    # a host that data can be sent to: asked, default no
+    no = run("net", "allow", "github.com", input="\n")
     assert no.exit_code != 0 and "Allow it?" in no.output and "Every box started in" in no.output and allowed() == []
-    assert "could be uploaded to any GitHub account" in no.output
-    yes = run("net", "allow", "github", input="y\n")
+    assert "anything Claude can read could be uploaded through it" in no.output
+    yes = run("net", "allow", "github.com", input="y\n")
     assert yes.exit_code == 0 and "github.com:443" in allowed()
     # a host walls does not know: said so, asked, default no
     no = run("net", "allow", "paste.example", input="n\n")
     assert no.exit_code != 0 and "not known to walls: anything Claude can read could be sent there" in no.output
     assert "paste.example:443" not in allowed()
     assert run("net", "allow", "paste.example", "--yes").exit_code == 0 and "paste.example:443" in allowed()
-    assert "in no preset (added by hand):\n    paste.example:443" in run("net", "list").output
+    assert "in no preset (added by hand):\n    github.com:443\n    paste.example:443" in run("net", "list").output
     # a host of a preset alone: no question, it is a download host
     assert run("net", "allow", "pypi.org").exit_code == 0 and "pypi.org:443" in allowed()
     assert "python (Python packages (PyPI)): only part of it" in run("net", "list").output
@@ -123,12 +122,12 @@ def test_what_is_asked_for_before_it_is_allowed(env: dict) -> None:
 
 def test_removing_a_preset_leaves_what_another_holds(env: dict, monkeypatch) -> None:
     both = dict(PR.PRESETS)
-    both["mirror"] = PR.Preset("A mirror", "Downloads.", ("github.com:443", "mirror.example:443"))
+    both["mirror"] = PR.Preset("A mirror", "Downloads.", ("mirror.example:443", "pypi.org:443"))
     monkeypatch.setattr(PR, "PRESETS", both)
-    assert run("net", "allow", "github", "mirror", "--yes").exit_code == 0
-    out = run("net", "remove", "github")
-    assert "github.com:443 stays: another preset on the list holds it" in out.output
-    assert "github.com:443" in allowed() and "api.github.com:443" not in allowed()
+    assert run("net", "allow", "python", "mirror", "--yes").exit_code == 0
+    out = run("net", "remove", "python")
+    assert "pypi.org:443 stays: another preset on the list holds it" in out.output
+    assert "pypi.org:443" in allowed() and "files.pythonhosted.org:443" not in allowed()
     monkeypatch.setattr(PR, "RETIRED", {"mirror.example:443": ("mirror", "9.9", "the site closed")})
     assert "mirror.example:443 is no longer in the preset 'mirror' (since 9.9: the site closed)" in run("net", "list").output
 
@@ -136,7 +135,7 @@ def test_removing_a_preset_leaves_what_another_holds(env: dict, monkeypatch) -> 
 def test_the_summary_of_what_was_refused_offers_presets_only(env: dict) -> None:
     log = R.log_path()
     log.parent.mkdir(parents=True)
-    work = str(env["home"] / ".walls/work/_walls-admin")
+    work = str(env["home"] / ".walls/work/_walls-admin-proj-1234")
     rows = [("pypi.org:443", 403, "/p"), ("pypi.org:443", 403, "/q"), ("api.anthropic.com.evil.example:443", 403, "/p"),
             ("127.0.0.1:8888", 403, "/p"), ("example.org:22", 403, "/p"), ("gone.example:443", 502, "/p"),
             ("public.telemetry.anaconda.com:443", 403, "/p"), ("registry.npmjs.org:443", 403, work),
@@ -291,17 +290,20 @@ def test_setup_installs_under_the_relay_and_says_where_to_go_on_a_front_end(env:
     monkeypatch.setattr(P, "install_claude", lambda cfg, **kw: ran.append(kw) or 0)
     monkeypatch.setattr(P, "claude_installed", lambda cfg, user=None: bool(ran))
     monkeypatch.setattr(cli, "private_pid_supported", lambda: False)             # a front end
-    out = run("setup", "--yes", "--shared-home")
+    out = run("setup", "--yes")
     # said before anything is asked or written, and the setup is still a new one afterwards
     assert out.exit_code != 0 and "srun --pty walls setup" in out.output and not ran and not started
     assert not C.config_path().exists() and "How much" not in out.output and "Pull" not in out.output
-    assert "Nothing was set up." in out.output and "created" not in out.output and not (env["home"] / ".walls/home").exists()
+    assert "Nothing was set up." in out.output and "created" not in out.output and not (env["home"] / ".walls/homes").exists()
     assert run("setup", "--network", "own").exit_code != 0 and not C.config_path().exists()
     monkeypatch.setattr(cli, "private_pid_supported", lambda: True)              # a compute node
-    flag = run("setup", "--yes", "--shared-home", "--no-private-pid")
+    flag = run("setup", "--yes", "--no-private-pid")
     assert flag.exit_code != 0 and "would share the host's" in flag.output and "does not let" not in flag.output
     assert not C.config_path().exists()
-    out = run("setup", "--yes", "--shared-home")
+    out = run("setup", "--yes")
+    assert out.exit_code == 0 and not ran and not started, out.output             # installed in a folder, not by setup
+    C.save_raw({**C.load_raw(), "mounts": {"workdir": "/work"}})
+    out = run("claude", "install")
     assert out.exit_code == 0 and ran == [{"net_bin": "/n/bin", "net_run": "/n/run"}], out.output
     assert set(PR.PRESETS["claude"].entries) <= set(started[0]) and "Let this one box" not in out.output
     assert "Claude Code is installed at" in out.output
@@ -364,15 +366,24 @@ def test_names_that_are_no_full_host_names_are_not_taken() -> None:
     assert PR.resolve([" python "]) == (["python"], [])
 
 
+def test_github_is_no_preset(env: dict) -> None:
+    out = run("net", "allow", "GitHub", "--yes")
+    assert out.exit_code != 0 and "github.read public" in out.output and "walls push" in out.output and allowed() == []
+    assert run("net", "allow", "raw.githubusercontent.com", input="n\n").exit_code != 0         # asked too
+    assert PR.describe("raw.githubusercontent.com:443") == (
+        "GitHub: read it with github.read, without this host on the list", None)
+    assert PR.danger("pypi.org:443") == PR.PRESETS["python"].danger and "x.example" in PR.danger("x.example:443")
+
+
 def test_an_entry_typed_in_another_form_is_the_same_entry(env: dict) -> None:
-    for entry in ["GitHub.com:443", *PR.PRESETS["github"].entries[:2]]:
+    for entry in ["Pypi.org:443", "files.pythonhosted.org:443"]:
         assert run("config", "add", "network.allow", entry, "--global").exit_code == 0
-    assert PR.normal(["GitHub.com:443", "github.com:443"]) == ["github.com:443"]
+    assert PR.normal(["Pypi.org:443", "pypi.org:443"]) == ["pypi.org:443"]
     listed = run("net", "list").output
-    assert "github (" in listed and listed.count("github.com:443") >= 1
-    out = run("net", "remove", "github")           # from the folder: what is for all folders stays, and is named
-    assert out.exit_code == 0 and len(network()[1]) == 3 and "walls net remove github.com:443 --global" in out.output
-    out = run("net", "remove", "github", "--global")
+    assert "python (" in listed and "only part of it" not in listed
+    out = run("net", "remove", "python")           # from the folder: what is for all folders stays, and is named
+    assert out.exit_code == 0 and len(network()[1]) == 2 and "walls net remove pypi.org:443 --global" in out.output
+    out = run("net", "remove", "python", "--global")
     assert out.exit_code == 0 and network()[1] == [], out.output
     assert run("config", "add", "network.allow", "PyPI.org:443").exit_code == 0          # the folder's own
     assert run("net", "remove", "pypi.org").exit_code == 0 and network()[1] == []
@@ -433,7 +444,7 @@ def test_a_misspelled_preset_is_helped_and_given_no_command_to_copy() -> None:
         PR.entry_for("pyton")
     text = str(said.value)
     assert "'pyton' is neither a preset nor a host name" in text and "did you mean python?" in text
-    assert "claude, python, conda, github" in text and "pyton:443" not in text and "--global" not in text
+    assert "claude, python, conda, literature" in text and "pyton:443" not in text and "--global" not in text
 
 
 

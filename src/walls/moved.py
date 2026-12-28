@@ -64,7 +64,7 @@ def kept(key: str, raw: C.Config) -> List[str]:
     found = []
     if key in raw.get("folders", {}):
         found.append("settings")
-    if (C.walls_home() / "homes" / W.scratch_name(key)).is_dir():
+    if (C.homes() / W.scratch_name(key)).is_dir():
         found.append("a box home")
     if P.clone_path_of(key).is_dir():
         found.append("a push clone")
@@ -110,7 +110,7 @@ def plan(old: str, new: str, raw: C.Config) -> Plan:
             if to in table:
                 made.in_the_way.append(f"settings for {to} (they would be replaced by those of {key})")
         cfg = C.effective(raw, key)
-        homes = C.walls_home() / "homes"
+        homes = C.homes()
         moves = [Move("box home", homes / W.scratch_name(key), homes / W.scratch_name(to), "home"),
                  Move("scratch folder", C.expand(cfg["paths"]["work"]) / W.scratch_name(key),
                       C.expand(cfg["paths"]["work"]) / W.scratch_name(to), "work")]
@@ -120,10 +120,9 @@ def plan(old: str, new: str, raw: C.Config) -> Plan:
             for path in P.submodules_set_up(main):
                 moves.append(Move(f"push clone of the submodule {path}", P.submodule_clone_path_of(key, path),
                                   P.submodule_clone_path_of(to, path), "push", to))
-        # Claude Code keeps conversations by the path of the folder: in the folder's own home, or in the shared one
-        own = moves[0].src.is_dir()
-        inside = (moves[0].dst if own else C.expand(cfg["paths"]["home"])) / ".claude" / "projects"
-        was = (moves[0].src if own else C.expand(cfg["paths"]["home"])) / ".claude" / "projects" / projects_name(key)
+        # Claude Code keeps conversations in the box home, by the path of the folder
+        inside = moves[0].dst / ".claude" / "projects"
+        was = moves[0].src / ".claude" / "projects" / projects_name(key)
         if was.is_dir():
             moves.append(Move("Claude's conversations of the folder", inside / projects_name(key),
                               inside / projects_name(to), "projects"))

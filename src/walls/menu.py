@@ -117,7 +117,7 @@ WRAP_DEFAULT = 80
 WRAP_MAX = 100
 
 #: Titles of screens of one setting that the first screen names otherwise.
-TITLES = {"shell.env_pass": "Variables", "launch.allow_shared_keyring": "Keyring", "paths.own_home": "Box home"}
+TITLES = {"shell.env_pass": "Variables"}
 
 #: The note of a row that holds for all folders, which the menu does not change.
 ALL_FOLDERS = "set for all folders"
@@ -1308,8 +1308,8 @@ def _on_the_list(allow: Sequence[str]) -> str:
     from . import presets as PR
 
     parts = [name if PR.state(name, allow) == "all" else f"part of {name}"
-             for name in PR.offered(allow) if PR.state(name, allow) != "none"]
-    other = [e for e in allow if not PR.holders(e, allow)]
+             for name in PR.PRESETS if PR.state(name, allow) != "none"]
+    other = [e for e in allow if not PR.presets_of(e)]
     if other:
         parts.append(f"{len(other)} host(s) added by hand")
     return ", ".join(parts) if parts else "nothing yet: Claude needs the preset claude"
@@ -1357,8 +1357,7 @@ def _allow(names: Sequence[str]) -> bool:
     for name in wanted:
         _say(f"  {name}: {PR.PRESETS[name].danger}")
     for host in hosts:
-        _say(f"  {_safe(host)}: " + (PR.PRESETS[PR.presets_of(host)[0]].danger if PR.presets_of(host)
-                                       else PR.UNKNOWN_DANGER.format(host=_safe(_host(host)))))
+        _say(f"  {_safe(host)}: {_safe(PR.danger(host))}")
     _say(f"  For boxes started in this folder ({_safe(_here())}): " + _safe(", ".join(new)))
     if mode != "relay":
         _say("  (" + ("A box has the same network as this machine now" if mode == "host" else
@@ -1440,7 +1439,7 @@ def _allow_asked(wanted: Sequence[str], hosts: Sequence[str], new: Sequence[str]
             preset = PR.PRESETS[holders[0]]
             text += [f"{_safe(_host(host))} is one of the hosts of '{holders[0]}' ({preset.label}).", preset.danger, ""]
         else:
-            text += [PR.UNKNOWN_DANGER.format(host=_safe(_host(host))), ""]
+            text += [_safe(PR.danger(host)), ""]
     if not one:
         text += ["It allows: " + ", ".join(shown), ""]
     text.append(f"It counts for boxes started in this folder ({_safe(_here())}), from their next start."
@@ -1489,7 +1488,7 @@ def _asked_for(allow: Sequence[str]) -> Tuple[List[str], List[str]]:
             continue
         if target in allow or target in hosts or target in of_presets or target in PR.NOT_NEEDED:
             continue
-        if PR.presets_of(target):
+        if PR.presets_of(target) or target in PR.GITHUB_HOSTS:
             of_presets.append(target)
             continue
         try:
@@ -1540,9 +1539,9 @@ def hosts() -> None:
                         "ticked here or not.")
         rows: List[Row] = []
         width = max(len(n) for n in PR.PRESETS) + 2
-        if any(e in PR.PRESETS["github"].entries for e in asked_of_presets) and not read:
+        if any(e in PR.GITHUB_HOSTS for e in asked_of_presets) and not read:
             text.append("A box asked for GitHub. To let boxes read from it, use the screen GitHub, not this list.")
-        for name in PR.offered(allow):
+        for name in PR.PRESETS:
             preset = PR.PRESETS[name]
             state = PR.state(name, allow)
             held = [e for e in preset.entries if e in allow]
@@ -1571,13 +1570,13 @@ def hosts() -> None:
                                     note="a box asked for it" if entry in asked_of_presets else "",
                                     act=lambda entry=entry: _allow([entry])))
         for entry in allow:
-            if not PR.holders(entry, allow) and entry in for_all:
+            if not PR.presets_of(entry) and entry in for_all:
                 rows.append(Row("check", _host(entry), on=True, note="added by hand; " + ALL_FOLDERS))
-            elif not PR.holders(entry, allow):
+            elif not PR.presets_of(entry):
                 rows.append(Row("check", _host(entry), on=True, note="added by hand",
                                 act=lambda entry=entry: take_off(entry)))
         for entry in gone:
-            if entry not in allow and not PR.holders(entry, allow):
+            if entry not in allow and not PR.presets_of(entry):
                 rows.append(Row("check", _host(entry), on=False, note="removed just now", quiet=True,
                                 act=lambda entry=entry: _allow([entry])))
         new = [entry for entry in asked if entry not in gone]
@@ -1628,7 +1627,7 @@ GITHUB_MODES = {"public": "Public repositories, no login", "own": "Repositories 
 #: The screen on which a setting that is in the way of GitHub is changed.
 _CHANGED_ON = {"apptainer.network": "Network", "network.allow": "Network, then the list of hosts",
                "shell.env_pass": "Variables", "mounts.ro": "Folders", "mounts.rw": "Folders",
-               "path.mount_host_path": "Folders", "paths.own_home": "Box home"}
+               "path.mount_host_path": "Folders"}
 
 
 def _changed_where(obstacle: Any) -> str:
@@ -1811,8 +1810,7 @@ def slurm() -> None:
         text.append(f"The boxes of all your folders together: at most {caps['user_max_jobs'][0]} jobs at once and "
                     f"{caps['user_max_submissions_per_day'][0]} submissions a day. Unless those are set, they "
                     "follow the largest limit any folder has: a higher limit here raises them.")
-        return choose("Slurm jobs", text, [_line(keys[0]), *(_line(key, indent=2) for key in keys[1:]),
-                                           _line("slurm.allow_shared_pid")])
+        return choose("Slurm jobs", text, [_line(keys[0]), *(_line(key, indent=2) for key in keys[1:])])
 
     loop(screen)
 
@@ -2031,12 +2029,6 @@ def main(numbers: bool = False) -> None:
             first("Variables", (f"{len(passed)} of your shell's variables are handed to a box" if passed
                                 else "none of your shell's variables is handed to a box"),
                   lambda: setting("shell.env_pass")),
-            first("Box home", ("this folder's own" if cfg["paths"]["own_home"]
-                               else "shared with the boxes of your other folders"),
-                  lambda: setting("paths.own_home")),
-            first("Keyring", ("a box may share the session keyring of your shell"
-                              if cfg["launch"]["allow_shared_keyring"] else "a box never shares yours"),
-                  lambda: setting("launch.allow_shared_keyring")),
             action("Show what a box started here is allowed", allowed_now),
             action("Show what was refused", refused),
         ], back="Quit")

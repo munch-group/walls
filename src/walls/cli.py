@@ -110,7 +110,7 @@ def _fail(msg: str) -> None:
 def _image_run(cfg: C.Config, cmd: List[str]) -> int:
     """Run a pull or a build, with a session keyring of its own (or not at all)."""
     try:
-        own_keyring(cfg["launch"]["allow_shared_keyring"])
+        own_keyring()
     except LaunchError as exc:
         _fail(str(exc))
     return I.run(cmd)
@@ -126,36 +126,6 @@ def _load_raw() -> C.Config:
 
 def _cfg(folder: Optional[os.PathLike | str] = None) -> C.Config:
     return C.effective(_load_raw(), folder)
-
-
-def _setup_migrate(yes: bool) -> None:
-    """Offer to move what an earlier walls version left outside the walls folder.
-
-    Declining is fine: setup then goes on with a fresh walls folder and the
-    old files stay where they are, unused.
-    """
-    try:
-        found = P.find_legacy()
-    except C.ConfigError as exc:
-        _fail(str(exc))
-    waiting = [i for i in found if i.movable]
-    for i in found:
-        if not i.movable:
-            click.echo(f"{i.old} is no longer used, since {i.new} exists; delete it if you do not need it")
-    if not waiting:
-        return
-    click.echo(f"walls now keeps its files in {C.walls_home()}. An earlier version left these, "
-               "which can be moved there:")
-    for i in waiting:
-        click.echo(f"  {i.old} -> {i.new}")
-    if not (yes or click.confirm("Move them now? (close all boxes first)", default=True)):
-        click.echo("nothing was moved; setting up without them")
-        return
-    try:
-        P.migrate(waiting)
-    except (OSError, C.ConfigError) as exc:
-        _fail(f"moving failed: {exc}")
-    click.echo("moved")
 
 
 class WallsGroup(click.Group):
@@ -275,7 +245,7 @@ def run(ctx: click.Context, ro: Sequence[str], rw: Sequence[str],
     try:
         if not dry_run:
             # before the probes run a program from the image
-            own_keyring(cfg["launch"]["allow_shared_keyring"])
+            own_keyring()
         if cfg["apptainer"].get("network", "host") == "relay":
             net.update(_start_relay(cfg, cwd, build, dry_run))
         if cfg["slurm"]["enabled"]:
@@ -304,10 +274,6 @@ def run(ctx: click.Context, ro: Sequence[str], rw: Sequence[str],
     if _network_unset(_load_raw()) and not chosen_here and not dry_run:
         click.echo("walls: note: the network of boxes was never chosen, so this box reaches everything you reach "
                    "from this machine. 'walls setup' at a terminal asks (or: 'walls setup --network packages').", err=True)
-    if C.own_home_undecided(_load_raw()) and not cfg["paths"]["own_home"] and not dry_run:
-        click.echo("walls: note: all your boxes share one home folder, so a box of one folder can leave files that "
-                   "the boxes of your other folders read and run. 'walls setup' at a terminal offers a home of "
-                   "its own for each folder (or: 'walls setup --own-home').", err=True)
     for w in warnings:
         click.echo(_shown(f"walls: warning: {w}"), err=True)
     if launch.path_alone and (dry_run or _first_time_told(launch)):
@@ -329,9 +295,7 @@ def run(ctx: click.Context, ro: Sequence[str], rw: Sequence[str],
             broker.close()
         msg = str(exc)
         if msg == NO_PRIVATE_PID and broker is not None:
-            msg += (" With Slurm access on, a box that shares the host's processes also needs "
-                    "'walls config set slurm.allow_shared_pid true', or start it with "
-                    "'walls run --no-slurm'.")
+            msg += " A box that shares the host's processes gets no Slurm access: add --no-slurm too."
         _fail(msg)
 
 
@@ -602,8 +566,7 @@ def net_allow(names: Sequence[str], yes: bool, global_: bool, folder: Optional[s
     are added to network.allow for the boxes of the current folder, or
     with --global for the boxes of all folders; they count when
     apptainer.network is relay. A folder's hosts add to those for all
-    folders. All boxes share one home folder, so this keeps order between
-    your folders and is not a wall between their boxes.
+    folders.
 
     The relay cannot tell reading from writing: a box can send what it
     reads to any host on the list that takes it. walls asks before it adds
@@ -722,8 +685,6 @@ def net_list(show_presets: bool) -> None:
                 click.echo(f"    {entry}")
             if PR.state(name, allow) != "all":
                 click.echo(f"  walls net allow {name}")
-            if name == "github":
-                click.echo("  To only read from GitHub, without this: walls config set github.read public")
         return
     said = {"host": "everything this machine reaches (apptainer.network is 'host'; the list below counts for nothing)",
             "none": "nothing (apptainer.network is 'none'; the list below counts for nothing)",
@@ -732,7 +693,7 @@ def net_list(show_presets: bool) -> None:
     click.echo(f"(boxes started in {W.printable(C.folder_key(os.getcwd()))}: what is set for this folder and "
                "for all folders)")
     left = list(allow)
-    for name in PR.offered(allow):
+    for name in PR.PRESETS:
         preset, st = PR.PRESETS[name], PR.state(name, allow)
         if st == "none":
             continue
@@ -752,7 +713,7 @@ def net_list(show_presets: bool) -> None:
     for entry, preset, version, why in PR.retired(allow):
         click.echo(f"{entry} is no longer in the preset '{preset}' (since {version}: {why}). "
                    f"To take it off: walls net remove {entry}")
-    missing = [n for n in PR.offered(allow) if PR.state(n, allow) == "none"]
+    missing = [n for n in PR.PRESETS if PR.state(n, allow) == "none"]
     if missing:
         click.echo(f"Not on the list: {', '.join(missing)}  ('walls net list --presets' shows what each opens)")
 
@@ -857,8 +818,8 @@ def refused_hosts(entries: Sequence[dict], allow: Sequence[str], reads_github: b
                 said, preset = "GitHub: read with github.read, and need not be on the list while it is on", None
             elif host in G.EXEMPT:
                 said, preset = "a download host of GitHub: may be on the list by itself with github.read on", None
-        elif preset == "github":
-            said, preset, github = "GitHub: can be read without being on the list", None, True
+        elif target in PR.GITHUB_HOSTS:
+            said, github = "GitHub: can be read without being on the list", True
         out.append(RefusedHost(target, said, preset, github, targets[target]))
     return read_only, out
 
@@ -872,8 +833,8 @@ def _net_summary(entries: Sequence[dict]) -> List[str]:
     and a command is named for a preset only, never for a host: a box cannot
     put its own choice in front of the owner as something to approve.
 
-    The preset ``github`` is never offered: for the hosts of GitHub that
-    ``github.read`` covers, that setting is named.
+    For the hosts of GitHub that ``github.read`` covers, that setting is
+    named.
     """
     from . import ghread as G
     from . import presets as PR
@@ -1013,7 +974,7 @@ def push_command(branch: Optional[str], commit: Optional[str], tags: Tuple[str, 
     from . import push as U
 
     try:
-        U.check_git(_cfg()["push"]["allow_old_git"])
+        U.check_git()
         if (submodule or submodule_branch) and not setup_url:
             _fail("--submodule goes with --setup URL: walls push --setup URL --submodule PATH")
         if submodule_branch and not submodule:
@@ -1104,7 +1065,7 @@ def fetch_command(branch: Optional[str], every: bool, folder: str) -> None:
     if every and branch:
         _fail("--all is every branch: leave out BRANCH, or leave out --all")
     try:
-        U.check_git(_cfg()["push"]["allow_old_git"])
+        U.check_git()
         got = U.fetch_all(folder) if every else U.fetch(folder, branch)
     except U.PushError as exc:
         _fail(str(exc))
@@ -1231,27 +1192,21 @@ _PRIVATE_PID_OPTION = click.option(
 def _admin_cfg(private_pid: Optional[bool]) -> C.Config:
     """The configuration for a command that runs its own box, for Claude Code in a box home.
 
-    Where the current folder's boxes have a home of their own, that home
-    and the folder's settings; otherwise the shared home and what holds
-    for all folders.  Refused in a folder that would have a home of its
-    own and in which walls starts no box (your home folder, for example):
-    there is no home to install into.
+    That is the home of the current folder's boxes, and the folder's
+    settings.  Refused in a folder in which walls starts no box (your home
+    folder, for example): there is no home to install into.
     """
     here = os.getcwd()
-    if not C.own_home(_load_raw(), here):
-        cfg = _cfg()
-        cfg["paths"]["own_home"] = False
-    else:
-        cfg = _cfg(here)
-        try:
-            check_writable(Path(os.path.realpath(here)), cfg,
-                           Path(os.path.realpath(os.environ.get("HOME") or os.path.expanduser("~"))), "walled folder")
-            why = mount_problem(here, cfg)
-        except LaunchError as exc:
-            why = str(exc)
-        if why:
-            _fail("Claude Code is installed for one folder at a time, into the box home of that folder. walls "
-                  f"starts no box in this folder ({why}). Run the command in the folder you start Claude in.")
+    cfg = _cfg(here)
+    try:
+        check_writable(Path(os.path.realpath(here)), cfg,
+                       Path(os.path.realpath(os.environ.get("HOME") or os.path.expanduser("~"))), "walled folder")
+        why = mount_problem(here, cfg)
+    except LaunchError as exc:
+        why = str(exc)
+    if why:
+        _fail("Claude Code is installed for one folder at a time, into the box home of that folder. walls "
+              f"starts no box in this folder ({why}). Run the command in the folder you start Claude in.")
     if private_pid is not None:
         cfg["apptainer"]["private_pid"] = private_pid
     return cfg
@@ -1306,40 +1261,6 @@ _NETWORK_CHOICES: Dict[str, Optional[tuple]] = {"own": ("claude",), "packages": 
 def _at_terminal() -> bool:
     """A person can be asked: standard input and output are a terminal."""
     return sys.stdin.isatty() and sys.stdout.isatty()
-
-
-def _setup_home(new: bool, flag: Optional[bool], yes: bool) -> None:
-    """Settle whether each folder's boxes have a home of their own, for all folders, when that was never said.
-
-    A new setup, and one whose shared home was never used, gets homes of
-    their own.  A setup of an earlier version, with Claude Code, its login
-    and its conversations in the shared home, is asked, with "keep it as
-    it is" as the default, and is not changed without a person or a flag.
-    """
-    raw = _load_raw()
-    paths = raw.get("paths", {}) if isinstance(raw.get("paths"), dict) else {}
-    if flag is None and isinstance(paths.get("own_home"), bool):
-        return
-    shared = C.effective(raw)["paths"]["home"]
-    choice = flag
-    if choice is None and (new or not C.shared_home_in_use(shared)):
-        choice = True
-    if choice is None and _at_terminal() and not yes:
-        click.echo(
-            f"\nAll your boxes share one home folder ({shared}). What a box of one folder writes there\n"
-            "(Claude's settings and instructions, a .bashrc, programs) is read and run by the boxes of every\n"
-            "other folder. This version can give each folder a box home of its own instead.\n"
-            "With homes of their own, Claude Code is installed and logged in again in each folder, at its first\n"
-            "start there, and the conversations Claude kept so far stay in the shared home: they are not\n"
-            "deleted, and a folder can be given the shared home back (walls config set paths.own_home false).")
-        choice = click.confirm("Give each folder a box home of its own?", default=False)
-    if choice is None:
-        click.echo(f"\nAll your boxes share one home folder ({shared}). Left as it is. For a box home of its own "
-                   "for each folder: 'walls setup' at a terminal asks, or 'walls setup --own-home'.")
-        return
-    _edit(C.set_value, None, "paths.own_home", choice)
-    click.echo("box home: " + ("one of its own for each folder (paths.own_home = true)" if choice else
-                               f"one for all boxes, {shared} (paths.own_home = false)"))
 
 
 def _setup_alias(flag: Optional[bool], yes: bool) -> bool:
@@ -1473,8 +1394,7 @@ def _claude_for_this_folder(cfg: C.Config, command: Sequence[str], private_pid: 
     if not command or os.path.basename(command[0]) != "claude" or P.claude_installed(cfg):
         return
     home = C.expand(cfg["paths"]["home"])
-    what = (f"Claude Code is not installed in the box home of this folder ({home})."
-            if cfg["paths"]["own_home"] else f"Claude Code is not installed in the box home ({home}).")
+    what = f"Claude Code is not installed in the box home of this folder ({home})."
     if not _at_terminal():
         click.echo(f"walls: note: {what} To install it: 'walls claude install' in this folder, at a terminal.",
                    err=True)
@@ -1559,7 +1479,7 @@ def _setup_network(new: bool, flag: Optional[str], yes: bool, ask: bool = True) 
     click.echo("Network: Claude reaches only " + ", ".join(PR.PRESETS[name].label for name in wanted)
                + (_shown(", and what was on the list before: " + ", ".join(others)) if others else "")
                + ".\n  Jobs that Claude submits to Slurm get no network.")
-    if PR.state("github", have + adding) != "all" and C.effective(raw)["github"]["read"] == "off":
+    if not all(e in have for e in PR.GITHUB_SENDS) and C.effective(raw)["github"]["read"] == "off":
         click.echo("\nGitHub is not included. Claude can be allowed to read from it, without being able to upload:\n"
                    "    walls config set github.read public --global    (public repositories, no login)\n"
                    "or in 'walls permissions', on the screen GitHub, where your own repositories can be chosen too.\n"
@@ -1568,16 +1488,13 @@ def _setup_network(new: bool, flag: Optional[str], yes: bool, ask: bool = True) 
 
 @walls.command()
 @click.option("--yes", "-y", is_flag=True,
-              help="Do not ask before moving old files, pulling the image or installing Claude Code "
-                   "(also not before its installer reaches hosts the list lacks), and add the shell "
-                   "function 'claude' to ~/.bashrc without asking.")
+              help="Do not ask before pulling the image, and add the shell functions 'claude' and 'git' to "
+                   "~/.bashrc without asking.")
 @click.option("--no-image", is_flag=True, help="Skip pulling an image.")
-@click.option("--no-claude", is_flag=True, help="Skip installing Claude Code.")
+@click.option("--no-claude", is_flag=True, help="Do not say how Claude Code is installed.")
 @click.option("--network", "network", type=click.Choice(list(_NETWORK_CHOICES)), default=None,
               help="How much of the network boxes may use, without being asked: own (Claude's own service only), "
                    "packages (also download Python and conda packages) or all (no limits).")
-@click.option("--own-home/--shared-home", "own_home", default=None,
-              help="A box home of its own for each folder, or one home shared by all boxes, without being asked.")
 @click.option("--alias/--no-alias", "alias", default=None,
               help="Add the shell function 'claude' to ~/.bashrc (it starts Claude Code in a box as a Slurm job), "
                    "or leave the file alone, without being asked. --alias also writes it anew.")
@@ -1586,12 +1503,11 @@ def _setup_network(new: bool, flag: Optional[str], yes: bool, ask: bool = True) 
                    "commands that would run the box's settings and hooks), or leave the file alone, without "
                    "being asked. --git-guard also writes it anew.")
 @_PRIVATE_PID_OPTION
-def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], own_home: Optional[bool],
-          alias: Optional[bool], git_guard: Optional[bool], private_pid: Optional[bool]) -> None:
+def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], alias: Optional[bool],
+          git_guard: Optional[bool], private_pid: Optional[bool]) -> None:
     """One-time setup: folders, settings, network, image, Claude.
 
-    Everything is kept in ~/.walls (or $WALLS_HOME).  If an earlier walls
-    version left files elsewhere, setup offers to move them there.
+    Everything is kept in ~/.walls (or $WALLS_HOME).
 
     Setup asks how much of the network Claude may use, when that was never
     chosen. Without a terminal or with --yes, a new setup gets 'packages'
@@ -1600,8 +1516,7 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], ow
 
     The boxes of each folder have a home folder of their own, and Claude
     Code is installed and logged in for each folder at its first start
-    there. A setup of an earlier version, where all boxes share one home,
-    is asked whether to change to that (--own-home, --shared-home).
+    there.
 
     On a host with Slurm, setup offers to add a shell function 'claude' to
     ~/.bashrc: typing 'claude' then starts Claude Code in a box, as a
@@ -1621,7 +1536,6 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], ow
     terminal (Enter: no), added without a question with --yes or
     --git-guard; --no-git-guard leaves the file alone.
     """
-    _setup_migrate(yes)
     raw = _load_raw()
     cfg = C.effective(raw)
     new = not C.config_path().exists()
@@ -1640,7 +1554,6 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], ow
         click.echo(f"created {p}")
     # the network first, the file after: a setup that is left at the question is still a new one next time
     _setup_network(new, network, yes, ask=not own_list)
-    _setup_home(new, own_home, yes)
     if new:
         raw = _load_raw()
         raw.setdefault("image", {}).setdefault("default", cfg["image"]["default"])
@@ -1658,31 +1571,9 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], ow
         click.echo(f"The default image {img} is missing: fetch it with 'walls image pull', or choose "
                    "another with 'walls image use NAME --global' (see 'walls image list').")
 
-    if not no_claude and cfg["paths"]["own_home"]:
+    if not no_claude:
         click.echo("Claude Code is installed for each folder at its first start there: 'walls run -- claude' in the "
                    "folder asks. (Or 'walls claude install' in the folder.)")
-    elif not no_claude and not P.claude_installed(cfg):
-        if not img.exists():
-            click.echo("Claude Code was not installed, since that needs an image. "
-                       "Run 'walls setup' or 'walls claude install' once there is one.")
-            return
-        chosen = cfg["apptainer"].get("network", "host")
-        if chosen == "none":
-            click.echo("Claude Code was not installed: boxes have no network (apptainer.network is 'none'). "
-                       "Run 'walls claude install --with-network' for it.")
-            return
-        if private_pid is not None:
-            cfg["apptainer"]["private_pid"] = private_pid
-        if chosen == "relay" and own_list:
-            _fail("Claude Code was not installed. " + own_list)
-        if yes or click.confirm(f"Install Claude Code into the box home folder ({C.expand(cfg['paths']['home'])}) now?", default=True):
-            try:
-                net = _network_for_download(cfg, False, "walls setup", yes=yes)
-                rc = _install_claude(cfg, net)
-            except LaunchError as exc:
-                _fail_box(exc, "walls setup")
-            if rc != 0:
-                _fail("Claude Code installation failed")
     start = "claude" if typed else ("srun --pty " if shutil.which("srun") else "") + "walls run -- claude"
     click.echo("\nDone.\n"
                f"Start Claude in a project:   cd your-project\n"
@@ -1751,7 +1642,7 @@ def _install_claude(cfg: C.Config, net: Optional[Dict[str, str]] = None) -> int:
 
 @walls.group()
 def claude() -> None:
-    """Install or update Claude Code in the shared box home."""
+    """Install or update Claude Code for the current folder."""
 
 
 _WITH_NETWORK_OPTION = click.option(
@@ -1846,7 +1737,7 @@ def _github_settings(cfg: C.Config, probe: Any, apptainer: str) -> Optional[Dict
     return settings
 
 
-def _network_for_download(cfg: C.Config, with_network: bool, command: str, yes: bool = False) -> Dict[str, str]:
+def _network_for_download(cfg: C.Config, with_network: bool, command: str) -> Dict[str, str]:
     """The network for a command that downloads Claude Code; refuse where boxes have none.
 
     The box of such a command sources the box home's ``.bashrc`` and runs
@@ -1889,7 +1780,7 @@ def _network_for_download(cfg: C.Config, with_network: bool, command: str, yes: 
                        f"{', '.join(missing)}.\nThe box of this command runs programs from the box home, which "
                        "any earlier box may have written. With a yes they reach these hosts too, in this one box. "
                        "To put them on the list for every box instead: walls net allow claude --global")
-            if not (yes or click.confirm("Let this one box reach them?", default=False)):
+            if not click.confirm("Let this one box reach them?", default=False):
                 _fail("not started")
             cfg["network"]["allow"] = allow + missing
 
@@ -2355,7 +2246,7 @@ def _homes() -> List[tuple]:
     walls gives the home of each; a home whose folder was moved, deleted or
     dropped from the record has none.
     """
-    root = C.walls_home() / "homes"
+    root = C.homes()
     try:
         names = sorted(os.listdir(root))
     except OSError:
@@ -2534,7 +2425,7 @@ def home_group() -> None:
     """The box homes of your folders: list them, or remove one.
 
     The boxes of each walled folder have a home folder of their own, under
-    ~/.walls/homes (the setting paths.own_home). It holds Claude Code, its
+    ~/.walls/homes. It holds Claude Code, its
     login and its conversations for that folder, and whatever else boxes of
     the folder wrote into their home.
     """
@@ -2546,15 +2437,12 @@ def home_list() -> None:
     seed_record()
     homes = _homes()
     if not homes:
-        click.echo("no folder has a box home of its own yet")
+        click.echo("no folder has a box home yet")
     for name, path, folder in homes:
         click.echo(f"{_mb(_size(path)):>9}  {W.printable(name)}  "
                    + (W.printable(folder) + ("" if os.path.isdir(folder) else "  (the folder is gone; if it was "
                                                                                "moved: walls moved OLD NEW)")
                       if folder else "(its folder is not known: moved, deleted or dropped from the record)"))
-    shared = C.expand(_cfg()["paths"]["home"])
-    if C.shared_home_in_use(shared):
-        click.echo(f"{_mb(_size(shared)):>9}  the shared home, {shared}")
 
 
 @home_group.command("remove")
@@ -2581,7 +2469,7 @@ def home_remove(which: Optional[str], yes: bool) -> None:
     if name not in homes:
         _fail(f"there is no box home for {W.printable(which or os.getcwd())} (walls home list shows those there are)")
     path, folder = homes[name]
-    root = os.path.realpath(C.walls_home() / "homes")
+    root = os.path.realpath(C.homes())
     if os.path.realpath(path) != os.path.join(root, name) or os.path.islink(path):
         _fail(f"{W.printable(str(path))} is not a folder of its own under {root}; nothing was deleted")
     running = _uses_here(path)

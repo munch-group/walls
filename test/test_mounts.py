@@ -260,7 +260,7 @@ def test_config_refuses_a_folder_option_named_through_such_a_link(env, monkeypat
     assert _cli(env, monkeypatch, "config", "unset", "slurm.enabled", "--folder", "there").exit_code == 0
 
 
-@pytest.mark.parametrize("key", ["paths.home", "paths.work", "paths.images"])
+@pytest.mark.parametrize("key", ["paths.work", "paths.images"])
 def test_walls_own_folders_cannot_be_set_into_a_walled_folder(env, monkeypatch, key):
     W.add(env["proj"], "folder")
     r = _cli(env, monkeypatch, "config", "set", key, str(env["proj"] / "x"), "--global")

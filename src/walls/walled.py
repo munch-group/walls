@@ -220,10 +220,6 @@ def _seed_sources(raw: Dict[str, Any]) -> Iterable[tuple]:
                 value = line.split("=", 1)[1].strip() if "=" in line else ""
                 if value.startswith("/"):
                     yield value, "folder"
-    # the folders of walls before everything moved into ~/.walls
-    for legacy, kind in (("~/claude-home", "home"), ("~/claude-work", "work")):
-        if os.path.isdir(os.path.expanduser(legacy)):
-            yield os.path.expanduser(legacy), kind
 
 
 def seed(raw: Dict[str, Any]) -> int:
@@ -232,8 +228,7 @@ def seed(raw: Dict[str, Any]) -> int:
     The sources are the folders and read-write mounts in the configuration
     *raw*, the Slurm ledger (the folder each job was submitted from, the
     read-write mounts of its stored command, the folders in the daily
-    count), the push clones, and the home and scratch folders of walls
-    before ``~/.walls``.  What is found is written to the record, so that it
+    count) and the push clones.  What is found is written to the record, so that it
     stays known when its source is pruned.  A walled folder that left only a
     scratch folder is found later, by `learn`.
 
@@ -341,9 +336,10 @@ def places(cfg: Dict[str, Any], also: Sequence[os.PathLike | str] = ()) -> List[
     These are the entries of the record, the box home and the scratch root
     of the configuration *cfg*, and whatever *also* names (the walled folder
     and read-write mounts of a launch that is being built and is not in the
-    record yet).  The folder that holds the homes of single folders and the
-    built-in shared home count whole, whether or not a box has used them:
-    *cfg* names the home of one folder only.
+    record yet).  The folder that holds the box homes counts whole, whether
+    or not a box has used them: *cfg* names the home of one folder only.  So
+    does ``~/.walls/home``, which all boxes shared before 0.6.0: where it is
+    still there, boxes wrote it.
     """
     out = [e.path for e in entries()]
     out += [os.path.realpath(expand(cfg["paths"]["home"])),

@@ -99,19 +99,6 @@ PRESETS: Dict[str, Preset] = {
                "anyone can open a channel of their own on anaconda.org, and these hosts serve those too: look at "
                "the channels and names Claude installs from.",
     ),
-    "github": Preset(
-        "GitHub: download, and upload",
-        "git, curl and other programs can fetch repositories, files and releases from GitHub. They can also "
-        "send to it: anything Claude can read in a box could be uploaded to any GitHub account, with a "
-        "login that the box holds or was given. To publish your own work, 'walls push' needs none of this.",
-        ("api.github.com:443", "codeload.github.com:443", "github.com:443", "raw.githubusercontent.com:443",
-         "release-assets.githubusercontent.com:443"),
-        sends=True,
-        danger="GitHub takes uploads from anyone with an account. Once it is allowed, anything Claude can read "
-               "in a box could be sent to any GitHub account, not only yours, and what is fetched from GitHub "
-               "is code from strangers. Claude can be talked into either by text it reads. To publish your own "
-               "work you do not need this: 'walls push' does it from outside the box.",
-    ),
     "literature": Preset(
         "Papers: PubMed, Europe PMC, preprints, citations",
         "Claude can search and read papers: PubMed and PubMed Central, Europe PMC, bioRxiv, medRxiv and arXiv, "
@@ -222,6 +209,10 @@ def entry_for(text: str) -> str:
     PresetError
     """
     given = text.strip()
+    if given.lower() == "github":
+        raise PresetError("GitHub is not a preset. To let boxes read from it, without being able to upload: "
+                          "walls config set github.read public. To publish your work: walls push, outside the box. "
+                          "For work that needs more, name the hosts themselves (walls net allow github.com).")
     near = difflib.get_close_matches(given.lower(), list(PRESETS), n=1, cutoff=0.7)
     no_name = (f"'{given}' is neither a preset nor a host name. Presets: {', '.join(PRESETS)}"
                + (f" (did you mean {near[0]}?)" if near else "") + ". A host name looks like example.org.")
@@ -305,31 +296,32 @@ def presets_of(entry: str) -> List[str]:
     return [name for name, preset in PRESETS.items() if entry in preset.entries]
 
 
-#: The hosts of the preset ``github`` by which a box can upload: with one of them on the list the preset is shown.
-GITHUB_CORE = ("api.github.com:443", "codeload.github.com:443", "github.com:443")
+#: GitHub is no preset: a box reads from it with ``github.read`` and no host on the list.  On the
+#: list these hosts are a plain tunnel; by the first three a box can also upload.
+GITHUB_SENDS = ("api.github.com:443", "codeload.github.com:443", "github.com:443")
+GITHUB_HOSTS = (*GITHUB_SENDS, "raw.githubusercontent.com:443", "release-assets.githubusercontent.com:443")
+
+#: What allowing a host of `GITHUB_HOSTS` risks.
+GITHUB_DANGER = (
+    "GitHub takes uploads from anyone with an account. Once it is allowed, anything Claude can read in a box could "
+    "be sent to any GitHub account, not only yours, and what is fetched from GitHub is code from strangers. Claude "
+    "can be talked into either by text it reads. You do not need this to read from GitHub (the setting "
+    "github.read), nor to publish your own work: 'walls push' does it from outside the box.")
 
 
-def offered(allow: Iterable[str]) -> List[str]:
-    """The presets to show for the list *allow*: ``github`` only when it is in use.
-
-    To fetch from GitHub a box needs ``github.read`` and no host on the
-    list.  ``walls net allow github`` still works, for who needs more.
-    """
-    have = set(allow)
-    return [name for name in PRESETS if name != "github" or any(e in have for e in GITHUB_CORE)]
-
-
-def holders(entry: str, allow: Iterable[str]) -> List[str]:
-    """The presets shown for the list *allow* that hold *entry* (see `offered`)."""
-    names = offered(allow)
-    return [name for name in presets_of(entry) if name in names]
+def danger(host: str) -> str:
+    """What allowing the one *host* (``host:443``) risks."""
+    held = presets_of(host)
+    if held:
+        return PRESETS[held[0]].danger
+    return GITHUB_DANGER if host in GITHUB_HOSTS else UNKNOWN_DANGER.format(host=host.rpartition(":")[0])
 
 
 def removable(name: str, allow: Iterable[str]) -> Tuple[List[str], List[str]]:
     """What removing preset *name* takes off the list, and what it leaves.
 
     An entry that another preset holds, of which the whole is on the list,
-    stays: removing ``github`` must not break another preset.
+    stays: removing one preset must not break another.
 
     Returns
     -------
@@ -366,6 +358,10 @@ def describe(target: str, allow: Iterable[str] = ()) -> Tuple[str, Optional[str]
         return "on the list now", None
     if target in NOT_NEEDED:
         return f"{NOT_NEEDED[target]}: not needed, nothing to do", None
+    if target in GITHUB_HOSTS:
+        return ("GitHub: read it with github.read, without this host on the list"
+                + ("; on the list, anything Claude can read could be uploaded through it"
+                   if target in GITHUB_SENDS else "")), None
     holders = presets_of(target)
     if holders:
         name = holders[0]

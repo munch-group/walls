@@ -5,8 +5,8 @@
 
 DIR is a fresh folder made by ``setup.sh`` (a configuration with an image
 and no network setting, as an earlier walls version leaves it).  The
-script runs ``walls setup --network packages --yes``, which installs
-Claude Code in a box under the relay, and then tries the presets: pixi
+script runs ``walls setup --network packages --yes`` and ``walls claude
+install``, which works in a box under the relay, and then tries the presets: pixi
 with ``conda``, git with ``github`` (refused first, allowed by name, then
 working), and what ``walls net log --summary`` says.  Only public packages
 and a public repository that have nothing to do with this project are
@@ -47,21 +47,26 @@ code, out, err = box("true")
 report("before setup a start says that the network was never chosen", "was never chosen" in err, err[-300:])
 
 code, out, err = walls("setup", "--network", "packages", "--yes")
-claude = os.path.join(home, "home", ".local", "bin", "claude")
-report("walls setup --network packages --yes: the relay with claude, python and conda, and Claude Code "
-       "installed in a box under it", code == 0 and "Claude reaches only Claude Code itself" in out and os.path.lexists(claude)
-       and "Claude Code is installed at" in out and "Let this one box" not in out, out[-500:] + err[-300:])
+report("walls setup --network packages --yes: the relay with claude, python and conda",
+       code == 0 and "Claude reaches only Claude Code itself" in out, out[-500:] + err[-300:])
+
+code, out, err = walls("claude", "install")
+homes = os.path.join(home, "homes")
+report("walls claude install: Claude Code installed into the home of the folder, in a box under the relay",
+       code == 0 and "Claude Code is installed at" in out and "Let this one box" not in out
+       and any(n.startswith("proj-") and os.path.lexists(os.path.join(homes, n, ".local", "bin", "claude"))
+               for n in os.listdir(homes)), out[-500:] + err[-300:])
 
 code, out, err = walls("net", "list")
-report("walls net list shows the three presets and that github is not on the list",
+report("walls net list shows the three presets and names what is not on the list",
        code == 0 and "only the hosts below" in out and all(f"{n} (" in out for n in ("claude", "python", "conda"))
-       and "Not on the list: github" in out, out)
+       and "Not on the list: literature" in out, out)
 
 code, out, err = walls("doctor")
 line = next((ln for ln in out.splitlines() if "network:" in ln), "")
 report("walls doctor: the network line is ok", line.strip().startswith("ok") and "boxes reach only" in line, line)
 
-code, out, err = box("~/.local/bin/claude --version; echo rc=$?; grep -c 'walls net allow github' /walls/info/info.txt")
+code, out, err = box("~/.local/bin/claude --version; echo rc=$?; grep -c 'walls net allow literature' /walls/info/info.txt")
 report("in a box Claude Code runs, no start note, and the info file names the preset that is not on the list",
        "rc=0" in out and out.strip().endswith("1") and "was never chosen" not in err, out + err[-200:])
 
@@ -83,25 +88,25 @@ code, out, err = box(fresh + "git clone -q --depth 1 https://github.com/octocat/
 report("git clone from GitHub is refused: github is not on the list", "README" not in out and "403" in out, out + err[-200:])
 
 code, out, err = walls("net", "log", "--summary")
-report("walls net log --summary names github.com as part of the preset github and proposes that preset only",
-       "github.com:443  in the preset 'github'" in out and "walls net allow github" in out
+report("walls net log --summary names github.com and github.read, and proposes no preset for it",
+       "github.com:443" in out and "github.read" in out and "walls net allow github" not in out
        and out.count("walls net allow") == len([ln for ln in out.splitlines() if ln.startswith("To allow the preset")]),
        out)
 
-code, out, err = walls("net", "allow", "github", input="\n")
+code, out, err = walls("net", "allow", "github.com", input="\n")
 no = code != 0 and "Allow it?" in out
 code, out, err = walls("net", "allow", "127.0.0.1:8888", "--yes")
 address = code != 0 and "an address, not a name" in err
-code, out, err = walls("net", "allow", "github", input="y\n")
-report("walls net allow github asks (default no) and adds it on a yes; an IP address is not taken",
+code, out, err = walls("net", "allow", "github.com", input="y\n")
+report("walls net allow github.com asks (default no) and adds it on a yes; an IP address is not taken",
        no and address and code == 0 and "added to network.allow (global)" in out, out[-300:] + err[-200:])
 
 code, out, err = box(fresh + "git clone -q --depth 1 https://github.com/octocat/Hello-World.git 2>&1 | tail -1; ls Hello-World 2>/dev/null")
 report("in a box started after that, git clone from GitHub works", "README" in out, out + err[-200:])
 
-code, out, err = walls("net", "remove", "github")
+code, out, err = walls("net", "remove", "github.com")
 code2, out2, err2 = box("curl -sS -m 20 -o /dev/null -w '%{http_code}' https://github.com 2>&1")
-report("walls net remove github: the next box is refused again", code == 0 and "403" in out2, out + out2)
+report("walls net remove github.com: the next box is refused again", code == 0 and "403" in out2, out + out2)
 
 print("RESULT:", "holds" if all(results) else "DOES NOT HOLD", flush=True)
 sys.exit(0 if all(results) else 1)

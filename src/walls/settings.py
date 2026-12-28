@@ -240,10 +240,6 @@ SETTINGS: Dict[str, Setting] = {
     "slurm.bin_dir": Setting(
         "Where Slurm's programs are", "The folder with sbatch and squeue on this cluster.",
         "slurm", menu=False),
-    "slurm.allow_shared_pid": Setting(
-        "Slurm in a box that shares the machine's processes",
-        "Such a box can signal the programs walls runs to keep the limits, so walls refuses it. true "
-        "allows it.", "advanced", _when_on("a box could get around the limits on jobs")),
     # --- shell
     "shell.import_aliases": Setting(
         "Your aliases in a box", "Brings the aliases of your shell into the box.", "shell",
@@ -283,16 +279,6 @@ SETTINGS: Dict[str, Setting] = {
     "apptainer.extra_args": Setting(
         "More arguments for apptainer", "Only arguments that cannot add a mount are taken.",
         "advanced", menu=False),
-    "paths.own_home": Setting(
-        "A box home of this folder's own",
-        "The boxes of a folder have a home folder of their own (under ~/.walls/homes), so nothing a box "
-        "writes there reaches the boxes of another folder. Claude Code is installed and logged in once for "
-        "each such home. Off: the folder's boxes use the one home that is shared (paths.home).",
-        "folders", _when_off("its boxes share their home folder with the boxes of other folders: what one "
-                             "leaves there, another reads and runs")),
-    "paths.home": Setting(
-        "The shared home folder of boxes", "The home of boxes of folders that have none of their own "
-        "(paths.own_home off). Not your own home folder.", "advanced", menu=False),
     "paths.work": Setting(
         "The scratch folders of boxes", "Where a box's /tmp is kept, per walled folder.",
         "advanced", menu=False),
@@ -303,22 +289,12 @@ SETTINGS: Dict[str, Setting] = {
         "walls refuses to start a box when its own programs lie where a box can change them. true "
         "switches that off (for developing walls itself).",
         "advanced", _when_on("a box could change what walls itself runs, outside any box"), menu=False),
-    "launch.allow_shared_keyring": Setting(
-        "Start a box that shares your session keyring",
-        "walls refuses to start a box that it cannot give a keyring of its own. true starts it with "
-        "yours, and a warning.",
-        "advanced", _when_on("a box could read keys in your session keyring, a Kerberos ticket for example")),
     "git.identity": Setting(
         "Your name and email for commits in a box",
         "walls reads user.name and user.email from your git settings on this machine and gives them to git in a "
         "box, and nothing else of those settings. A name set in the project comes first. Commits Claude makes "
         "then carry your name, with nothing that marks them as Claude's.",
         "shell", _when_on("boxes see your name and email, and can make commits with them"), menu=False),
-    "push.allow_old_git": Setting(
-        "walls push with an old git",
-        "walls push refuses a git from before the security release of May 2024. true allows it, for a "
-        "system that patched its older git.",
-        "advanced", _when_on("an unpatched old git can be made to run code from the repository"), menu=False),
 }
 
 

@@ -399,19 +399,17 @@ def test_which_git_has_the_fixes(text: str, fixed: bool) -> None:
     assert U.git_is_fixed(U.git_version(text)) is fixed
 
 
-def test_an_old_git_is_refused_unless_allowed(env: dict, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_an_old_git_is_refused(env: dict, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     old = tmp_path / "oldgit" / "git"
     old.parent.mkdir()
     old.write_text("#!/bin/sh\necho git version 2.31.1\n")
     old.chmod(0o755)
     monkeypatch.setattr(U, "_git_program", lambda: str(old))
-    with pytest.raises(U.PushError, match="2.31.1.*push.allow_old_git"):
+    with pytest.raises(U.PushError, match="2.31.1.*Put a newer git first"):
         U.check_git()
-    U.check_git(allow_old=True)
     old.write_text("#!/bin/sh\necho something else\n")
     with pytest.raises(U.PushError, match="something else"):
         U.check_git()
-    assert "push.allow_old_git" in C.GLOBAL_ONLY_KEYS and C.DEFAULTS["push"]["allow_old_git"] is False
 
 
 def test_git_never_fetches_lazily_for_walls() -> None:

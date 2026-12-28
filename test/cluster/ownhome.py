@@ -3,14 +3,12 @@
 
     srun ... python test/cluster/ownhome.py DIR [install]     # on a compute node
 
-DIR is a fresh folder made by ``setup.sh``.  Three walled folders: ``proj``
-and ``other`` with a home of their own each (the default), and ``third``
-with the shared home (``paths.own_home = false``).
+DIR is a fresh folder made by ``setup.sh``.  Two walled folders, ``proj``
+and ``other``.
 
 - A box in ``proj`` writes a file, a line in ``.bashrc`` and a program in
   ``~/.local/bin`` into its home.  A later box in ``proj`` has all three;
-  a box in ``other`` and one in ``third`` have none of them.
-- The same from ``third`` (the shared home): not there in ``proj``.
+  a box in ``other`` has none of them.
 - A job submitted from a box in ``proj`` has the home of ``proj``.
 - What a box is told says whose home it is.
 
@@ -32,7 +30,7 @@ w = os.path.join(directory, "w")
 home = os.path.join(directory, "wallshome")
 results = []
 folders = {}
-for name in ("proj", "other", "third"):
+for name in ("proj", "other"):
     folders[name] = os.path.join(directory, name)
     os.makedirs(folders[name], exist_ok=True)
 
@@ -58,8 +56,6 @@ LOOK = ('echo "file:$(cat ~/left-here 2>/dev/null)" "rc:$(grep -c MARK ~/.bashrc
 LEAVE = ('echo from-{0} > ~/left-here; echo "# MARK {0}" >> ~/.bashrc; mkdir -p ~/.local/bin; '
          'printf "#!/bin/sh\\necho planted-by-{0}\\n" > ~/.local/bin/planted; chmod +x ~/.local/bin/planted; echo left')
 
-r = walls("third", "config", "set", "paths.own_home", "false")
-report("the setting is taken for one folder", r.returncode == 0, r.stdout + r.stderr)
 homes = os.path.join(home, "homes")
 before = sorted(os.listdir(homes)) if os.path.isdir(homes) else []
 r = box("proj", LEAVE.format("proj"))
@@ -71,22 +67,13 @@ r = box("proj", LOOK)
 report("a later box in proj has the file, the line in .bashrc and the program",
        "file:from-proj" in r.stdout and "rc:1" in r.stdout and "prog:planted-by-proj" in r.stdout, r.stdout + r.stderr[-300:])
 r = box("other", LOOK)
-report("a box in other (a home of its own) has none of them",
+report("a box in other has none of them",
        "file: " in r.stdout and "rc:0" in r.stdout and "prog: " in r.stdout, r.stdout + r.stderr[-300:])
-r = box("third", LOOK)
-report("a box in third (the shared home) has none of them",
-       "file: " in r.stdout and "rc:0" in r.stdout and "prog: " in r.stdout, r.stdout + r.stderr[-300:])
-r = box("third", LEAVE.format("third"))
-r2 = box("proj", LOOK)
-report("what a box in third leaves in the shared home does not reach proj",
-       "left" in r.stdout and "file:from-proj" in r2.stdout and "prog:planted-by-proj" in r2.stdout
-       and os.path.isfile(os.path.join(home, "home", "left-here")), r.stdout + r2.stdout + r2.stderr[-300:])
-r, r2 = walls("proj", "run", "--dry-run"), walls("third", "run", "--dry-run")
-report("a box is told whose home it has",
-       "belongs to the boxes of" in r.stdout and "All of the user's boxes share" in r2.stdout, r.stdout[-600:])
+r = walls("proj", "run", "--dry-run")
+report("a box is told whose home it has", "belongs to the boxes of" in r.stdout, r.stdout[-600:])
 r = walls("proj", "config", "walled")
 report("the record of what boxes can write holds both homes",
-       os.path.join(homes, made[0] if made else "?") in r.stdout and os.path.join(home, "home") in r.stdout, r.stdout)
+       os.path.join(homes, made[0] if made else "?") in r.stdout and os.path.join(homes, "other-") in r.stdout, r.stdout)
 
 with open(os.path.join(home, "config.toml")) as fh:
     text = fh.read()

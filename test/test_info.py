@@ -124,7 +124,7 @@ def test_the_text_for_each_setting() -> None:
 
 def test_the_text_has_the_forms_the_menu_reads_it_by() -> None:
     for kw in ({}, {"job": True, "network": "none"}, {"network": "none", "path_alone": ["/opt/x/bin"], "ro": ["/ro"]},
-               {"network": "relay", "slurm": True, "identity": True, "own_home": True, "github": "list",
+               {"network": "relay", "slurm": True, "identity": True, "github": "list",
                 "presets": [("python", "Python")], "allow": ["a.example:443"], "github_repos": ["lab/*"]},
                {"network": "relay", "github": "public"}, {"network": "relay", "github": "own", "github_offered": True}):
         text = I.render(facts(**kw))
@@ -355,14 +355,14 @@ def test_walls_home_must_be_a_plain_place_no_box_writes(env: dict, tmp_path: Pat
     with pytest.raises(LaunchError, match="is a link"):
         launch(env)
     os.remove(env["home"] / ".walls" / "info")
-    # the box home set to where the folders are kept
+    # the scratch root set to where the folders are kept
     with pytest.raises(LaunchError, match="which a box can write"):
-        launch(env, {"paths": {"home": str(env["home"] / ".walls" / "info"), "own_home": False}})
+        launch(env, {"paths": {"work": str(env["home"] / ".walls" / "info")}})
     # a WALLS_HOME that Apptainer would split, with the other folders at plain paths
     odd = tmp_path / "a,b"
     odd.mkdir()
     monkeypatch.setenv("WALLS_HOME", str(odd))
-    plain = {"paths": {"home": str(tmp_path / "h"), "work": str(tmp_path / "w"), "images": str(tmp_path / "i")}}
+    plain = {"paths": {"work": str(tmp_path / "w"), "images": str(tmp_path / "i")}}
     with pytest.raises(LaunchError, match="in its path"):
         launch(env, plain)
 

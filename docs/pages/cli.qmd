@@ -45,7 +45,7 @@ To keep it:   walls config add mounts.ro /data/ref
 
 | Subcommand | |
 |---|---|
-| [`walls claude`](#walls-claude) | Install or update Claude Code in the shared box home. |
+| [`walls claude`](#walls-claude) | Install or update Claude Code for the current folder. |
 | [`walls config`](#walls-config) | Show and change settings in \~/.walls/config.toml. |
 | [`walls doctor`](#walls-doctor) | Check the runtime, image, box home and current folder. |
 | [`walls fetch`](#walls-fetch) | Bring BRANCH of the remote to a walled repository. |
@@ -67,7 +67,7 @@ To keep it:   walls config add mounts.ro /data/ref
 walls claude [OPTIONS] COMMAND [ARGS]...
 ```
 
-Install or update Claude Code in the shared box home.
+Install or update Claude Code for the current folder.
 
 | Subcommand | |
 |---|---|
@@ -124,7 +124,6 @@ Folders:
   path.mount_host_path                Programs of this machine in a box
   path.exclude                        PATH folders that are left out
   path.parents                        Whole folders around PATH folders
-  paths.own_home                      A box home of this folder's own
 Slurm jobs:
   slurm.enabled                       Slurm jobs from a box
   slurm.max_jobs                      Most jobs at once, per folder
@@ -153,16 +152,12 @@ Image and Claude Code:
   claude.instructions                 Tell Claude that it is in a box
 Checks of walls, and where it keeps its files:
   github.gh                           The gh program that gives the login  (global)
-  slurm.allow_shared_pid              Slurm in a box that shares the machine's processes
   apptainer.private_pid               A process list of its own for a box
   apptainer.binary                    The apptainer program
   apptainer.extra_args                More arguments for apptainer
-  paths.home                          The shared home folder of boxes  (global)
   paths.work                          The scratch folders of boxes  (global)
   paths.images                        Where images are kept  (global)
   install.allow_writable              Run walls from a folder a box can write
-  launch.allow_shared_keyring         Start a box that shares your session keyring
-  push.allow_old_git                  walls push with an old git  (global)
 ```
 
 Changes apply to the current folder only (--folder DIR for another one); add --global to make them apply to all folders. Folder settings are stored in the global file, never in the folder itself. Lists from both levels are combined. 'walls permissions' changes the common settings in a menu.
@@ -373,7 +368,7 @@ walls home [OPTIONS] COMMAND [ARGS]...
 The box homes of your folders: list them, or remove one.
 
 The boxes of each walled folder have a home folder of their own, under
-\~/.walls/homes (the setting paths.own_home). It holds Claude Code, its
+\~/.walls/homes. It holds Claude Code, its
 login and its conversations for that folder, and whatever else boxes of
 the folder wrote into their home.
 
@@ -585,8 +580,7 @@ opens. HOST is a host name, reached over https (port 443). The entries
 are added to network.allow for the boxes of the current folder, or
 with --global for the boxes of all folders; they count when
 apptainer.network is relay. A folder's hosts add to those for all
-folders. All boxes share one home folder, so this keeps order between
-your folders and is not a wall between their boxes.
+folders.
 
 The relay cannot tell reading from writing: a box can send what it
 reads to any host on the list that takes it. walls asks before it adds
@@ -795,8 +789,7 @@ walls setup [OPTIONS]
 
 One-time setup: folders, settings, network, image, Claude.
 
-Everything is kept in \~/.walls (or \$WALLS_HOME).  If an earlier walls
-version left files elsewhere, setup offers to move them there.
+Everything is kept in \~/.walls (or \$WALLS_HOME).
 
 Setup asks how much of the network Claude may use, when that was never
 chosen. Without a terminal or with --yes, a new setup gets 'packages'
@@ -805,8 +798,7 @@ Change it later with 'walls net allow' and 'walls net remove'.
 
 The boxes of each folder have a home folder of their own, and Claude
 Code is installed and logged in for each folder at its first start
-there. A setup of an earlier version, where all boxes share one home,
-is asked whether to change to that (--own-home, --shared-home).
+there.
 
 On a host with Slurm, setup offers to add a shell function 'claude' to
 \~/.bashrc: typing 'claude' then starts Claude Code in a box, as a
@@ -828,11 +820,10 @@ terminal (Enter: no), added without a question with --yes or
 
 | Option | |
 |---|---|
-| `-y, --yes` | Do not ask before moving old files, pulling the image or installing Claude Code (also not before its installer reaches hosts the list lacks), and add the shell function 'claude' to \~/.bashrc without asking. |
+| `-y, --yes` | Do not ask before pulling the image, and add the shell functions 'claude' and 'git' to \~/.bashrc without asking. |
 | `--no-image` | Skip pulling an image. |
-| `--no-claude` | Skip installing Claude Code. |
+| `--no-claude` | Do not say how Claude Code is installed. |
 | <code>--network [own&#124;packages&#124;all]</code> | How much of the network boxes may use, without being asked: own (Claude's own service only), packages (also download Python and conda packages) or all (no limits). |
-| `--own-home / --shared-home` | A box home of its own for each folder, or one home shared by all boxes, without being asked. |
 | `--alias / --no-alias` | Add the shell function 'claude' to \~/.bashrc (it starts Claude Code in a box as a Slurm job), or leave the file alone, without being asked. --alias also writes it anew. |
 | `--git-guard / --no-git-guard` | Add the shell function 'git' to \~/.bashrc (in a repository a box can write it refuses the git commands that would run the box's settings and hooks), or leave the file alone, without being asked. --git-guard also writes it anew. |
 | `--private-pid / --no-private-pid` | Override apptainer.private_pid for the box this command runs in. |

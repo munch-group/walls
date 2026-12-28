@@ -270,8 +270,8 @@ def git_is_fixed(version: Tuple[int, int, int]) -> bool:
     return line in _GIT_FIXED and version[2] >= _GIT_FIXED[line]
 
 
-def check_git(allow_old: bool = False) -> None:
-    """Refuse a git without the fixes of May 2024, unless *allow_old* (``push.allow_old_git``).
+def check_git() -> None:
+    """Refuse a git without the fixes of May 2024.
 
     Raises
     ------
@@ -280,14 +280,14 @@ def check_git(allow_old: bool = False) -> None:
     proc = subprocess.run([_git_program(), "--version"], env=_git_env(), stdin=subprocess.DEVNULL,
                           capture_output=True, text=True, errors="replace")
     version = git_version(proc.stdout)
-    if allow_old or (version is not None and git_is_fixed(version)):
+    if version is not None and git_is_fixed(version):
         return
     shown = ".".join(map(str, version)) if version else printable(proc.stdout.strip()[:60]) or "unknown"
     raise PushError(
         f"git here is version {shown}. walls push fetches from a repository that a box writes, and git "
         "before the security release of May 2024 (2.45.1, or 2.39.4, 2.40.2, 2.41.1, 2.42.2, 2.43.4, 2.44.1) "
-        "can be made to run code from such a repository. Use a newer git, or, if your distribution has "
-        "patched this one: walls config set push.allow_old_git true --global")
+        "can be made to run code from such a repository. Put a newer git first on your PATH (conda and pixi "
+        "have one).")
 
 
 def _git(clone: Path, *args: str, check: bool = True, quiet: bool = False,

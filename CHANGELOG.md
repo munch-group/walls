@@ -4,6 +4,11 @@ Written by hand: add the notes of a change here with the change.
 
 ## Unreleased
 
+- **What to do before you upgrade:** `walls config unset paths.own_home --global`. walls stops at a setting it does not know and names it; you can also take the line out of `~/.walls/config.toml` afterwards.
+- **Changed behaviour: every folder has a box home of its own.** The one home that all boxes could share is gone, with the settings `paths.own_home` and `paths.home` and the options `--own-home` and `--shared-home` of `walls setup`. What is in `~/.walls/home` stays there and is not used. `walls setup` no longer installs Claude Code: that is done in each folder, at the first start of `claude` there or with `walls claude install`.
+- **Changed behaviour: `walls setup` no longer moves the files of walls 0.3 and earlier** (`~/claude-home`, `~/claude-work`, `~/.config/walls`).
+- **Changed behaviour: three settings that switched off a check are gone.** `slurm.allow_shared_pid`, `launch.allow_shared_keyring` and `push.allow_old_git`. What they allowed is refused.
+- **Changed behaviour: `github` is no preset any more.** To read from GitHub: `walls config set github.read public`. To publish: `walls push`. The hosts can still be allowed by name (`walls net allow github.com`), after a question.
 - **Changed behaviour: `walls pull` is gone.** It was the old name of `walls fetch` and did the same.
 - **`walls push` points out files that git hooks come from.** `.githooks`, `.husky`, `lefthook.yml` and the like are named with the other files that something acts on by itself. The list is in yellow and starts with "Look at these first".
 - **A configuration file from a newer walls is named as one.** The file can carry a format number, and walls says "Upgrade walls" at one it does not read. At a setting it does not know it says that a newer walls may have written it. No number is written yet, so 0.5 can still read the file.

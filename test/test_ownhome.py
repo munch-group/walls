@@ -1,4 +1,4 @@
-"""A box home of its own for each walled folder (`paths.own_home`, `BOXHOME-PLAN.md`)."""
+"""A box home of its own for each walled folder (`BOXHOME-PLAN.md`)."""
 
 from __future__ import annotations
 
@@ -41,51 +41,15 @@ def home_of(launch) -> str:
 
 
 def test_each_folder_has_a_home_of_its_own_by_default(env: dict) -> None:
-    assert C.DEFAULTS["paths"]["own_home"] is True and "paths.own_home" not in C.GLOBAL_ONLY_KEYS
     one, two = build(env, {}, env["proj"]), build(env, {}, env["other"])
     assert home_of(one) == str(env["walls"] / "homes" / W.scratch_name(env["proj"]))
     assert home_of(two) == str(env["walls"] / "homes" / W.scratch_name(env["other"])) != home_of(one)
     assert (home_of(one), "home") in one.record                       # on the record: a place a box can write
-    # what holds for all folders names the shared home; a folder's own settings name its own
-    assert C.effective({})["paths"]["home"] == str(env["walls"] / "home")
-    assert C.effective({}, env["proj"])["paths"]["own_home"] is True
-
-
-def test_a_folder_can_be_given_the_shared_home_and_all_folders_too(env: dict) -> None:
-    raw: dict = {}
-    C.set_value(raw, "paths.own_home", False, folder=str(env["proj"]))
-    assert home_of(build(env, raw, env["proj"])) == str(env["walls"] / "home")
-    assert home_of(build(env, raw, env["other"])).startswith(str(env["walls"] / "homes"))
-    everywhere = {"paths": {"own_home": False}}
-    assert home_of(build(env, everywhere, env["other"])) == str(env["walls"] / "home")
-    C.set_value(everywhere, "paths.own_home", True, folder=str(env["other"]))
-    assert home_of(build(env, everywhere, env["other"])).startswith(str(env["walls"] / "homes"))
-    # a shared home somewhere else is still the shared one
-    moved = {"paths": {"own_home": False, "home": str(env["home"] / "boxhome")}}
-    assert home_of(build(env, moved, env["proj"])) == str(env["home"] / "boxhome")
-
-
-def test_a_setup_of_an_earlier_version_keeps_the_shared_home_until_it_is_said(env: dict) -> None:
-    shared = env["walls"] / "home"
-    (shared / ".claude").mkdir(parents=True)                               # Claude Code ran there
-    assert C.shared_home_in_use(shared) and C.own_home_undecided({}) and C.own_home({}, env["proj"]) is False
-    assert home_of(build(env, {}, env["proj"])) == str(shared)
-    assert C.effective({}, env["proj"])["paths"]["own_home"] is False
-    said = {"paths": {"own_home": True}}
-    assert not C.own_home_undecided(said) and home_of(build(env, said, env["proj"])).startswith(str(env["walls"] / "homes"))
-    kept = {"paths": {"own_home": False}}
-    assert not C.own_home_undecided(kept) and home_of(build(env, kept, env["proj"])) == str(shared)
-    # one folder can go first
-    raw: dict = {}
-    C.set_value(raw, "paths.own_home", True, folder=str(env["proj"]))
-    assert home_of(build(env, raw, env["proj"])).startswith(str(env["walls"] / "homes"))
-    assert home_of(build(env, raw, env["other"])) == str(shared) and C.own_home_undecided(raw)
-    # a login or a launcher alone counts as in use, a first .bashrc does not
-    (shared / ".claude").rmdir()
-    (shared / ".bashrc").write_text("")
-    assert not C.shared_home_in_use(shared)
-    (shared / ".claude.json").write_text("{}")
-    assert C.shared_home_in_use(shared)
+    assert "paths.home" not in C.known_keys() and "paths.own_home" not in C.known_keys()
+    # without a folder there is no home to start a box with
+    with pytest.raises(L.LaunchError, match="holds the homes of all"):
+        L.build_command(C.effective({"mounts": {"workdir": "/work"}}), env["proj"], apptainer="apptainer", user="u",
+                        aliases=[], host_prompt="", environ={"HOME": str(env["home"]), "PATH": "/usr/bin:/bin"})
 
 
 def test_the_home_is_made_at_the_first_start_and_never_through_a_link(env: dict, tmp_path: Path) -> None:
@@ -115,84 +79,40 @@ def test_every_home_counts_as_a_place_a_box_can_write(env: dict) -> None:
 
 
 def test_what_claude_is_told_about_its_home(env: dict) -> None:
-    own = INFO.render(INFO.Facts(folder="/p", folder_in_box="/p", own_home=True))
-    shared = INFO.render(INFO.Facts(folder="/p", folder_in_box="/p"))
-    assert "belongs to the boxes of" in own and "All of the user's boxes share" not in own
-    assert "All of the user's boxes share" in shared and "belongs to the boxes of" not in shared
+    own = INFO.render(INFO.Facts(folder="/p", folder_in_box="/p", ))
+    assert "belongs to the boxes of" in own
 
 
 def run(*args: str, input: str = ""):
     return CliRunner().invoke(walls, list(args), input=input)
 
 
-def test_setup_gives_a_new_installation_homes_of_their_own_and_installs_nothing_into_the_shared_one(
-        env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_setup_installs_nothing_and_says_when_claude_is_installed(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     ran = []
     monkeypatch.setattr(P, "install_claude", lambda cfg, **kw: ran.append(cfg["paths"]["home"]) or 0)
     out = run("setup", "--yes", "--no-image", "--network", "all")
-    assert out.exit_code == 0, out.output
-    assert C.load_raw()["paths"]["own_home"] is True and not ran
-    assert "box home: one of its own for each folder" in out.output
+    assert out.exit_code == 0 and not ran, out.output
     assert "Claude Code is installed for each folder at its first start there" in out.output
-    assert "Give each folder" not in run("setup", "--yes", "--no-image").output          # said once
-
-
-def test_setup_asks_an_earlier_installation_and_keeps_it_as_it_is_by_default(
-        env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    (env["walls"] / "home" / ".claude").mkdir(parents=True)
-    C.save_raw({"apptainer": {"network": "host"}})
-    monkeypatch.setattr(P, "claude_installed", lambda cfg, user=None: True)
-    # without a person: left as it is, and said
-    out = run("setup", "--yes", "--no-image")
-    assert "Left as it is" in out.output and "walls setup --own-home" in out.output
-    assert "own_home" not in C.load_raw().get("paths", {})
-    # with a person: asked, with what it costs; Enter keeps it
-    monkeypatch.setattr(cli, "_at_terminal", lambda: True)
-    out = run("setup", "--no-image", input="\n")
-    assert "Give each folder a box home of its own? [y/N]" in out.output
-    assert "installed and logged in again in each folder" in out.output and "they are not" in out.output
-    assert C.load_raw()["paths"]["own_home"] is False and "one for all boxes" in out.output
-    assert "Give each folder" not in run("setup", "--no-image").output                    # not asked again
-    # the flag says it outright, in either direction
-    assert C.own_home(C.load_raw(), env["proj"]) is False
-    out = run("setup", "--yes", "--no-image", "--own-home")
-    assert C.load_raw()["paths"]["own_home"] is True and C.own_home(C.load_raw(), env["proj"]) is True
-    run("setup", "--yes", "--no-image", "--shared-home")
-    assert C.load_raw()["paths"]["own_home"] is False
-
-
-def test_yes_to_the_question_gives_every_folder_its_own_home(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    (env["walls"] / "home" / ".claude").mkdir(parents=True)
-    C.save_raw({"apptainer": {"network": "host"}})
-    monkeypatch.setattr(cli, "_at_terminal", lambda: True)
-    out = run("setup", "--no-image", "--no-claude", input="y\n")
-    assert C.load_raw()["paths"]["own_home"] is True, out.output
-    assert (env["walls"] / "home" / ".claude").is_dir()                                  # nothing is taken away
+    assert (env["walls"] / "homes").is_dir() and not (env["walls"] / "home").exists()
+    assert oct((env["walls"] / "homes").stat().st_mode & 0o777) == "0o700"
 
 
 def test_claude_install_goes_into_the_home_of_the_folder_it_is_run_in(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    C.save_raw({"apptainer": {"network": "host"}, "mounts": {"workdir": "/work"}, "paths": {"own_home": True}})
+    C.save_raw({"apptainer": {"network": "host"}, "mounts": {"workdir": "/work"}})
     seen = []
     monkeypatch.setattr(P, "install_claude", lambda cfg, **kw: seen.append(cfg["paths"]["home"]) or 0)
     monkeypatch.setattr(P, "update_claude", lambda cfg, **kw: seen.append(cfg["paths"]["home"]) or 0)
     monkeypatch.setattr(P, "claude_installed", lambda cfg, user=None: True)
     assert run("claude", "install").exit_code == 0 and run("claude", "update").exit_code == 0
     assert seen == [str(C.own_home_path(env["proj"]))] * 2
-    # a folder with the shared home: there
-    run("config", "set", "paths.own_home", "false")
-    assert run("claude", "install").exit_code == 0 and seen[-1] == str(env["walls"] / "home")
-    run("config", "unset", "paths.own_home")
     # where walls starts no box there is no home to install into
     monkeypatch.chdir(env["home"])
     out = run("claude", "install")
-    assert out.exit_code != 0 and "one folder at a time" in out.output and len(seen) == 3
-    # with one home for all boxes it works from anywhere, as before
-    run("config", "set", "paths.own_home", "false", "--global")
-    assert run("claude", "install").exit_code == 0 and seen[-1] == str(env["walls"] / "home")
+    assert out.exit_code != 0 and "one folder at a time" in out.output and len(seen) == 2
 
 
 def test_starting_claude_where_it_is_not_installed_offers_to_install_it(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    C.save_raw({"apptainer": {"network": "host"}, "mounts": {"workdir": "/work"}, "paths": {"own_home": True}})
+    C.save_raw({"apptainer": {"network": "host"}, "mounts": {"workdir": "/work"}})
     cfg = C.effective(C.load_raw(), env["proj"])
     installed, asked = [], []
     monkeypatch.setattr(cli, "_install_claude", lambda c, net=None: installed.append(c["paths"]["home"]) or 0)
@@ -218,7 +138,7 @@ def test_starting_claude_where_it_is_not_installed_offers_to_install_it(env: dic
 
 
 def test_without_a_terminal_it_is_said_and_the_box_goes_on(env: dict, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
-    cfg = C.effective({"paths": {"own_home": True}}, env["proj"])
+    cfg = C.effective({}, env["proj"])
     monkeypatch.setattr(cli, "_at_terminal", lambda: False)
     monkeypatch.setattr(P, "claude_installed", lambda c, user=None: False)
     cli._claude_for_this_folder(cfg, ["claude", "-p", "x"], None)
@@ -228,17 +148,15 @@ def test_without_a_terminal_it_is_said_and_the_box_goes_on(env: dict, monkeypatc
 def test_the_box_that_installs_has_a_work_folder_for_each_home(env: dict) -> None:
     """It writes there and runs programs of its home: with one folder for all, homes would meet in it."""
     one, two = (P.admin_dir(C.effective({}, env[name])) for name in ("proj", "other"))
-    shared = P.admin_dir(C.effective({"paths": {"own_home": False}}, env["proj"]))
     assert one != two and one.name == "_walls-admin-" + W.scratch_name(env["proj"])
-    assert shared == env["walls"] / "work" / "_walls-admin" == P.admin_dir(C.effective({}))
-    assert all(P.is_admin_dir(str(p)) for p in (one, two, shared)) and not P.is_admin_dir(str(env["proj"]))
+    assert all(P.is_admin_dir(str(p)) for p in (one, two)) and not P.is_admin_dir(str(env["proj"]))
     launch = P.admin_launch(C.effective({}, env["proj"]), ["true"], apptainer="apptainer", user="u", host_prompt="",
                             environ={"HOME": str(env["home"]), "PATH": "/usr/bin:/bin"})
     assert home_of(launch) == str(C.own_home_path(env["proj"])) and str(launch.cwd) == str(one)
 
 
 def test_the_homes_are_listed_and_one_is_removed_after_a_question(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert "no folder has a box home of its own yet" in run("home", "list").output
+    assert "no folder has a box home yet" in run("home", "list").output
     homes = {}
     for name in ("proj", "other"):
         W.add(env[name], "folder")
@@ -249,7 +167,7 @@ def test_the_homes_are_listed_and_one_is_removed_after_a_question(env: dict, mon
     stray.mkdir()
     out = run("home", "list").output
     assert f"{homes['proj'].name}  {env['proj']}" in out and f"{homes['other'].name}  {env['other']}" in out
-    assert "gone-00000000  (its folder is not known" in out and "2 kB" in out and "shared home" not in out
+    assert "gone-00000000  (its folder is not known" in out and "2 kB" in out
     # of the current folder, asked first, default no
     out = run("home", "remove", input="\n")
     assert out.exit_code != 0 and "Delete it? [y/N]" in out.output and "nothing was deleted" in out.output

@@ -35,7 +35,7 @@ def _folder(tmp_path, name):
 
 def _launch(cwd, home, **kw):
     raw = {"mounts": {"workdir": "/work"}}
-    return build_command(C.effective(raw), cwd, apptainer="apptainer", user="u", aliases=[],
+    return build_command(C.effective(raw, cwd), cwd, apptainer="apptainer", user="u", aliases=[],
                          host_prompt="$ ", environ={"HOME": str(home), "PATH": "/usr/bin"}, **kw)
 
 
@@ -87,7 +87,7 @@ def test_a_launch_records_what_it_lets_the_box_write(home, tmp_path):
     kinds = {e.path: e.kind for e in W.entries()}
     assert kinds[str(a)] == "folder" and kinds[str(data)] == "rw"
     assert str(ref) not in kinds
-    assert kinds[str(home / ".walls" / "home")] == "home"
+    assert kinds[str(C.own_home_path(a))] == "home"
     assert kinds[str(home / ".walls" / "work")] == "work"
 
 
@@ -120,13 +120,11 @@ def test_seeding_reads_what_earlier_versions_left(home, tmp_path):
     clone = home / ".walls" / "push" / "x.git"
     clone.mkdir(parents=True)
     (clone / "config").write_text(f"[core]\n\tbare = true\n[walls]\n\tsource = {pushed}\n")
-    (home / "claude-home").mkdir()
 
-    assert W.seed(raw) == 7
+    assert W.seed(raw) == 6
     kinds = {e.path: e.kind for e in W.entries()}
     assert kinds == {str(cfg_folder): "folder", str(cfg_rw): "rw", str(job_folder): "folder",
-                     str(job_rw): "rw", str(counted): "folder", str(pushed): "folder",
-                     str(home / "claude-home"): "home"}
+                     str(job_rw): "rw", str(counted): "folder", str(pushed): "folder"}
     W.drop(counted)
     assert W.seed(raw) == 0                         # once only
     assert str(counted) not in {e.path for e in W.entries()}
@@ -221,7 +219,7 @@ def test_extra_args_that_are_not_allowed(home, tmp_path, args):
     with pytest.raises(C.ConfigError, match="apptainer.extra_args"):
         C.check_extra_args(args)
     with pytest.raises(LaunchError, match="apptainer.extra_args"):
-        build_command(C.effective({"apptainer": {"extra_args": args}, "mounts": {"workdir": "/work"}}),
+        build_command(C.effective({"apptainer": {"extra_args": args}, "mounts": {"workdir": "/work"}}, tmp_path / "a"),
                       _folder(tmp_path, "a"), apptainer="apptainer", user="u", aliases=[],
                       host_prompt="$ ", environ={"HOME": str(home), "PATH": "/usr/bin"})
 
@@ -229,7 +227,7 @@ def test_extra_args_that_are_not_allowed(home, tmp_path, args):
 def test_extra_args_that_are_allowed(home, tmp_path):
     args = ["--nv", "--hostname", "box", "--memory=4G", "--no-eval"]
     C.check_extra_args(args)
-    launch = build_command(C.effective({"apptainer": {"extra_args": args}, "mounts": {"workdir": "/work"}}),
+    launch = build_command(C.effective({"apptainer": {"extra_args": args}, "mounts": {"workdir": "/work"}}, tmp_path / "a"),
                            _folder(tmp_path, "a"), apptainer="apptainer", user="u", aliases=[],
                            host_prompt="$ ", environ={"HOME": str(home), "PATH": "/usr/bin"})
     assert launch.argv[launch.argv.index("--nv"):][:5] == args

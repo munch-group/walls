@@ -35,6 +35,8 @@ def _build(cfg, cwd, home, **kw):
     kw.setdefault("aliases", [])
     kw.setdefault("host_prompt", r"\u@\h \w: ")
     environ = kw.pop("environ", {"HOME": str(home), "PATH": "/usr/bin:/bin"})
+    if cfg["paths"]["home"] == str(C.homes()):       # settings of no folder: the home is the one of *cwd*
+        cfg["paths"]["home"] = str(C.own_home_path(cwd))
     return build_command(cfg, cwd, environ=environ, **kw)
 
 
@@ -110,9 +112,9 @@ def test_parse_value_errors(key, values, err):
 
 def test_global_only_keys_rejected_per_folder(env):
     with pytest.raises(C.ConfigError, match="globally"):
-        C.set_value({}, "paths.home", "/x", str(env["proj"]))
+        C.set_value({}, "paths.work", "/x", str(env["proj"]))
     with pytest.raises(C.ConfigError, match="globally"):
-        C.validate_table({"folders": {"/p": {"paths": {"home": "/x"}}}}, "t")
+        C.validate_table({"folders": {"/p": {"paths": {"work": "/x"}}}}, "t")
 
 
 def test_invalid_file_types_rejected(env):
@@ -248,7 +250,7 @@ def test_build_command_basic(env):
     for flag in ("--userns", "--contain", "--cleanenv", "--writable-tmpfs"):
         assert flag in a
     assert a[a.index("--no-mount") + 1] == "bind-paths,hostfs"
-    assert a[a.index("--home") + 1] == f"{env['home'] / '.walls/home'}:/home/u"
+    assert a[a.index("--home") + 1] == f"{C.own_home_path(env['proj'])}:/home/u"
     binds = _binds(a)
     assert f"{env['proj']}:/work" in binds
     assert f"{L.rcfile}:{RCFILE_IN_BOX}:ro" in binds
@@ -307,7 +309,7 @@ def test_refuses_dangerous_cwd(env, which):
 
 
 def test_refuses_cwd_containing_walls_dirs(env):
-    cfg = C.effective({"paths": {"home": str(env["proj"] / "ch")}})
+    cfg = C.effective({"paths": {"work": str(env["proj"] / "ch")}})
     with pytest.raises(LaunchError, match="relies on"):
         _build(cfg, env["proj"], env["home"])
 
@@ -367,7 +369,7 @@ def test_host_path_entries_inside_the_walled_folder(env):
 
 def test_host_path_reports_every_skipped_entry(env, monkeypatch):
     # both entries would hide something in the box home, so both are skipped
-    box_home = env["home"] / ".walls/home"
+    box_home = C.own_home_path(env["proj"])
     for name in (".local", ".tools"):
         (box_home / name / "bin").mkdir(parents=True)
         (box_home / name / "bin" / "tool").write_text("")
@@ -462,7 +464,7 @@ def test_workdir_at_a_fixed_path(env):
                                  "/home/u/.local/proj"])
 def test_workdir_default_fails_instead_of_falling_back(env, cwd):
     # ~/.local in the box home holds the Claude Code install
-    (env["home"] / ".walls/home/.local/bin").mkdir(parents=True)
+    (C.own_home_path(cwd) / ".local/bin").mkdir(parents=True)
     with pytest.raises(LaunchError) as exc:
         _build(C.effective({}), Path(cwd), env["home"])
     msg = str(exc.value)
@@ -619,7 +621,7 @@ def test_cli_config_scope(env, monkeypatch):
 
     r = runner.invoke(walls, ["config", "set", "shell.prompt", "host", "--global", "--folder", other])
     assert r.exit_code != 0 and "not both" in r.output
-    r = runner.invoke(walls, ["config", "set", "paths.home", "/x"])
+    r = runner.invoke(walls, ["config", "set", "paths.work", "/x"])
     assert r.exit_code != 0 and "--global" in r.output
 
 
@@ -678,32 +680,11 @@ def test_cli_help_lists_subcommands():
         assert sub in r.output
 
 
-def test_setup_never_writes_through_a_box_symlink(tmp_path):
-    """The box home folder is box-writable: a link planted there must not be followed."""
-    from walls.provision import BASHRC_STUB, ensure_dirs
-
-    ch = tmp_path / "ch"
-    cfg = C.effective({"paths": {"home": str(ch), "work": str(tmp_path / "w"),
-                                 "images": str(tmp_path / "i")}})
-    ensure_dirs(cfg)
-    assert (ch / ".bashrc").read_text() == BASHRC_STUB
-
-    (ch / ".bashrc").write_text("mine\n")  # an existing file is kept
-    ensure_dirs(cfg)
-    assert (ch / ".bashrc").read_text() == "mine\n"
-
-    outside = tmp_path / "outside-the-box"
-    (ch / ".bashrc").unlink()
-    (ch / ".bashrc").symlink_to(outside)  # dangling link, as a program in a box could leave
-    ensure_dirs(cfg)
-    assert not outside.exists()
-    assert (ch / ".bashrc").is_symlink()
-
-
 def test_claude_installed_resolves_box_home_link(tmp_path):
     from walls.provision import claude_binary, claude_installed
 
-    cfg = C.effective({"paths": {"home": str(tmp_path / "ch")}})
+    cfg = C.effective({})
+    cfg["paths"]["home"] = str(tmp_path / "ch")
     assert not claude_installed(cfg, user="someone")
     link = claude_binary(cfg)
     link.parent.mkdir(parents=True)
@@ -872,13 +853,13 @@ def test_setup_pull_becomes_default_when_the_configured_one_is_missing(env, fake
 def test_setup_with_another_image_but_no_default(env, fake_pull):
     fake_pull.mkdir(parents=True)
     (fake_pull / "mine.sif").write_text("sif")
-    # declined: no pull, and Claude Code is not attempted without an image
-    r = CliRunner().invoke(walls, ["setup", "--shared-home"], input="n\n")
+    # declined: no pull
+    r = CliRunner().invoke(walls, ["setup"], input="n\n")
     assert r.exit_code == 0, r.output
     assert "images you have: mine" in r.output
     assert not (fake_pull / "ubuntu.sif").exists()
     assert "walls image use" in r.output
-    assert "Claude Code was not installed" in r.output and "Install Claude Code" not in r.output
+    assert "Install Claude Code" not in r.output
 
     r = CliRunner().invoke(walls, ["setup", "--no-claude"], input="y\n")
     assert r.exit_code == 0, r.output
@@ -901,7 +882,7 @@ def test_walls_home_variable_moves_everything(env, monkeypatch):
     monkeypatch.setenv("WALLS_HOME", str(env["tmp"] / "elsewhere"))
     assert C.config_path() == env["tmp"] / "elsewhere/config.toml"
     cfg = C.effective({"paths": {"work": "/scratch/w"}})
-    assert cfg["paths"]["home"] == str(env["tmp"] / "elsewhere/home")
+    assert cfg["paths"]["home"] == str(env["tmp"] / "elsewhere/homes")
     assert cfg["paths"]["images"] == str(env["tmp"] / "elsewhere/images")
     assert cfg["paths"]["work"] == "/scratch/w"  # a chosen location is kept
 
@@ -912,77 +893,12 @@ def test_the_walls_folder_cannot_be_walled(env):
         _build(C.effective({}), env["home"] / ".walls", env["home"])
 
 
-@pytest.fixture
-def legacy(env):
-    """The files of a walls version from before ~/.walls, in their old places."""
-    home = env["home"]
-    (home / "claude-home/.local/bin").mkdir(parents=True)
-    (home / "claude-home/.local/bin/claude").symlink_to("/home/u/.local/share/claude/versions/1")
-    (home / "claude-work/proj-1234").mkdir(parents=True)
-    (home / ".local/share/walls/images").mkdir(parents=True)
-    (home / ".local/share/walls/images/mine.sif").write_text("sif")
-    (home / ".config/walls").mkdir(parents=True)
-    (home / ".config/walls/config.toml").write_text(
-        '[image]\ndefault = "mine"\n[paths]\nwork_root = "~/claude-work"\n')
-    (home / ".cache/walls").mkdir(parents=True)
-    (home / ".cache/walls/image-glibc.json").write_text("{}")
-    return home
-
-
-def test_old_files_do_not_stop_other_commands(env, legacy, monkeypatch):
-    monkeypatch.chdir(env["proj"])
-    assert CliRunner().invoke(walls, ["image", "list"]).exit_code == 0
-    assert CliRunner().invoke(walls, ["config", "show"]).exit_code == 0
-    r = CliRunner().invoke(walls, ["doctor"])
-    assert "'walls setup' offers to move it" in r.output
-
-
-def test_setup_goes_on_when_the_move_is_declined(env, legacy):
-    r = CliRunner().invoke(walls, ["setup", "--no-claude", "--no-image"], input="n\n")
-    assert r.exit_code == 0, r.output
-    assert "nothing was moved" in r.output
-    assert (legacy / "claude-home/.local/bin/claude").is_symlink()
-    assert (legacy / ".walls/home/.bashrc").exists()
-    assert C.load_raw()["image"]["default"] == "ubuntu"  # a fresh config, not the old one
-
-
-def test_setup_moves_old_files_into_the_walls_folder(env, legacy):
-    r = CliRunner().invoke(walls, ["setup", "--no-claude", "--no-image"], input="y\n")
-    assert r.exit_code == 0, r.output
-    w = legacy / ".walls"
-    assert (w / "home/.local/bin/claude").is_symlink()
-    assert (w / "images/mine.sif").read_text() == "sif"
-    raw = C.load_raw()
-    assert raw["image"]["default"] == "mine"
-    # a location named in the old file is kept, under the new key
-    assert raw["paths"] == {"work": "~/claude-work"}
-    assert (legacy / "claude-work/proj-1234").is_dir() and not (w / "work").exists()
-    for gone in ("claude-home", ".config/walls", ".local/share/walls", ".cache/walls"):
-        assert not (legacy / gone).exists(), gone
-    assert CliRunner().invoke(walls, ["image", "list"]).exit_code == 0
-
-
-def test_old_files_are_left_alone_when_the_new_place_is_in_use(env, legacy):
-    from walls import provision as P
-
-    (legacy / ".walls/home").mkdir(parents=True)
-    (legacy / ".walls/home/keep").write_text("x")
-    C.save_raw({})
-    found = {i.what: i.movable for i in P.find_legacy()}
-    assert found == {"configuration": False, "home folder": False,
-                     "work folder": True, "images folder": True}
-    P.migrate(P.find_legacy())
-    assert (legacy / "claude-home/.local/bin/claude").is_symlink()
-    assert (legacy / ".walls/work/proj-1234").is_dir()
-    assert (legacy / ".config/walls/config.toml").exists()
-
-
 def test_run_in_box_builds_a_plain_box(env, monkeypatch):
     """The admin box ignores the user's mounts, PATH and alias settings."""
     from walls import provision as P
 
     cfg = C.effective({"mounts": {"ro": ["/opt"], "workdir": "host"},
-                       "path": {"mount_host_path": True}, "shell": {"import_aliases": True}})
+                       "path": {"mount_host_path": True}, "shell": {"import_aliases": True}}, env["proj"])
     seen = {}
     monkeypatch.setattr(P, "find_apptainer", lambda cfg, *a, **k: "apptainer", raising=False)
     monkeypatch.setattr("walls.launch.find_apptainer", lambda cfg, *a, **k: "apptainer")
@@ -990,13 +906,13 @@ def test_run_in_box_builds_a_plain_box(env, monkeypatch):
     monkeypatch.setattr(P, "supervise", lambda argv, **kw: seen.setdefault("argv", argv) and 0)
     assert P.run_in_box(cfg, "true") == 0
     binds = _binds(seen["argv"])
-    admin = env["home"] / ".walls/work/_walls-admin"
+    admin = P.admin_dir(cfg)
     assert f"{admin}:/work" in binds
     assert not any(b.startswith("/opt") for b in binds)
     assert seen["argv"][-3:] == ["bash", "-c", "true"]
 
 
-def test_setup_and_claude_commands_can_run_without_private_pid(env, fake_pull, monkeypatch):
+def test_claude_commands_can_run_without_private_pid(env, fake_pull, monkeypatch):
     """On a host that refuses a private process namespace the advice names the command."""
     from walls import launch as L
     from walls import provision as P
@@ -1008,17 +924,14 @@ def test_setup_and_claude_commands_can_run_without_private_pid(env, fake_pull, m
     monkeypatch.setattr(P, "supervise", lambda argv, **kw: seen.append(argv) or 0)
     monkeypatch.setattr(P, "claude_installed", lambda cfg, user=None: bool(seen))    # there once the stand-in ran
 
-    r = CliRunner().invoke(walls, ["setup", "--yes", "--shared-home"])
-    assert r.exit_code != 0 and "'walls setup --no-private-pid'" in r.output, r.output
-    assert "'srun --pty walls setup'" in r.output
+    monkeypatch.chdir(env["proj"])
     r = CliRunner().invoke(walls, ["claude", "install"])
     assert r.exit_code != 0 and "'walls claude install --no-private-pid'" in r.output
-    assert not seen
+    assert "'srun --pty walls claude install'" in r.output and not seen
 
-    for args in (["setup", "--yes", "--shared-home", "--no-private-pid"], ["claude", "install", "--no-private-pid"],
-                 ["claude", "update", "--no-private-pid"]):
+    for args in (["claude", "install", "--no-private-pid"], ["claude", "update", "--no-private-pid"]):
         assert CliRunner().invoke(walls, args).exit_code == 0
-    assert len(seen) == 3 and all("--pid" not in argv for argv in seen)
+    assert len(seen) == 2 and all("--pid" not in argv for argv in seen)
 
 
 def test_fresh_session_keyring_unknown_machine(monkeypatch):

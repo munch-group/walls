@@ -50,20 +50,12 @@ ours = os.readlink("/proc/self/ns/pid")
 if where == "frontend":
     r = walls("run", "--no-private-pid", "--", "bash", "-c", inside)
     report("shared processes, Slurm access on: refused, no box", r.returncode != 0 and "squeue=" not in r.stdout
-           and "slurm.allow_shared_pid true --global" in r.stderr, r.stderr)
+           and "gets no Slurm access" in r.stderr, r.stderr)
     r = walls("run", "--no-private-pid", "--dry-run")
-    report("the dry run says the same", r.returncode != 0 and "slurm.allow_shared_pid" in r.stderr, r.stderr)
+    report("the dry run says the same", r.returncode != 0 and "gets no Slurm access" in r.stderr, r.stderr)
     r = walls("run", "--no-private-pid", "--no-slurm", "--", "bash", "-c", "command -v squeue; echo started")
     report("without Slurm access the box starts", "started" in r.stdout and "squeue" not in r.stdout.split("started")[0],
            r.stdout + r.stderr[-200:])
-    r = walls("config", "set", "slurm.allow_shared_pid", "true")
-    report("the setting cannot be given for one folder", r.returncode != 0, r.stdout + r.stderr)
-    r = walls("config", "set", "slurm.allow_shared_pid", "true", "--global")
-    report("the setting is taken for all folders", r.returncode == 0, r.stdout + r.stderr)
-    r = walls("run", "--no-private-pid", "--", "bash", "-c", inside)
-    report("with the setting: the box starts, squeue works, and walls warns",
-           "squeue=0" in r.stdout and ours in r.stdout and "shares the host's processes" in r.stderr,
-           r.stdout + r.stderr[-300:])
 else:
     r = walls("run", "--", "bash", "-c", inside)
     report("a compute node: the probe finds a private namespace, the box has Slurm access",

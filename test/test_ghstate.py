@@ -15,7 +15,6 @@ from walls import ghread as G
 from walls import ghstate as GS
 from walls import launch as L
 from walls import menu as M
-from walls import presets as PR
 from walls import relay as R
 from walls.cli import walls
 
@@ -142,7 +141,7 @@ def test_a_gh_in_a_folder_that_was_walled_is_in_the_way(env: dict) -> None:
 def test_a_command_after_which_boxes_do_not_start_is_refused(env: dict) -> None:
     assert run("config", "set", "github.read", "own").exit_code == 0
     before = C.load_raw()
-    for args in (("net", "allow", "github", "--yes"), ("net", "allow", "github.com"),
+    for args in (("net", "allow", "github.com", "--yes"), ("net", "allow", "github.com"),
                  ("config", "add", "network.allow", "140.82.121.4:443"), ("config", "add", "shell.env_pass", "GH_TOKEN"),
                  ("config", "set", "apptainer.network", "host"), ("config", "set", "apptainer.network", "none"),
                  ("config", "add", "mounts.ro", str(env["home"] / ".config"))):
@@ -164,7 +163,7 @@ def test_turning_it_on_with_a_github_host_on_the_list_is_refused_and_off_never(e
     assert run("net", "remove", "github.com", "--global").exit_code == 0
     assert run("net", "allow", "pypi.org").exit_code == 0
     assert run("config", "set", "github.read", "off").exit_code == 0
-    assert run("net", "allow", "github", "--yes").exit_code == 0
+    assert run("net", "allow", "github.com", "--yes").exit_code == 0
     back = run("config", "unset", "github.read")                    # back to what holds for all folders: own
     assert back.exit_code != 0 and own()["github"]["read"] == "off"
 
@@ -185,7 +184,7 @@ def test_the_order_of_the_docs_works_and_the_account_is_left_to_the_start(env: d
 
 def test_a_change_for_all_folders_names_the_folders_it_stops(env: dict) -> None:
     settings({"github": {"read": "public"}}, apptainer={"network": "relay"})
-    out = run("net", "allow", "github", "--yes", "--global")
+    out = run("net", "allow", "github.com", "--yes", "--global")
     assert out.exit_code == 0 and f"Warning: a box in {C.folder_key(env['proj'])}" in out.output
     settings({"network": {"allow": ["github.com:443"]}}, apptainer={"network": "relay"})
     out = run("config", "set", "github.read", "public", "--global")
@@ -276,7 +275,6 @@ def test_the_rest_of_the_menu_cannot_break_it(env: dict) -> None:
     settings({"github": {"read": "own"}}, apptainer={"network": "relay"}, github={"login": "alice"})
     before = C.load_raw()
     for keys in (("Network", "Edit the list", "Add another host", "=github.com"),
-                 ("Network", "Edit the list", "Add another host", "=github"),
                  ("Network", "Same network as this machine"), ("Network", "No network"),
                  ("Variables", "Add a variable", "=GITHUB_TOKEN"),
                  ("Folders", "Add a folder a box can read", "=" + str(env["home"] / ".config")),
@@ -331,19 +329,18 @@ def test_the_switch_for_public_repositories_is_there_with_a_login_only(env: dict
     assert own()["github"] == {"read": "own", "public": True}
 
 
-# --- the preset steps back -----------------------------------------------------------
+# --- GitHub on the list of hosts -----------------------------------------------------------
 
-def test_the_preset_is_shown_only_when_a_box_can_upload_with_it(env: dict) -> None:
+def test_a_host_of_github_on_the_list_is_one_added_by_hand(env: dict) -> None:
     hosts = ("Network", "Edit the list")
-    assert "] github" not in menu(*hosts) and "github" not in run("net", "list").output
+    assert "] github" not in menu(*hosts) and "github.com" not in run("net", "list").output
     settings(apptainer={"network": "relay"}, network={"allow": [f"{G.RAW}:443", f"{G.ASSETS}:443"]})
     said = menu(*hosts)
-    assert f"[x] {G.RAW}   added by hand" in said and "part of github" not in said and "] github" not in said
+    assert f"[x] {G.RAW}   added by hand" in said and "] github" not in said
     listed = run("net", "list").output
-    assert "added by hand:" in listed and G.RAW in listed and "github (" not in listed
+    assert "in no preset (added by hand):" in listed and G.RAW in listed and "github (" not in listed
     settings(apptainer={"network": "relay"}, network={"allow": ["github.com:443"]})
-    assert "[-] github" in menu(*hosts) and "part of github" in menu() and "github (" in run("net", "list").output
-    assert PR.offered(["github.com:443"]) == list(PR.PRESETS)
+    assert "[x] github.com   added by hand" in menu(*hosts) and "github.com:443" in run("net", "list").output
 
 
 def test_a_box_that_asked_for_github_leads_to_the_screen(env: dict) -> None:
@@ -360,7 +357,7 @@ def test_the_box_is_told_how_github_can_be_turned_on(env: dict) -> None:
     from walls import info as I
 
     base = dict(folder="/w", folder_in_box="/w", rw=[], parents_empty=False, ro=[], home_in_box="/home/u",
-                own_home=False, network="relay", allow=[], slurm=False, private_pid=True, image="i", version="0")
+                network="relay", allow=[], slurm=False, private_pid=True, image="i", version="0")
     text = I.render(I.Facts(**base, github_offered=True))
     assert "walls config set github.read public" in text and "net allow github" not in text and text.isascii()
 

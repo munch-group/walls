@@ -85,7 +85,7 @@ class HostProgramError(Exception):
 def checker(also: Sequence[os.PathLike | str] = (), cwd: bool = True) -> Callable[[str], Optional[str]]:
     """A function that says in which place a box can write a path lies, if any.
 
-    The places are the record, the default box home and scratch root, the
+    The places are the record, the box homes, the default scratch root, the
     current folder and *also*.  No configuration is read: a job starts walls on a compute
     node with nothing but the record, and every launch writes the box home
     and the scratch root it uses to the record.
@@ -100,8 +100,9 @@ def checker(also: Sequence[os.PathLike | str] = (), cwd: bool = True) -> Callabl
     """
     recorded = walled.entries()
     known = [e.path for e in recorded]
-    # the default box home and scratch root: in the record only after the first launch
-    known += [os.path.realpath(walls_home() / "home"), os.path.realpath(walls_home() / "work")]
+    # the box homes and the default scratch root: in the record only after the first launch
+    # ("home": the one home all boxes shared before 0.6.0)
+    known += [os.path.realpath(walls_home() / name) for name in ("homes", "home", "work")]
     if cwd:
         try:
             known.append(os.path.realpath(os.getcwd()))

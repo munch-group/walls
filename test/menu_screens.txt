@@ -7,8 +7,6 @@
     Folders      the folder a box is started in, and 0 more         →
     Slurm jobs   off                                                →
     Variables    10 of your shell's variables are handed to a box   →
-    Box home     this folder's own                                  →
-    Keyring      a box never shares yours                           →
 
     Show what a box started here is allowed
     Show what was refused
@@ -134,8 +132,6 @@
     Folders      the folder a box is started in, and 0 more           →
     Slurm jobs   off                                                  →
     Variables    10 of your shell's variables are handed to a box     →
-    Box home     this folder's own                                    →
-    Keyring      a box never shares yours                             →
 
     Show what a box started here is allowed
     Show what was refused
@@ -232,16 +228,15 @@
   • The boxes of all your folders together: at most 4 jobs at once and 20 submissions a day. Unless
     those are set, they follow the largest limit any folder has: a higher limit here raises them.
 
-  > Slurm jobs from a box                                off        →
-      Most jobs at once, per folder                      4          →
-      Most submissions a day, per folder                 20         →
-      Longest time of a job                              00:15:00   →
-      Most CPUs of a job                                 1          →
-      Most memory of a job                               1G         →
-      Most tasks in an array job                         4          →
-      Partitions a job may name                          (none)     →
-      The account jobs are charged to                    (empty)    →
-    Slurm in a box that shares the machine's processes   off        →
+  > Slurm jobs from a box                  off        →
+      Most jobs at once, per folder        4          →
+      Most submissions a day, per folder   20         →
+      Longest time of a job                00:15:00   →
+      Most CPUs of a job                   1          →
+      Most memory of a job                 1G         →
+      Most tasks in an array job           4          →
+      Partitions a job may name            (none)     →
+      The account jobs are charged to      (empty)    →
 
   ↑↓ move   Enter switch on (asked first)   → more   ← back
 
@@ -293,21 +288,6 @@
     [x] SLURM_ACCOUNT    built in
 
   > Add a variable
-
-  ↑↓ move   Enter choose   ← back
-
-=== box home ===
-
-  Box home
-
-  The boxes of a folder have a home folder of their own (under ~/.walls/homes), so nothing a box
-  writes there reaches the boxes of another folder. Claude Code is installed and logged in once for
-  each such home. Off: the folder's boxes use the one home that is shared (paths.home).
-
-  Now: on    (built in: on)
-
-  > (x) On
-    ( ) Off
 
   ↑↓ move   Enter choose   ← back
 

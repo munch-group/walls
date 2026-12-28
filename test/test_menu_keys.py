@@ -229,7 +229,7 @@ def test_a_list_longer_than_the_terminal_is_shown_in_part(at) -> None:
     screen = "\n".join(m.screen().splitlines()[-14:])
     assert "    ..." in screen and "> Slurm jobs from a box" in screen and "Days a finished job" not in screen
     assert all(len(line) < 80 for line in m.screen().splitlines())                     # a long text is folded
-    m.send(UP, then="> Slurm in a box that shares the machine's processes")
+    m.send(UP, then=">   The account jobs are charged to")
     screen = "\n".join(m.screen().splitlines()[-14:])
     assert "    ..." in screen and "Slurm jobs from a box" not in screen
     assert screen.count("Slurm jobs\n") == 1                                           # drawn over, not below
@@ -358,7 +358,7 @@ def test_in_a_narrow_terminal_rows_and_text_are_folded_not_cut(at) -> None:
 def test_a_text_longer_than_the_screen_is_shown_a_screen_at_a_time(at) -> None:
     m = at(size=(12, 50))                                                              # ten lines of text at a time
     m.until("q quit")
-    m.send(DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, ENTER, then="q: enough")
+    m.send(DOWN, DOWN, DOWN, DOWN, DOWN, ENTER, then="q: enough")
     first = m.screen()
     assert "cannot mount" in first and "walls run --dry-run" not in first and PAUSE not in first
     assert max(len(ln) for ln in first.splitlines() if "/" not in ln) <= 49             # folded; a path is left whole
@@ -380,13 +380,13 @@ def test_a_long_host_name_does_not_push_the_columns_apart(monkeypatch: pytest.Mo
     rows = [M.Row("check", "claude", on=True, value="Claude Code itself", note=all_folders),
             M.Row("check", "python", on=True, value="Python packages (PyPI)", note=all_folders),
             M.Row("check", "conda", on=True, value="conda packages (conda-forge, bioconda, Anaconda's own)", note=all_folders),
-            M.Row("check", "github", value="GitHub: download, and upload", note="a box asked for it", act=lambda: None),
+            M.Row("check", "sequences", value="Sequence archives", note="a box asked for it", act=lambda: None),
             M.Row("check", "literature", value="Papers: PubMed, Europe PMC, preprints, citations", act=lambda: None),
             M.Row("check", "http-intake.logs.us5.datadoghq.com", note="a box asked for it; not known to walls",
                   act=lambda: None)]
     lines = ["".join(text for text, _kind in parts) for parts, _i, _hang in M._body(rows, 95)]
     assert all(len(parts) > 1 for parts, _i, _hang in M._body(rows, 95))                  # no row is folded
-    assert len({line.index(word) for line, word in zip(lines, ("Claude Code", "Python pack", "conda pack", "GitHub:",
+    assert len({line.index(word) for line, word in zip(lines, ("Claude Code", "Python pack", "conda pack", "Sequence",
                                                                "Papers:"))}) == 1          # the values in one column
     assert len({line.index(word) for line, word in zip(lines[:4], (all_folders,) * 3 + ("a box asked",))}) == 1
     assert lines[5] == "[ ] http-intake.logs.us5.datadoghq.com   a box asked for it; not known to walls"

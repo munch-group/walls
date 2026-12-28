@@ -170,7 +170,7 @@ def items_of(key: str, raw: C.Config, everything: bool) -> List[Item]:
     from . import push as P
 
     found: List[Item] = []
-    homes = C.walls_home() / "homes"
+    homes = C.homes()
     home = homes / W.scratch_name(key)
     if _own(home, homes):
         found.append(Item("box home (Claude Code, its login and its conversations there)", "home", home))
@@ -201,7 +201,7 @@ def put_aside() -> List[Item]:
     from . import push as P
 
     found: List[Item] = []
-    roots = [(C.walls_home() / "homes", "home", "box home"),
+    roots = [(C.homes(), "home", "box home"),
              (C.expand(C.effective(C.load_raw())["paths"]["work"]), "work", "scratch folder"),
              (P.push_root(), "push", "push clone")]
     for root, kind, what in roots:
