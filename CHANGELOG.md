@@ -2,7 +2,7 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## Unreleased
+## 0.6.0 (2026-12-28)
 
 - **What to do before you upgrade:** `walls config unset paths.own_home --global`. walls stops at a setting it does not know and names it; you can also take the line out of `~/.walls/config.toml` afterwards.
 - **Changed behaviour: every folder has a box home of its own.** The one home that all boxes could share is gone, with the settings `paths.own_home` and `paths.home` and the options `--own-home` and `--shared-home` of `walls setup`. What is in `~/.walls/home` stays there and is not used. `walls setup` no longer installs Claude Code: that is done in each folder, at the first start of `claude` there or with `walls claude install`.
