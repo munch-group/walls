@@ -248,7 +248,7 @@ def render_rcfile(
 ) -> str:
     """Return the bash rcfile used inside a box.
 
-    It sources the box home's own ``~/.bashrc`` first (shared by all boxes),
+    It sources the box home's own ``~/.bashrc`` first (shared by the boxes of the folder),
     then sets the prompt, appends host ``PATH`` entries after the container's
     own and defines imported aliases.  Entries in *path_prepend* (the Slurm
     commands of a box with Slurm access) go before everything else.

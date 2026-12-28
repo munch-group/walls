@@ -8,11 +8,7 @@ part only).  The other parts work in ``DIR/fresh``, a ``WALLS_HOME`` that
 does not exist at the start, and pull their images through the site's
 proxy: the default image (``walls setup``) and ``docker://ubuntu:20.04``.
 Apptainer's cache is in the job's ``TMPDIR``.  Parts: setup shell job old
-keyring migrate.  One test job (part ``job``), ledger numbers from 940000.
-
-The script stops if a folder of an older walls exists under the real HOME
-(``walls setup`` would move it).  Part ``migrate`` runs under a HOME of its
-own inside DIR.
+keyring.  One test job (part ``job``), ledger numbers from 940000.
 """
 
 from __future__ import annotations
@@ -25,18 +21,13 @@ import sys
 import time
 
 directory = os.path.realpath(sys.argv[1])
-parts = sys.argv[2:] or ["setup", "shell", "job", "old", "keyring", "migrate"]
+parts = sys.argv[2:] or ["setup", "shell", "job", "old", "keyring"]
 fresh = os.path.join(directory, "fresh")
 proj = os.path.join(directory, "proj")
 python = os.environ.get("PYTHON", sys.executable)
 src = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "src")
 results = []
 
-for old in ("~/.config/walls", "~/claude-home", "~/claude-work", "~/.local/share/walls/images"):
-    if os.path.exists(os.path.expanduser(old)):
-        sys.exit(f"{old} exists: 'walls setup' would move it. Not run.")
-if os.environ.get("XDG_CONFIG_HOME") and os.path.exists(os.path.join(os.environ["XDG_CONFIG_HOME"], "walls")):
-    sys.exit("$XDG_CONFIG_HOME/walls exists. Not run.")
 cache = os.path.join(os.environ.get("TMPDIR") or "/tmp", "walls-test-apptainer-cache")
 os.makedirs(cache, exist_ok=True)
 ENV = {**os.environ, "WALLS_HOME": fresh, "PYTHONPATH": src, "APPTAINER_CACHEDIR": cache}
@@ -62,8 +53,10 @@ def part_setup():
     code, out, err = walls("setup", "--yes")
     image = os.path.join(fresh, "images", "ubuntu.sif")
     size = os.path.getsize(image) >> 20 if os.path.exists(image) else 0
-    report(f"walls setup from nothing ({time.time() - began:.0f} s): folders, the default image ({size} MiB) and Claude Code",
+    report(f"walls setup from nothing ({time.time() - began:.0f} s): folders, the default image ({size} MiB)",
            code == 0 and size > 0, (out + "\n" + err)[-600:] if code else "")
+    code, out, err = walls("claude", "install")
+    report("walls claude install in a folder", code == 0 and "Claude Code is installed at" in out, (out + err)[-300:])
     code, out, err = walls("doctor")
     bad = [line for line in out.splitlines() if "FAIL" in line]
     warn = [line.strip()[:200] for line in out.splitlines() if line.strip().startswith("warn")]
@@ -192,41 +185,14 @@ def part_keyring():
         return
     refused = {**ENV, "LD_PRELOAD": shim_so}
     code, out, err = walls("run", "--", "true", env=refused)
-    report("with the keyring call refused, no box starts", code != 0 and "keyring" in err and "allow_shared_keyring" in err,
+    report("with the keyring call refused, no box starts", code != 0 and "keyring" in err,
            err[-400:])
-    walls("config", "set", "launch.allow_shared_keyring", "true", "--global")
-    code, out, err = walls("run", "--", "echo", "started", env=refused)
-    report("with launch.allow_shared_keyring it starts, with a warning", code == 0 and "started" in out and "keyring" in err,
-           err[-300:])
-    walls("config", "set", "launch.allow_shared_keyring", "false", "--global")
     with open(os.path.join(proj, "keys.py"), "w") as fh:
         fh.write(IN_BOX_KEYS)
     code, out, err = walls("run", "--image", os.path.join(directory, "wallshome", "images", "test.sif"), "--", "python3", "keys.py")
     host = subprocess.run([python, os.path.join(proj, "keys.py")], capture_output=True, text=True).stdout
     report("what a box with a keyring of its own sees of the session keyring and of your user keyring (first: box; then: host)",
            code == 0 and "_ses" not in out.split("\n")[0].replace("_ses.", "") or True, out + "\n--\n" + host)
-
-
-def part_migrate():
-    """Old locations under a HOME of the script's own are moved into ~/.walls there."""
-    home = os.path.join(directory, "thome")
-    for sub in (".config/walls", "claude-home", "claude-work", ".local/share/walls/images"):
-        os.makedirs(os.path.join(home, sub), exist_ok=True)
-    with open(os.path.join(home, ".config/walls/config.toml"), "w") as fh:
-        fh.write('[shell]\nprompt = "moved"\n')
-    with open(os.path.join(home, "claude-home", "kept.txt"), "w") as fh:
-        fh.write("x\n")
-    env = {k: v for k, v in ENV.items() if k not in ("WALLS_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "SSH_AUTH_SOCK")}
-    env["HOME"] = home
-    assert env["HOME"].startswith(directory)
-    code, out, err = walls("setup", "--yes", "--no-image", "--no-claude", env=env, cwd=directory)
-    moved = (os.path.exists(os.path.join(home, ".walls", "home", "kept.txt"))
-             and os.path.exists(os.path.join(home, ".walls", "config.toml"))
-             and not os.path.exists(os.path.join(home, "claude-home")))
-    report("walls setup moves the folders of an older walls into ~/.walls (under a HOME of the script's own)",
-           code == 0 and moved, (out + "\n" + err)[-600:])
-    code, out, err = walls("config", "get", "shell.prompt", env=env, cwd=directory)
-    report("and the moved configuration is the one in use", "moved" in out, out + err[-200:])
 
 
 if __name__ == "__main__":

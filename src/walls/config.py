@@ -27,17 +27,17 @@ else:  # pragma: no cover - exercised only on old Pythons
 
 Config = Dict[str, Any]
 
+#: The format of the configuration file this walls reads and writes.  It goes
+#: up when an older walls would misread the file; a file without a number has
+#: format 1, and 1 is not written, for the versions before 0.6.0 stop at it.
+#: A new setting needs no new number: an older walls stops at a setting it
+#: does not know.
+FORMAT = 1
+
 DEFAULTS: Config = {
     "paths": {
-        "home": "~/.walls/home",
         "work": "~/.walls/work",
         "images": "~/.walls/images",
-        # A home of its own for the boxes of each walled folder, under
-        # ~/.walls/homes, in place of the one home in paths.home that all
-        # boxes share.  A folder can be given the shared one (false).  An
-        # installation of an earlier version whose shared home is in use
-        # keeps it until this is set (see `own_home`).
-        "own_home": True,
     },
     "image": {
         "default": "ubuntu",
@@ -88,12 +88,6 @@ DEFAULTS: Config = {
     "install": {
         "allow_writable": False,
     },
-    # walls refuses to start a box on a host where it cannot give the box a
-    # session keyring of its own (see walls.launch.own_keyring).  True starts
-    # the box with the keyring of the shell, and a warning.
-    "launch": {
-        "allow_shared_keyring": False,
-    },
     # instructions: put a short file where Claude Code reads instructions for
     # every session (/etc/claude-code/CLAUDE.md in the box); it says that this
     # is a walls box and that /walls/info/info.txt holds what the box allows.
@@ -124,11 +118,6 @@ DEFAULTS: Config = {
     "git": {
         "identity": True,
     },
-    # walls push.  allow_old_git: run it with a git older than the security
-    # release of May 2024 (for a distribution that patched its older git).
-    "push": {
-        "allow_old_git": False,
-    },
     # Slurm access from a box, through a broker that walls runs outside the
     # box.  max_jobs and max_submissions_per_day count what the boxes of one
     # folder submit; the user_ settings cap all boxes of the user together.
@@ -146,20 +135,16 @@ DEFAULTS: Config = {
         "account": "",
         "bin_dir": "/usr/bin",
         "keep_days": 14,
-        # Slurm access in a box that shares the host's processes (no private
-        # process namespace) is refused: such a box can signal the squeue
-        # and sbatch walls runs to keep the limits.  True allows it.
-        "allow_shared_pid": False,
     },
 }
 
 #: List-valued keys whose entries are filesystem paths (resolved on input).
 PATH_LIST_KEYS = {"mounts.ro", "mounts.rw"}
 #: Scalar keys whose values are filesystem paths (``~`` is kept, expanded on use).
-PATH_KEYS = {"paths.home", "paths.work", "paths.images"}
+PATH_KEYS = {"paths.work", "paths.images"}
 #: Keys that may not be overridden per folder.
-GLOBAL_ONLY_KEYS = {"paths.home", "paths.work", "paths.images", "slurm.bin_dir", "slurm.keep_days",
-                    "push.allow_old_git", "github.login", "github.token_file", "github.gh",
+GLOBAL_ONLY_KEYS = {"paths.work", "paths.images", "slurm.bin_dir", "slurm.keep_days",
+                    "github.login", "github.token_file", "github.gh",
                     "slurm.user_max_jobs", "slurm.user_max_submissions_per_day"}
 #: Keys that hold a whole number or ``"auto"``, with the folder setting that
 #: ``auto`` is worked out from (see `user_caps`).
@@ -361,6 +346,32 @@ def os_path_value(v: str) -> str:
     return os.path.realpath(os.path.expanduser(v))
 
 
+def _newer(where: str) -> str:
+    """What to add when the file holds something this walls does not know."""
+    from . import __version__
+
+    return (f"{where}. Either it is misspelled, or an earlier walls had it: then take it out of the file. "
+            f"Or a newer walls wrote it (this is walls {__version__}): then upgrade walls")
+
+
+def check_format(data: Dict[str, Any], where: str) -> None:
+    """Take the format number out of *data*, and refuse one this walls does not read.
+
+    Checked before anything else in the file: what a newer format holds may
+    not make sense here.
+    """
+    if "format" not in data:
+        return
+    number = data.pop("format")
+    if not isinstance(number, int) or isinstance(number, bool) or number < 1:
+        raise ConfigError(f"{where}: format must be a whole number from 1")
+    if number > FORMAT:
+        from . import __version__
+
+        raise ConfigError(f"{where}: written by a newer walls (format {number}; walls {__version__} reads up to "
+                          f"{FORMAT}). Upgrade walls")
+
+
 def validate_table(table: Dict[str, Any], where: str, folder: bool = False) -> None:
     """Check that *table* only contains known keys with values of the right type."""
     for section, entries in table.items():
@@ -373,12 +384,12 @@ def validate_table(table: Dict[str, Any], where: str, folder: bool = False) -> N
                 validate_table(ftable, f"{where} [folders.{fk!r}]", folder=True)
             continue
         if section not in DEFAULTS or not isinstance(entries, dict):
-            raise ConfigError(f"{where}: unknown section [{section}]")
+            raise ConfigError(_newer(f"{where}: unknown section [{section}]"))
         for name, value in entries.items():
             key = f"{section}.{name}"
             default = default_of_safe(section, name)
             if default is None:
-                raise ConfigError(f"{where}: unknown key {key!r}")
+                raise ConfigError(_newer(f"{where}: unknown key {key!r}"))
             if folder and key in GLOBAL_ONLY_KEYS:
                 raise ConfigError(f"{where}: {key} can only be set globally")
             if key in AUTO_KEYS:
@@ -437,6 +448,7 @@ def load_raw(path: Optional[Path] = None) -> Config:
             data = tomllib.load(fh)
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"{path}: {exc}") from exc
+    check_format(data, str(path))
     validate_table(data, str(path))
     return data
 
@@ -452,7 +464,7 @@ def save_raw(data: Config, path: Optional[Path] = None) -> Path:
         pass
     tmp = path.with_suffix(".toml.tmp")
     with open(tmp, "wb") as fh:
-        tomli_w.dump(_prune_empty(data), fh)
+        tomli_w.dump({**({"format": FORMAT} if FORMAT > 1 else {}), **_prune_empty(data)}, fh)
     os.replace(tmp, path)
     return path
 
@@ -522,7 +534,8 @@ def effective(raw: Config, folder: Optional[os.PathLike | str] = None) -> Config
     Returns
     -------
     :
-        The complete configuration, with every key present.
+        The complete configuration, with every key present, and with the
+        box home of *folder* as ``paths.home``.
     """
     cfg = merge(DEFAULTS, raw)
     if folder is not None:
@@ -532,15 +545,19 @@ def effective(raw: Config, folder: Optional[os.PathLike | str] = None) -> Config
     for name, default in DEFAULTS["paths"].items():
         if isinstance(default, str) and cfg["paths"][name] == default:  # the built-in folders follow $WALLS_HOME
             cfg["paths"][name] = str(walls_home() / name)
-    own = own_home(raw, folder, shared=cfg["paths"]["home"])
-    cfg["paths"]["own_home"] = own
-    if own and folder is not None:
-        cfg["paths"]["home"] = str(own_home_path(folder))
+    # no setting: where the home of the folder's boxes is; without a folder, the place that holds all homes,
+    # which no box is started with (see `walls.launch.build_command`)
+    cfg["paths"]["home"] = str(homes() if folder is None else own_home_path(folder))
     return cfg
 
 
+def homes() -> Path:
+    """The folder that holds the box homes, one for each walled folder."""
+    return walls_home() / "homes"
+
+
 def own_home_path(folder: os.PathLike | str) -> Path:
-    """Where the home of the boxes of the walled *folder* is, when it has one of its own.
+    """Where the home of the boxes of the walled *folder* is.
 
     Under the walls home, which no box can write, and named like the
     folder's scratch folder: the last part of the path and a short hash of
@@ -548,51 +565,7 @@ def own_home_path(folder: os.PathLike | str) -> Path:
     """
     from .walled import scratch_name
 
-    return walls_home() / "homes" / scratch_name(folder_key(folder))
-
-
-def shared_home_in_use(shared: os.PathLike | str) -> bool:
-    """Whether Claude Code was installed or run in the home that all boxes share (*shared*)."""
-    home = expand(str(shared))
-    return any(os.path.lexists(home / name) for name in (".claude", ".claude.json", ".local/bin/claude"))
-
-
-def own_home(raw: Config, folder: Optional[os.PathLike | str] = None, shared: Optional[str] = None) -> bool:
-    """Whether the boxes of *folder* (None: of a folder with nothing set) have a home of their own.
-
-    What is set for the folder counts, then what is set for all folders.
-    Where neither is set, the answer is yes, with one exception: an
-    installation whose shared home is in use.  That is one of an earlier
-    version, where every folder's Claude Code, login and conversations
-    are in the shared home; it keeps the shared home until the owner has
-    said which it is to be (``walls setup`` asks).
-
-    Parameters
-    ----------
-    raw
-        The configuration as read from the file.
-    folder
-        The walled folder, or None.
-    shared
-        The shared home, when the caller has worked it out already.
-    """
-    tables = [raw.get("folders", {}).get(folder_key(folder), {})] if folder is not None else []
-    for table in (*tables, raw):
-        value = table.get("paths", {}).get("own_home") if isinstance(table.get("paths"), dict) else None
-        if isinstance(value, bool):
-            return value
-    if shared is None:
-        shared = raw.get("paths", {}).get("home") if isinstance(raw.get("paths"), dict) else None
-        shared = shared or str(walls_home() / "home")
-    return not shared_home_in_use(shared)
-
-
-def own_home_undecided(raw: Config) -> bool:
-    """Whether this is an installation of an earlier version that was not asked yet: the shared home is in use
-    and nothing is set for all folders."""
-    paths = raw.get("paths", {}) if isinstance(raw.get("paths"), dict) else {}
-    return not isinstance(paths.get("own_home"), bool) and shared_home_in_use(
-        paths.get("home") or str(walls_home() / "home"))
+    return homes() / scratch_name(folder_key(folder))
 
 
 def user_caps(raw: Config) -> Dict[str, tuple]:

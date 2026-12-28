@@ -286,8 +286,8 @@ def in_the_way(cfg: Dict[str, Any], environ: Dict[str, str], seen: Sequence[Tupl
     if bad:
         yield Obstacle("network.allow",
                        f"github.read is on, and network.allow has {', '.join(bad)}. A GitHub host or an IP address on "
-                       "the list would be a plain tunnel past the read-only filter. Take it off the list (for the "
-                       "preset: 'walls net remove github'), or set github.read to off.",
+                       "the list would be a plain tunnel past the read-only filter. Take it off the list "
+                       "('walls net remove HOST'), or set github.read to off.",
                        f"the list of hosts has {', '.join(bad)}, which would be a way around the filter", tuple(bad))
     names = refused_env_pass(env_pass)
     if names:

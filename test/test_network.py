@@ -111,6 +111,21 @@ def test_the_whole_network_for_the_installer_leaves_read_only_github_out(
     assert C.effective(C.load_raw(), None)["github"]["read"] == read          # for this one box only
 
 
+@pytest.mark.parametrize("read", ["off", "own"])
+def test_the_whole_network_for_the_installer_gets_no_github_token(
+        env: dict, monkeypatch: pytest.MonkeyPatch, read: str) -> None:
+    """What github.read keeps from a box stays out of the one box that runs without it."""
+    ran = []
+    monkeypatch.setattr(P, "install_claude", lambda cfg: ran.append(cfg["shell"]["env_pass"]) or 0)
+    monkeypatch.setattr(P, "claude_installed", lambda cfg, user=None: bool(ran))
+    C.save_raw({"apptainer": {"network": "relay"}, "github": {"read": read},
+                "shell": {"env_pass": ["GH_TOKEN", "MY_NAME", "GIT_CONFIG_COUNT"]}})
+    out = CliRunner().invoke(walls, ["claude", "install", "--with-network"], input="y\n")
+    assert out.exit_code == 0 and "MY_NAME" in ran[0] and "TERM" in ran[0], out.output
+    assert ("GH_TOKEN" in ran[0]) == ("GIT_CONFIG_COUNT" in ran[0]) == (read == "off")
+    assert "GH_TOKEN" in C.effective(C.load_raw())["shell"]["env_pass"]       # for this one box only
+
+
 SS = '''tcp   LISTEN 0 512 127.0.0.1:35001 0.0.0.0:* users:(("jupyter-lab",pid=11,fd=6))
 tcp   LISTEN 0 128 0.0.0.0:22 0.0.0.0:*
 tcp   LISTEN 0 128 [::1]:8787 [::]:* users:(("dask sched\\x1b[31m",pid=12,fd=6))

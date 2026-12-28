@@ -571,8 +571,7 @@ SHARED_PID_REFUSAL = (
     "A box that shares the host's processes gets no Slurm access: it could signal the programs "
     "walls runs for it, such as the squeue that checks a job against the limits. Start the box "
     "where it gets a process namespace of its own (on a compute node: 'srun --pty walls run'; with "
-    "'--private-pid' if that was switched off), start it without Slurm access ('walls run --no-slurm'), "
-    "or allow it: 'walls config set slurm.allow_shared_pid true' (for boxes of this folder; with --global for all folders).")
+    "'--private-pid' if that was switched off), or start it without Slurm access ('walls run --no-slurm').")
 
 #: Where the probe reads the name of its process namespace.
 _READLINK = "/usr/bin/readlink"
@@ -1023,9 +1022,6 @@ class JobTemplate:
     #: The mounts that come from the host ``PATH``: a job leaves one out if
     #: it has changed by the time the job starts; any other change fails the job.
     path_mounts: List[str] = field(default_factory=list)
-    #: The setting ``launch.allow_shared_keyring`` when the box was started.
-    #: A job cannot read the configuration, so it is carried in its spec.
-    allow_shared_keyring: bool = False
 
 
 class Broker:
@@ -1776,7 +1772,6 @@ class Broker:
                 "argv": self.template.argv,
                 "scaffold": self.template.scaffold,
                 "path_mounts": list(self.template.path_mounts),
-                "allow_shared_keyring": self.template.allow_shared_keyring,
                 "cwd": plan.chdir if plan.chdir and plan.chdir.startswith("/") else
                        os.path.normpath(os.path.join(cwd, plan.chdir or ".")),
                 "submit_dir": cwd,
@@ -3106,14 +3101,9 @@ def job_run(spec_dir: str) -> None:
     with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as fh:
         fh.write(vars_text)
     if not fresh_session_keyring():
-        # A spec without the key was written by a version that did not ask: not allowed.
-        if spec.get("allow_shared_keyring") is not True:
-            print("walls: could not give the job's box a session keyring of its own on this node, so the "
-                  "job is not run: its box could read the keys of the job's session. To run such jobs "
-                  "anyway, set launch.allow_shared_keyring before starting the box that submits.",
-                  file=sys.stderr)
-            sys.exit(1)
-        print("walls: warning: could not give the job's box its own session keyring", file=sys.stderr)
+        print("walls: could not give the job's box a session keyring of its own on this node, so the "
+              "job is not run: its box could read the keys of the job's session.", file=sys.stderr)
+        sys.exit(1)
     sys.stdout.flush()
     # The environment is built here too: on a compute node a site's job
     # prolog, or the job's own exported variables, could set APPTAINER_BIND.
@@ -3173,14 +3163,9 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
     if not limits.account:
         warnings.append("Slurm access is on with no account set (slurm.account): jobs go to your "
                         "default account")
-    allow_shared = bool(cfg["slurm"].get("allow_shared_pid", False))
     if not cfg["apptainer"]["private_pid"]:
-        if not allow_shared:
-            raise LaunchError(SHARED_PID_REFUSAL)
-        warnings.append("Slurm access in a box that shares the host's processes "
-                        "(slurm.allow_shared_pid is on): the box can signal the programs walls runs "
-                        "for it, such as the squeue that checks a job against the limits")
-    elif dry_run and not allow_shared:
+        raise LaunchError(SHARED_PID_REFUSAL)
+    if dry_run:
         warnings.append("dry run: at a real start walls first measures that the box gets a process "
                         "namespace of its own, and gives no Slurm access without one")
     if dry_run:
@@ -3195,13 +3180,12 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
     check_safe(probe, tools, apptainer, cfg)
     if not os.path.isfile(probe.image):
         raise LaunchError(f"image not found: {probe.image}. Run 'walls image pull', or 'walls doctor'.")
-    if cfg["apptainer"]["private_pid"] and not allow_shared:
-        private, said = pid_namespace_is_private(apptainer, probe.image, cfg["apptainer"].get("extra_args", []),
-                                                 env=probe.env())
-        if not private:
-            raise LaunchError(
-                "Slurm access is on (slurm.enabled), but walls could not see that a box on this host "
-                f"gets a process namespace of its own ({said}). " + SHARED_PID_REFUSAL)
+    private, said = pid_namespace_is_private(apptainer, probe.image, cfg["apptainer"].get("extra_args", []),
+                                             env=probe.env())
+    if not private:
+        raise LaunchError(
+            "Slurm access is on (slurm.enabled), but walls could not see that a box on this host "
+            f"gets a process namespace of its own ({said}). " + SHARED_PID_REFUSAL)
     if not image_has_perl(apptainer, probe.image, env=probe.env()):
         raise LaunchError(
             f"Slurm access is on (slurm.enabled), but the image {probe.image} has no perl with the "
@@ -3216,7 +3200,7 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
         # what a job's box is told about itself: mounted from WALLS_HOME when the job starts
         write_info(job)
     template = JobTemplate(argv=job.box_argv, rcfile_text=job.rcfile_text, scaffold=job.scaffold,
-                           path_mounts=list(job.path_mounts), allow_shared_keyring=job.allow_shared_keyring)
+                           path_mounts=list(job.path_mounts))
     run_dir = make_run_dir([str(probe.cwd), *probe.mounts], cfg)
     try:
         launch = build(slurm_bin=str(run_dir / "bin"), slurm_run=str(run_dir / "run"))

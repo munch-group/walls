@@ -614,7 +614,7 @@ def test_wrapper_does_not_import_from_the_current_folder(env):
 # --------------------------------------------------------------------------
 
 def _launch(env, **kw):
-    cfg = C.effective({})
+    cfg = C.effective({}, str(env["proj"]))
     cfg["mounts"]["workdir"] = "/work"
     return build_command(cfg, env["proj"], apptainer="apptainer", user="u", aliases=[], host_prompt="p",
                          environ={"HOME": str(env["home"]), "PATH": "/usr/bin", "TERM": "xterm"}, **kw)
@@ -648,7 +648,7 @@ def test_check_safe(env, monkeypatch):
 
 
 def test_ledger_cannot_be_made_writable(env):
-    cfg = C.effective({})
+    cfg = C.effective({}, str(env["proj"]))
     ledger = B.ledger_root()
     (ledger / "jobs").mkdir(parents=True)
     for p in (ledger, ledger / "jobs"):
@@ -657,7 +657,7 @@ def test_ledger_cannot_be_made_writable(env):
 
 
 def test_resolve_tools(env):
-    cfg = C.effective({})
+    cfg = C.effective({}, str(env["proj"]))
     cfg["slurm"]["bin_dir"] = str(env["tmp"] / "nowhere")
     with pytest.raises(LaunchError, match="slurm.bin_dir"):
         B.resolve_tools(cfg)
@@ -2391,21 +2391,12 @@ def test_client_reads_the_answer_of_a_broker_that_did_not_read_the_request(env):
 
 def test_no_slurm_access_when_a_box_shares_the_hosts_processes(env):
     """Such a box can signal the programs walls runs for it (plan C25)."""
-    assert C.DEFAULTS["slurm"]["allow_shared_pid"] is False and "slurm.allow_shared_pid" not in C.GLOBAL_ONLY_KEYS
     cfg = C.effective({"slurm": {"enabled": True, "account": "a"}, "mounts": {"workdir": "/work"},
                        "apptainer": {"private_pid": False}}, str(env["proj"]))
     build = lambda **kw: build_command(cfg, env["proj"], apptainer="apptainer", aliases=[], host_prompt="", **kw)
     for dry_run in (True, False):       # refused from the configuration, before anything is started
-        with pytest.raises(LaunchError, match="slurm.allow_shared_pid true' \\(for boxes of this folder"):
+        with pytest.raises(LaunchError, match="gets no Slurm access"):
             B.open_session(build, cfg, dry_run=dry_run, raw={})
-    # allowed for one folder, it holds there and nowhere else
-    raw = {"folders": {C.folder_key(env["proj"]): {"slurm": {"allow_shared_pid": True}}}}
-    assert C.effective(raw, env["proj"])["slurm"]["allow_shared_pid"] is True
-    assert C.effective(raw)["slurm"]["allow_shared_pid"] is False
-    assert C.effective(raw, "/somewhere/else")["slurm"]["allow_shared_pid"] is False
-    cfg["slurm"]["allow_shared_pid"] = True
-    assert any("shares the host's processes" in w for w in B.open_session(build, cfg, dry_run=True, raw={}).warnings)
-    cfg["slurm"]["allow_shared_pid"] = False
     cfg["apptainer"]["private_pid"] = True
     said = B.open_session(build, cfg, dry_run=True, raw={}).warnings
     assert not any("shares the host" in w for w in said) and any("first measures" in w for w in said)

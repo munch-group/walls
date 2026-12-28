@@ -80,9 +80,7 @@ def pictures(tmp_path: Path) -> Dict[str, str]:
         m.send(LEFT, then="Show what was refused")
         keep("variables", m.send(DOWN, RIGHT, then="Add a variable"))
         m.send(LEFT, then="Show what was refused")
-        keep("box home", m.send(DOWN, RIGHT, then="(x) On"))
-        m.send(LEFT, then="Show what was refused")
-        keep("what was refused", m.send(DOWN, DOWN, DOWN, ENTER, then=KEYS))
+        keep("what was refused", m.send(DOWN, DOWN, ENTER, then=KEYS))
         m.send(ENTER, then="Show what was refused")
         m.send(b"q")
         assert m.close(nudge=False) == 0

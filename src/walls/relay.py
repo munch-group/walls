@@ -71,6 +71,9 @@ MAX_LOGGED = 200
 START_TIMEOUT = 20.0
 
 _NAME = re.compile(r"(?=.{1,253}\Z)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*\Z")
+#: The last part of what a resolver reads as an IPv4 address, hexadecimal too
+#: (``0x7f000001``, ``127.0.0x1``).  No name ends in such a part.
+_NUMBER = re.compile(r"([0-9]+|0x[0-9a-f]*)\Z")
 _PORT = re.compile(r"[0-9]{1,5}\Z")
 _REQUEST = re.compile(rb"CONNECT ([!-~]{1,300}) HTTP/1\.[01]\Z")
 
@@ -132,6 +135,8 @@ def parse_target(text: str) -> Tuple[str, int]:
                 raise ValueError("not an IPv4 address") from None
         elif not _NAME.match(host):
             raise ValueError("not a host name (letters, digits, '-' and '.'; no wildcard)")
+        elif _NUMBER.match(host.rpartition(".")[2]):
+            raise ValueError("an address is written as four decimal numbers, such as 192.0.2.1")
     if not _PORT.match(port) or not 1 <= int(port) <= 65535:
         raise ValueError("the port must be a number from 1 to 65535")
     return host, int(port)

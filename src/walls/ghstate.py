@@ -86,7 +86,7 @@ def look(cfg: C.Config, folder: Optional[str], mode: Optional[str] = None,
                               "a box would share this machine's processes (apptainer.private_pid is off)", other=True))
     out += [G.Obstacle(key, why, why, (entry,), other=True) for key, entry, why in mounts.refused]
     seen = [*mounts.asked, *(("path.mount_host_path", p, p) for p in mounts.path_mounts),
-            ("paths.own_home", cfg["paths"]["home"], os.path.realpath(L.expand(cfg["paths"]["home"])))]
+            ("the box home", cfg["paths"]["home"], os.path.realpath(L.expand(cfg["paths"]["home"])))]
     if folder is not None:
         seen.insert(0, ("", str(here), str(here)))
     out += G.in_the_way(cfg, environ, seen, cfg["shell"]["env_pass"], cfg["network"]["allow"])
@@ -107,8 +107,7 @@ def look(cfg: C.Config, folder: Optional[str], mode: Optional[str] = None,
 #: The settings whose obstacles a typed command is refused for.  What lies on
 #: this machine (gh, openssl, the token file) and the account may be put right
 #: afterwards or elsewhere: the start of a box names it.
-_TYPED = ("apptainer.network", "network.allow", "shell.env_pass", "mounts.ro", "mounts.rw", "path.mount_host_path",
-          "paths.own_home")
+_TYPED = ("apptainer.network", "network.allow", "shell.env_pass", "mounts.ro", "mounts.rw", "path.mount_host_path")
 
 
 def for_typed(obstacle: G.Obstacle) -> bool:

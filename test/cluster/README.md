@@ -13,7 +13,6 @@ written. They run walls from this checkout's `src` with `python -P`.
     python test/cluster/nonetjob.py DIR       # apptainer.network = none holds in a box and its job (compute node, two test jobs, fresh DIR)
     python test/cluster/nonetwork.py DIR      # feasibility: a box without network and a relay through a socket file (fresh DIR)
     python test/cluster/pathparents.py DIR    # the folder a PATH entry lies in is mounted only when named (fresh DIR)
-    python test/cluster/signals.py DIR [CASE ...]   # B3: KILL and STOP from a front-end box to walls and the broker's commands (held test jobs, fresh DIR, 20 minutes)
     python test/cluster/ending.py DIR [pid] [term]  # B3: what is left of a box when walls ends by TERM, HUP, KILL, tmux, screen (pid: on a compute node)
     python test/cluster/sharedhost.py DIR [pid]     # B3: what a box sees of the host's processes, IPC and cgroup (counts and yes or no only)
     python test/cluster/twoledgers.py DIR_A DIR_B   # C9: two ledgers with the same job numbers leave each other's jobs alone (compute node, two test jobs)

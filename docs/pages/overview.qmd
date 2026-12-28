@@ -51,7 +51,7 @@ srun --pty walls run -- claude   # Claude Code in a box; the folder is at the sa
 srun --pty walls run             # a bash shell in a box
 ```
 
-The first time you start `claude` in a folder, walls offers to install Claude Code for that folder, and Claude asks you to log in. Each folder has a box home of its own, with its own Claude Code, login and conversations, so nothing a box writes there reaches the boxes of your other folders. (`walls config set paths.own_home false` in a folder gives it the one home that folders without their own share. If you used an earlier version of walls, all your boxes share that home until you choose: `walls setup` asks. `walls home list` shows the homes and their sizes, and `walls home remove` deletes the home of a folder you are done with.)
+The first time you start `claude` in a folder, walls offers to install Claude Code for that folder, and Claude asks you to log in. Each folder has a box home of its own, with its own Claude Code, login and conversations, so nothing a box writes there reaches the boxes of your other folders. (`walls home list` shows the homes and their sizes, and `walls home remove` deletes the home of a folder you are done with.)
 
 walls refuses to wall in `/` or your whole home folder, and never gives a container write access to its own supporting folders.
 
@@ -110,7 +110,7 @@ Replace the last `claude` of the `srun` line with `pixi run claude` to run `clau
 
 ### What Claude is told about the box
 
-Claude in a box knows that it is in one. walls puts a short file where Claude Code reads instructions for every session (`/etc/claude-code/CLAUDE.md` in the box). It says that this is a walls box and that `/walls/info/info.txt` holds what the box allows. That file is written at each start from the settings in force: which folders can be written, which hosts can be reached, whether Slurm commands work, why `git push` does not, and the command you would run on the host to allow more. So Claude can tell you "this needs the `github` preset: `walls net allow github`" instead of trying one thing after another.
+Claude in a box knows that it is in one. walls puts a short file where Claude Code reads instructions for every session (`/etc/claude-code/CLAUDE.md` in the box). It says that this is a walls box and that `/walls/info/info.txt` holds what the box allows. That file is written at each start from the settings in force: which folders can be written, which hosts can be reached, whether Slurm commands work, why `git push` does not, and the command you would run on the host to allow more. So Claude can tell you "this needs the `literature` preset: `walls net allow literature`" instead of trying one thing after another.
 
 ```bash
 walls run --dry-run     # on the host: shows the text a box started here would get
@@ -168,7 +168,7 @@ walls push --tag v1.0                               # a tag
 walls push main --tag v1.0                          # a branch, then a tag on it
 ```
 
-walls copies the branch into a clone of its own under `~/.walls/push`, which no box can write, and pushes from there. It lists the commits, and names changed files that GitHub, an editor or a tool acts on by itself, such as `.github/workflows`. The box needs no credentials.
+walls copies the branch into a clone of its own under `~/.walls/push`, which no box can write, and pushes from there. It lists the commits, and names changed files that git, GitHub, an editor or a tool acts on by itself, such as `.github/workflows` or `.githooks`. The box needs no credentials.
 
 For a tag, walls shows its commit, who made it and its message, and names the workflow files in that commit, since a new tag can start a release. A tag brings no commits along: its commit has to be on a branch of the remote, or on the branch you push with it. A tag the remote has already is not moved. `--tag` can be given more than once.
 
@@ -342,7 +342,7 @@ The screen GitHub lets boxes read from GitHub and never write to it ([Read-only 
 
 A choice with which a box would not start cannot be chosen, and the screen says what is in the way and on which screen to change it. While GitHub is on, the other screens refuse a change that would stop boxes from starting, such as a GitHub host on the list of hosts. The list of repositories can be changed for one folder: the folder then has a list of its own in place of the one for all folders, and there an entry that is set for all folders can be unticked too.
 
-The preset `github`, with which a box can also upload to GitHub, is shown only while it is in use. `walls net allow github` still turns it on, for work that needs Git LFS or writing from a box; `github.read` has to be off then.
+There is no preset for GitHub. For work that needs Git LFS or writing from a box, the hosts can be allowed by name (`walls net allow github.com api.github.com codeload.github.com`). A box can then upload to GitHub too, and `github.read` has to be off.
 
 A preset is a group of hosts. When only some of them are allowed, the preset shows `[-]` and its hosts are listed under it, each with its own box, so you can see what the rest is before you allow it:
 
@@ -502,9 +502,9 @@ Either way a box reaches only the hosts on a list. Hosts for common work come in
 ```bash
 walls net list                # what boxes reach now, by preset
 walls net list --presets      # every preset, its hosts and what it opens
-walls net allow github        # add a preset ...
+walls net allow literature    # add a preset ...
 walls net allow example.org   # ... or one host (https)
-walls net remove github
+walls net remove literature
 walls net log --summary       # what boxes asked for and did not get
 ```
 
@@ -513,7 +513,6 @@ walls net log --summary       # what boxes asked for and did not get
 | `claude` | Claude Code itself: its service, logging in, its own updates, its manual |
 | `python` | `pip`, `uv` and `pixi` downloading from PyPI |
 | `conda` | `conda`, `mamba` and `pixi` downloading from conda-forge, bioconda and Anaconda's repository |
-| `github` | fetching from GitHub, **and sending to it**; to only fetch, use [read-only GitHub](#read-only-github) instead |
 | `literature` | searching and reading papers: PubMed and PubMed Central, Europe PMC, bioRxiv, medRxiv, arXiv, and the citation services Crossref, DOI, OpenAlex, Semantic Scholar and Unpaywall |
 | `sequences` | sequence, structure and variant databases: NCBI, Ensembl and UCSC (web, REST interfaces and downloads), EMBL-EBI (ENA, InterPro), UniProt, the Protein Data Bank, AlphaFold, gnomAD, HGNC, and the data of the 1000 Genomes Project and the Simons Genome Diversity Project |
 | `pathways` | pathways, interactions, expression and chemistry: STRING, INDRA, Reactome, GTEx, ENCODE, the Human Protein Atlas, Expression Atlas, ChEMBL, PubChem and Open Targets |
@@ -535,8 +534,8 @@ When something Claude tried was refused, `walls net log --summary` lists what it
 
 Three things to know before you allow something:
 
-- **The list cannot tell reading from writing.** A box can send what it reads to any host on the list that takes it. The package presets hold download hosts only. `github` is different, and `walls net allow github` asks first: anything Claude can read in a box could be uploaded to any GitHub account. To publish your own work you do not need it: `walls push` does that from outside the box. `connectors` asks first too: with some connectors Claude can send mail and change files as you, in the services you connected at claude.ai.
-- **A folder has its own hosts, on top of those for all folders.** `walls net allow` and `walls permissions` allow a host for boxes started in the current folder; `walls net allow --global` and `walls setup` for boxes of all folders. Between folders that each have a box home of their own (the default), this is a wall: a box of one folder cannot leave something for a box of another. Folders that use the shared home (`paths.own_home` off, or an earlier setup you did not change) are not apart in that way: a program in one box can leave something behind that runs in a box of another such folder and uses the hosts allowed there.
+- **The list cannot tell reading from writing.** A box can send what it reads to any host on the list that takes it. The package presets hold download hosts only. GitHub is in no preset, and `walls net allow github.com` asks first: anything Claude can read in a box could be uploaded to any GitHub account. To publish your own work you do not need it: `walls push` does that from outside the box. `connectors` asks first: with some connectors Claude can send mail and change files as you, in the services you connected at claude.ai.
+- **A folder has its own hosts, on top of those for all folders.** `walls net allow` and `walls permissions` allow a host for boxes started in the current folder; `walls net allow --global` and `walls setup` for boxes of all folders. Between folders this is a wall: each has a box home of its own, so a box of one folder cannot leave something for a box of another. A folder you mount read-write into both joins them.
 - **A box chooses what it asks for.** `walls net log --summary` says what walls knows about each refused host and names a command only for presets. Claude can be misled by text it reads (a web page, a README, a package). Before you allow a site it asks for, check that you know the site and why the work needs it: `walls net allow` asks first for a host that walls does not know.
 
 If walls was set up before version 0.4.7, nothing was changed: a box still has the whole network of its host, including every service that listens on the host's `localhost`, and every start says so in one line. `walls setup` asks once, or say it outright:
@@ -601,7 +600,7 @@ What to know:
 - **Your `gh` login can write.** The relay's filter is then the only thing between a box and a write. For a second wall, make a [fine-grained token](https://github.com/settings/personal-access-tokens) that can only read (Contents, Metadata, Issues, Pull requests and, for logs and artifacts, Actions: read-only), save it in a file of mode 0600 outside every folder a box sees, and set `github.token_file` to it. GitHub then refuses writes itself.
 - **GraphQL is not limited to the list.** Most of `gh` uses GitHub's GraphQL interface, and the relay checks only that a query does not change anything. `gh` can therefore read every repository the login can read, not only those in `github.read`'s scope. `git` and the REST interface are limited to the scope.
 - **Other people's public repositories** are refused unless `github.public` is on. They are then read without your login, for `pip install git+https://…` for example. That is code from strangers.
-- **No GitHub host may be on `network.allow`** while `github.read` is on (the `github` preset included), nor an IP address: each would be a tunnel past the filter. Four download hosts may stay. `objects.` and `avatars.githubusercontent.com` are tunnelled as before. `raw.` and `release-assets.githubusercontent.com` need not be on the list, and are filtered also when they are: raw files are read from the repositories in the scope, and others with `github.public`; a release asset only from the address GitHub has just redirected the box to.
+- **No GitHub host may be on `network.allow`** while `github.read` is on, nor an IP address: each would be a tunnel past the filter. Four download hosts may stay. `objects.` and `avatars.githubusercontent.com` are tunnelled as before. `raw.` and `release-assets.githubusercontent.com` need not be on the list, and are filtered also when they are: raw files are read from the repositories in the scope, and others with `github.public`; a release asset only from the address GitHub has just redirected the box to.
 - **A box does not start** when it would see your `gh` settings (a mount of `~/.config`, of the token file, or of the place a link in `~/.config/gh` leads to) or when `shell.env_pass` names a variable that could carry a token or another CA (`GH_*`, `GITHUB_*`, `SSL_CERT_FILE`, …).
 - **A command that would stop boxes from starting is refused** while `github.read` is on: a GitHub host or an IP address on `network.allow`, a variable that could carry a token, or leaving `apptainer.network = relay` with `own` or `list`. Turn `github.read` off first. With `--global` the settings for all folders are checked, and folders whose own settings are in the way are named.
 - A `gh` that keeps its login in a desktop keyring cannot be read by walls; log in with `gh auth login --insecure-storage`, or use `github.token_file`.
@@ -615,7 +614,7 @@ What to know:
 | In the way | What to do |
 |---|---|
 | The account of your login is not set | `walls config set github.login YOUR-LOGIN --global` |
-| A GitHub host or an IP address on the list for all folders | `walls net remove HOST --global` (for the whole preset: `walls net remove github --global`) |
+| A GitHub host or an IP address on the list for all folders | `walls net remove HOST --global` |
 | A variable that is handed to all boxes | `walls config remove shell.env_pass NAME --global` |
 | A folder that all boxes see and that holds the GitHub login | `walls config remove mounts.ro FOLDER --global` (or `mounts.rw`) |
 | Boxes share this machine's processes | `walls config set apptainer.private_pid true --global` (or without `--global`, when it is set for the folder) |
@@ -665,7 +664,7 @@ A box keeps the limits it was started with: a changed setting applies to boxes s
 
 `auto` is the largest value the folder setting has anywhere in your configuration (globally, or in any folder), so raising a limit for one folder raises the cap for all of them to at least that. Set a number to fix the cap: `walls config set slurm.user_max_jobs 32 --global`. `walls config show --global` and `walls doctor` show the caps in force and where an `auto` value comes from. The day of the daily counts is the day in UTC.
 
-The limits of a folder keep order between your own folders. Where folders share a box home (`paths.own_home` off, or an earlier setup), a program in one box can leave something behind that runs in a box of another folder and submits from there. What bounds everything a box can do in Slurm is the pair of caps for all folders. Settings of a folder apply to exactly that folder: a box started in a folder inside it has the global limits.
+The limits of a folder keep order between your own folders. Where the boxes of two folders can write the same place (a folder mounted read-write into both), a program in one can leave something behind that runs in a box of the other and submits from there. What bounds everything a box can do in Slurm is the pair of caps for all folders. Settings of a folder apply to exactly that folder: a box started in a folder inside it has the global limits.
 
 ### What a box can find out
 

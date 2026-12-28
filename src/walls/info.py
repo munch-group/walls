@@ -98,8 +98,6 @@ class Facts:
     rw: List[str] = field(default_factory=list)
     ro: List[str] = field(default_factory=list)
     home_in_box: str = "~"
-    #: The home is that of the boxes of this folder alone, not shared with the boxes of other folders.
-    own_home: bool = False
     #: ``host``, ``none`` or ``relay``; for a job's box what the job has.
     network: str = "host"
     #: With ``relay``: the entries of ``network.allow``.
@@ -244,14 +242,9 @@ def render(facts: Facts) -> str:
          "is discarded when the box ends.")
     item("You are not root: no sudo, no apt. Install into the project (pixi, a virtual environment) or into the home "
          "folder.")
-    if f.own_home:
-        item("The home folder is not the user's real home. It belongs to the boxes of this project alone, so files in "
-             "it come from earlier boxes of this project. It has no ~/.gitconfig, no ssh keys, no tokens and no "
-             "settings from the real home unless a box put them there.")
-    else:
-        item("The home folder is not the user's real home. All of the user's boxes share it, so files in it may come "
-             "from a box of another project. It has no ~/.gitconfig, no ssh keys, no tokens and no settings from the "
-             "real home unless a box put them there.")
+    item("The home folder is not the user's real home. It belongs to the boxes of this project alone, so files in "
+         "it come from earlier boxes of this project. It has no ~/.gitconfig, no ssh keys, no tokens and no "
+         "settings from the real home unless a box put them there.")
     if f.identity:
         item("The user's name and email for commits are given separately: see GIT.")
     if f.path_alone:

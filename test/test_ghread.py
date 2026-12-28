@@ -272,8 +272,8 @@ def test_github_hosts_and_addresses_cannot_be_on_the_list() -> None:
                   "acme.ghe.com:443", "api.acme.ghe.com:443", "x.github.io:443", "140.82.121.4:443",
                   "[2606:50c0::1]:443", "copilot-proxy.githubusercontent.com:443"):
         assert G.refused_entries([entry]) == [entry], entry
-    assert G.refused_entries(list(PR.PRESETS["github"].entries))
-    with pytest.raises(G.SetupError, match="walls net remove github"):
+    assert G.refused_entries(list(PR.GITHUB_HOSTS)) == list(PR.GITHUB_SENDS)
+    with pytest.raises(G.SetupError, match="walls net remove HOST"):
         G.check_box(cfg(), {}, [], [], ["github.com:443"])
 
 
