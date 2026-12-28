@@ -30,6 +30,8 @@ from walls.launch import LaunchError, build_command
     ("10.1.2.3:80", ("10.1.2.3", 80)),
     ("[::1]:8080", ("::1", 8080)),
     ("[2001:DB8::1]:443", ("2001:db8::1", 443)),
+    ("0x7f.example.com:443", ("0x7f.example.com", 443)),              # a name: only the last part counts
+    ("node12:8080", ("node12", 8080)),
 ])
 def test_parse_target(text: str, expected: tuple) -> None:
     assert R.parse_target(text) == expected
@@ -40,6 +42,8 @@ def test_parse_target(text: str, expected: tuple) -> None:
     "example.com:4_43", "example.com:٤٤٣", "example.com:443 ", "user@example.com:443", "*.example.com:443",
     "example.com/path:443", "example..com:443", "::1:443", "[::1]443", "[nope]:443", "1.2.3:443", "1.2.3.4.5:443",
     "example.com:443:443x", "exämple.com:443", "example.com:123456",
+    # what a resolver may read as an IPv4 address: 127.0.0.1 in other writings
+    "0x7f000001:443", "0X7F000001:443", "127.0.0.0x1:443", "0x7f.1:443", "0x7f.0x1.:443", "0x:443",
 ])
 def test_parse_target_refuses(text: str) -> None:
     with pytest.raises(ValueError):

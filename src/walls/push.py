@@ -29,7 +29,10 @@ from . import gitsettings, hostenv, walled
 #: they are run or obeyed by GitHub, by an editor, or by a tool on entering
 #: the folder. Matched against every part of a changed path.
 SENSITIVE_PARTS = (".github", ".gitlab-ci.yml", ".claude", ".vscode", ".idea", ".devcontainer",
-                   ".envrc", ".gitmodules", ".gitattributes", ".pre-commit-config.yaml", ".mcp.json")
+                   ".envrc", ".gitmodules", ".gitattributes", ".pre-commit-config.yaml", ".mcp.json",
+                   # folders and files that git hooks are kept in, or set up from
+                   ".githooks", ".git-hooks", "githooks", "git-hooks", ".husky", ".lefthook",
+                   ".lefthook.yml", "lefthook.yml")
 
 #: The shortest commit prefix accepted as "the commit I expect".
 MIN_EXPECT = 7

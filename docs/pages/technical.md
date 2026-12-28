@@ -302,7 +302,7 @@ which is served by `git upload-pack`, the part of git made to run on a
 repository somebody else controls. Hooks and settings of the walled
 repository play no part. It then lists the commits, points out changes to
 files that a tool acts on by itself (`.github`, `.claude`, `.vscode`,
-`.envrc`, `.gitmodules`), asks, and pushes exactly the commit it showed.
+`.envrc`, `.gitmodules`, `.githooks`), asks, and pushes exactly the commit it showed.
 
 A tag (`walls push --tag NAME`) is copied and checked the same way, and
 the object that was shown is the one that is pushed. It has to lead

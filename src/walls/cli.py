@@ -1075,17 +1075,6 @@ def push_command(branch: Optional[str], commit: Optional[str], tags: Tuple[str, 
         _fail(str(exc))
 
 
-@walls.command("pull", hidden=True)
-@click.argument("branch", required=False)
-@click.option("--all", "every", is_flag=True, help="Every branch of the repository.")
-@click.option("--folder", metavar="DIR", default=".", help="The walled folder (default: the current folder).")
-@click.pass_context
-def pull_command(ctx: click.Context, branch: Optional[str], every: bool, folder: str) -> None:
-    """The earlier name of 'walls fetch'; it does the same."""
-    click.echo("'walls pull' is called 'walls fetch' now: it fetches, and the merge is made in the box.", err=True)
-    ctx.invoke(fetch_command, branch=branch, every=every, folder=folder)
-
-
 @walls.command("fetch")
 @click.argument("branch", required=False)
 @click.option("--all", "every", is_flag=True,
@@ -1179,10 +1168,10 @@ def _push_show(what: "Any", indent: str = "") -> None:
     if len(what.files) > U.FILES_SHOWN:
         click.echo(f"{indent}  and {len(what.files) - U.FILES_SHOWN} more")
     if what.sensitive:
-        click.echo(indent + "Files that GitHub, an editor or a tool acts on by itself"
-                   + ("" if what.remote_tip else " (in the whole branch: it is new on the remote)") + ":")
+        click.secho(indent + "Look at these first: files that git, GitHub, an editor or a tool acts on by itself"
+                    + ("" if what.remote_tip else " (in the whole branch: it is new on the remote)") + ":", fg="yellow")
         for name in what.sensitive:
-            click.echo(f"{indent}  {U.printable(name)}")
+            click.secho(f"{indent}  {U.printable(name)}", fg="yellow")
     click.echo(f"{indent}(all changes: git --git-dir={what.clone} log -p {what.tip[:12]} --not --remotes=origin)")
 
 
@@ -1878,7 +1867,15 @@ def _network_for_download(cfg: C.Config, with_network: bool, command: str, yes: 
     """
     network = cfg["apptainer"].get("network", "host")
     if with_network:
-        cfg["github"]["read"] = "off"       # it works through the relay only, which this one box does not have
+        if cfg["github"]["read"] != "off":
+            from . import ghread
+
+            # github.read works through the relay only, which this one box does not have.  What it keeps
+            # from a box (a GitHub token, another CA) stays out of this one too.
+            passed = cfg["shell"]["env_pass"]
+            kept_out = ghread.refused_env_pass(passed)
+            cfg["shell"]["env_pass"] = [name for name in passed if name not in kept_out]
+            cfg["github"]["read"] = "off"
     if network == "host":
         return {}
     if network == "relay" and not with_network:

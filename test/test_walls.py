@@ -122,6 +122,37 @@ def test_invalid_file_types_rejected(env):
         C.validate_table({"bogus": {}}, "t")
 
 
+def test_a_file_of_a_newer_walls_is_named_as_one(env, monkeypatch):
+    path = C.config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('format = 2\n[bogus]\nx = 1\n')
+    with pytest.raises(C.ConfigError, match=r"newer walls \(format 2; .* up to 1\)\. Upgrade walls"):
+        C.load_raw()
+    out = CliRunner().invoke(walls, ["config", "set", "claude.instructions", "false", "--global"])
+    assert out.exit_code == 1 and "Upgrade walls" in out.output and path.read_text().startswith("format = 2")
+    for bad in ("0", "true", '"2"', "1.0"):
+        path.write_text(f"format = {bad}\n")
+        with pytest.raises(C.ConfigError, match="whole number from 1"):
+            C.load_raw()
+    for text in ("[shell]\nnew_one = 1\n", "[bogus]\nx = 1\n"):       # a new setting, without a new number
+        path.write_text(text)
+        with pytest.raises(C.ConfigError, match="unknown .* a newer walls wrote it"):
+            C.load_raw()
+
+
+def test_the_format_number_is_no_setting(env, monkeypatch):
+    path = C.config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("format = 1\n[claude]\ninstructions = false\n")
+    raw = C.load_raw()
+    assert raw == {"claude": {"instructions": False}}
+    C.save_raw(raw)
+    assert "format" not in path.read_text()             # versions before 0.6.0 can read the file
+    monkeypatch.setattr(C, "FORMAT", 2)
+    C.save_raw(raw)
+    assert path.read_text().startswith("format = 2\n") and C.load_raw() == raw
+
+
 # --------------------------------------------------------------------------
 # shell environment
 # --------------------------------------------------------------------------

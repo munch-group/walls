@@ -2,6 +2,14 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## Unreleased
+
+- **Changed behaviour: `walls pull` is gone.** It was the old name of `walls fetch` and did the same.
+- **`walls push` points out files that git hooks come from.** `.githooks`, `.husky`, `lefthook.yml` and the like are named with the other files that something acts on by itself. The list is in yellow and starts with "Look at these first".
+- **A configuration file from a newer walls is named as one.** The file can carry a format number, and walls says "Upgrade walls" at one it does not read. At a setting it does not know it says that a newer walls may have written it. No number is written yet, so 0.5 can still read the file.
+- **Fixed: an IPv4 address in hexadecimal could be put on `network.allow` as if it were a name** (`0x7f000001:443`), with `walls config add` or in the file. It is refused now, also when a box asks the relay for one.
+- **Fixed: `walls claude install --with-network` and `walls claude update --with-network` could hand a GitHub token to the box.** With `github.read` on, variables such as `GH_TOKEN` on `shell.env_pass` keep a box from starting. These two commands started theirs and passed them in; now they leave them out.
+
 ## 0.5.1 (2026-12-27)
 
 - **New: `walls push` pushes tags.** `walls push --tag v1.0` pushes a tag whose commit is on the remote, and `walls push main --tag v1.0` a branch and then a tag on it. walls shows the tag's commit, its message and the workflow files a new tag can start, and asks. A tag the remote has already is never moved.

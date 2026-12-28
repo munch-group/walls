@@ -27,6 +27,13 @@ else:  # pragma: no cover - exercised only on old Pythons
 
 Config = Dict[str, Any]
 
+#: The format of the configuration file this walls reads and writes.  It goes
+#: up when an older walls would misread the file; a file without a number has
+#: format 1, and 1 is not written, for the versions before 0.6.0 stop at it.
+#: A new setting needs no new number: an older walls stops at a setting it
+#: does not know.
+FORMAT = 1
+
 DEFAULTS: Config = {
     "paths": {
         "home": "~/.walls/home",
@@ -361,6 +368,32 @@ def os_path_value(v: str) -> str:
     return os.path.realpath(os.path.expanduser(v))
 
 
+def _newer(where: str) -> str:
+    """What to add when the file holds something this walls does not know."""
+    from . import __version__
+
+    return (f"{where}. Either it is misspelled, or a newer walls wrote it (this is walls {__version__}): "
+            "then upgrade walls")
+
+
+def check_format(data: Dict[str, Any], where: str) -> None:
+    """Take the format number out of *data*, and refuse one this walls does not read.
+
+    Checked before anything else in the file: what a newer format holds may
+    not make sense here.
+    """
+    if "format" not in data:
+        return
+    number = data.pop("format")
+    if not isinstance(number, int) or isinstance(number, bool) or number < 1:
+        raise ConfigError(f"{where}: format must be a whole number from 1")
+    if number > FORMAT:
+        from . import __version__
+
+        raise ConfigError(f"{where}: written by a newer walls (format {number}; walls {__version__} reads up to "
+                          f"{FORMAT}). Upgrade walls")
+
+
 def validate_table(table: Dict[str, Any], where: str, folder: bool = False) -> None:
     """Check that *table* only contains known keys with values of the right type."""
     for section, entries in table.items():
@@ -373,12 +406,12 @@ def validate_table(table: Dict[str, Any], where: str, folder: bool = False) -> N
                 validate_table(ftable, f"{where} [folders.{fk!r}]", folder=True)
             continue
         if section not in DEFAULTS or not isinstance(entries, dict):
-            raise ConfigError(f"{where}: unknown section [{section}]")
+            raise ConfigError(_newer(f"{where}: unknown section [{section}]"))
         for name, value in entries.items():
             key = f"{section}.{name}"
             default = default_of_safe(section, name)
             if default is None:
-                raise ConfigError(f"{where}: unknown key {key!r}")
+                raise ConfigError(_newer(f"{where}: unknown key {key!r}"))
             if folder and key in GLOBAL_ONLY_KEYS:
                 raise ConfigError(f"{where}: {key} can only be set globally")
             if key in AUTO_KEYS:
@@ -437,6 +470,7 @@ def load_raw(path: Optional[Path] = None) -> Config:
             data = tomllib.load(fh)
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"{path}: {exc}") from exc
+    check_format(data, str(path))
     validate_table(data, str(path))
     return data
 
@@ -452,7 +486,7 @@ def save_raw(data: Config, path: Optional[Path] = None) -> Path:
         pass
     tmp = path.with_suffix(".toml.tmp")
     with open(tmp, "wb") as fh:
-        tomli_w.dump(_prune_empty(data), fh)
+        tomli_w.dump({**({"format": FORMAT} if FORMAT > 1 else {}), **_prune_empty(data)}, fh)
     os.replace(tmp, path)
     return path
 

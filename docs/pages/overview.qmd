@@ -168,7 +168,7 @@ walls push --tag v1.0                               # a tag
 walls push main --tag v1.0                          # a branch, then a tag on it
 ```
 
-walls copies the branch into a clone of its own under `~/.walls/push`, which no box can write, and pushes from there. It lists the commits, and names changed files that GitHub, an editor or a tool acts on by itself, such as `.github/workflows`. The box needs no credentials.
+walls copies the branch into a clone of its own under `~/.walls/push`, which no box can write, and pushes from there. It lists the commits, and names changed files that git, GitHub, an editor or a tool acts on by itself, such as `.github/workflows` or `.githooks`. The box needs no credentials.
 
 For a tag, walls shows its commit, who made it and its message, and names the workflow files in that commit, since a new tag can start a release. A tag brings no commits along: its commit has to be on a branch of the remote, or on the branch you push with it. A tag the remote has already is not moved. `--tag` can be given more than once.
 

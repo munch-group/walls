@@ -53,10 +53,6 @@ defaults, and lists from both levels are combined.
 _MARKUP = "\\[]*~$<"
 
 
-#: Earlier names of commands that are kept working; they are not listed on the page.
-EARLIER_NAMES = {"walls pull"}
-
-
 def plain(text: str) -> str:
     """
     Keep help text meaning what it says once markdown gets hold of it.
@@ -264,8 +260,7 @@ def walk(command: click.Command, name: str) -> List[Tuple[str, click.Command]]:
     found = [(name, command)]
     if isinstance(command, click.Group):
         for child in sorted(command.commands):
-            if f"{name} {child}" not in EARLIER_NAMES:
-                found.extend(walk(command.commands[child], f"{name} {child}"))
+            found.extend(walk(command.commands[child], f"{name} {child}"))
     return found
 
 
@@ -304,8 +299,6 @@ def render(name: str, command: click.Command, depth: int) -> str:
         out += ["| Subcommand | |", "|---|---|"]
         for child in sorted(command.commands):
             sub = command.commands[child]
-            if f"{name} {child}" in EARLIER_NAMES:
-                continue
             out += [
                 f"| [`{name} {child}`](#{anchor(f'{name} {child}')}) "
                 f"| {cell(sub.get_short_help_str(limit=90))} |"

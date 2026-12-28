@@ -363,6 +363,11 @@ def test_a_file_changed_and_changed_back_in_a_merge_is_listed(env: dict) -> None
     assert ".mcp.json" in what.files and what.sensitive == [".mcp.json"]
 
 
+def test_files_that_git_hooks_come_from_are_flagged() -> None:
+    hooks = [".githooks/pre-commit", ".husky/pre-push", "tools/git-hooks/post-merge", "lefthook.yml"]
+    assert U.sensitive([*hooks, "src/hooks/useThing.ts"]) == hooks      # 'hooks' alone is a common name for code
+
+
 def test_sensitive_names_whatever_the_case() -> None:
     assert U.sensitive([".GitHub/workflows/a.yml", "src/x"]) == [".GitHub/workflows/a.yml"]
 
@@ -831,10 +836,7 @@ def test_fetch_of_a_branch_the_folder_does_not_have_is_its_whole_history(env: di
             "git checkout -b feature origin/feature && rm walls-fetch.bundle") in out.output
     git(walled, "fetch", "--quiet", U.BUNDLE, "+refs/remotes/origin/feature:refs/remotes/origin/feature")
     assert git(walled, "rev-parse", "origin/feature") == tip
-    out = CliRunner().invoke(walls, ["pull", "--folder", str(walled)])
-    assert out.exit_code == 0 and "the folder's main has all of it. Nothing was written." in out.output
-    assert "'walls pull' is called 'walls fetch' now" in out.output           # the earlier name still works
-    assert "pull " not in CliRunner().invoke(walls, ["--help"]).output.split("Commands:")[1].replace("image pull", "")
+    assert CliRunner().invoke(walls, ["pull", "--folder", str(walled)]).exit_code == 2    # the name before 0.4.22
 
 
 def test_fetch_all_hands_every_branch_the_folder_lacks(env: dict) -> None:
