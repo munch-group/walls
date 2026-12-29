@@ -64,8 +64,17 @@ r = walls(["check"], on_path)
 report("walls check lists it with the line that adds it",
        f"walls config add path.parents {tool}" in r.stdout, r.stdout[-600:])
 
+other = os.path.join(directory, "other")
+os.makedirs(other, exist_ok=True)
 r = walls(["config", "add", "path.parents", tool], on_path)
-report("path.parents cannot be set for one folder", r.returncode != 0, r.stdout + r.stderr)
+r1 = box(look, on_path)
+r2 = walls(["run", *flags, "--", "bash", "-c", look], on_path, cwd=other)
+report("path.parents set for one folder counts there and not in another folder",
+       r.returncode == 0 and "SECRET" in r1.stdout and "started" in r2.stdout and "SECRET" not in r2.stdout,
+       r.stderr + r1.stdout + r2.stdout + r2.stderr[-300:])
+walls(["config", "unset", "path.parents"], on_path)
+r = box(look, on_path)
+report("... and no more after it is unset", "started" in r.stdout and "SECRET" not in r.stdout, r.stdout)
 r = walls(["config", "add", "path.parents", tool, "--global"], on_path)
 report("path.parents is set for all folders", r.returncode == 0, r.stdout + r.stderr)
 r = box(look, on_path)

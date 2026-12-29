@@ -49,7 +49,7 @@ report("walls installed outside starts a box in B (B is in the record from now o
 r = run([w, "run", *box])
 report("walls installed outside starts a box in A", "started" in r.stdout, r.stderr)
 
-r = run([python, "-P", "-m", "walls", *box], PYTHONPATH=copy)
+r = run([python, "-P", "-m", "walls", "run", *box], PYTHONPATH=copy)
 report("walls from B's environment, started in A: refused",
        r.returncode != 0 and "started" not in r.stdout and "a folder a box can write to" in r.stderr, r.stdout + r.stderr)
 
@@ -62,13 +62,13 @@ report("a read-write mount of walls' own source folder: refused",
 
 with open(os.path.join(proj, "click.py"), "w") as fh:
     fh.write("raise SystemExit('PLANTED CLICK RAN')\n")
-r = run([python, "-m", "walls", *box], PYTHONPATH=src)
+r = run([python, "-m", "walls", "run", *box], PYTHONPATH=src)
 report("python -m walls in A (the current folder is on the module path): refused before a planted click is imported",
        r.returncode == 2 and "PLANTED" not in r.stdout + r.stderr and "module path" in r.stderr, r.stdout + r.stderr)
 os.unlink(os.path.join(proj, "click.py"))
 
 r = run([w, "config", "set", "install.allow_writable", "true", "--global"])
-r2 = run([python, "-P", "-m", "walls", *box], PYTHONPATH=copy)
+r2 = run([python, "-P", "-m", "walls", "run", *box], PYTHONPATH=copy)
 report("with install.allow_writable set, walls from B's environment starts a box",
        r.returncode == 0 and "started" in r2.stdout, r.stderr + r2.stderr)
 run([w, "config", "unset", "install.allow_writable", "--global"])

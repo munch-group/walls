@@ -81,7 +81,7 @@ def slurm_on():
     if os.path.exists(os.path.join(ledger, "last-job-number")):
         return
     with open(os.path.join(home, "config.toml"), "a") as fh:
-        fh.write('\n[slurm]\nenabled = true\naccount = "xy-drive"\nmax_time = "00:05:00"\n')
+        fh.write('\n[slurm]\nenabled = true\naccount = "xy-drive"\nmax_time = "00:05:00"\nuser_max_jobs = 200\n')
     os.makedirs(ledger, exist_ok=True)
     with open(os.path.join(ledger, "last-job-number"), "w") as fh:
         fh.write("950000\n")
@@ -101,7 +101,7 @@ def wait_gone(job, tries=90):
 
 
 def part_pty():
-    code, shown = on_pty(["bash", "-c", f"{w} --no-host-path -- bash -c 'sleep 2; echo from-the-background' & "
+    code, shown = on_pty(["bash", "-c", f"{w} run --no-host-path -- bash -c 'sleep 2; echo from-the-background' & "
                                          "wait $!; echo waited=$?"])
     report("'walls run -- cmd &' from a script on a pseudo-terminal runs to its end and is not stopped",
            "from-the-background" in shown and "waited=0" in shown, shown[-300:])
@@ -215,7 +215,8 @@ if __name__ == "__main__":
             except Exception as exc:  # one part must not hide the others
                 report(f"part {name} stopped", False, repr(exc))
     finally:
-        left = test_ids()
+        # srunpty submits nothing: it leaves the jobs of a run beside it alone
+        left = test_ids() if parts != ["srunpty"] else []
         if left:
             subprocess.run(["scancel", *left])
             print("cancelled at the end:", left)

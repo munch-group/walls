@@ -21,7 +21,7 @@ directory = os.path.realpath(sys.argv[1])
 home = os.path.join(directory, "wallshome")
 proj = os.path.join(directory, "proj")
 with open(os.path.join(home, "config.toml"), "a") as fh:
-    fh.write('\n[slurm]\nenabled = true\naccount = "xy-drive"\nmax_time = "00:05:00"\n')
+    fh.write('\n[slurm]\nenabled = true\naccount = "xy-drive"\nmax_time = "00:05:00"\nuser_max_jobs = 200\n')
 os.makedirs(os.path.join(home, "slurm"), exist_ok=True)
 with open(os.path.join(home, "slurm", "last-job-number"), "w") as fh:
     fh.write("995000\n")

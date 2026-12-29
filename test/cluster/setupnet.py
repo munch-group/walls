@@ -81,7 +81,7 @@ report("pixi add from conda-forge works with the conda preset", "pixi-ok" in out
 
 code, out, err = box(fresh + "python3 -m pip download --no-cache-dir --no-deps -q six 2>&1 | tail -2; ls six* 2>/dev/null")
 pip_works = "six-" in out
-print(f"note pip download from PyPI: {'works' if pip_works else 'did not work (PyPI was unreachable from this cluster on 2026-12-12, also outside walls)'}",
+print(f"note pip download from PyPI: {'works' if pip_works else 'did not work: ' + (out + err).strip()[-200:]}",
       flush=True)
 
 code, out, err = box(fresh + "git clone -q --depth 1 https://github.com/octocat/Hello-World.git 2>&1 | tail -1; ls Hello-World 2>/dev/null")

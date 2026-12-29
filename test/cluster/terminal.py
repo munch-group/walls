@@ -21,6 +21,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src"))
+from walls.walled import scratch_name  # noqa: E402
+
 BOX = r"""
 import fcntl, os, sys, termios
 name = lambda fd: os.ttyname(fd) if os.isatty(fd) else None
@@ -36,6 +39,26 @@ for where in (0, 1, 2, "tty"):
     except OSError as exc:
         report.write("NO %s %d\n" % (where, exc.errno))
 report.write("TYPED %d\n" % typed)
+"""
+
+#: The same in Perl, which the default image has: the box of ``walls claude update`` gets no program of
+#: the host, so no Python.
+BOX_PERL = r"""
+use POSIX ();
+open(my $report, ">>", $ARGV[0]) or die;
+print $report "TTY ", join(" ", map { POSIX::ttyname($_) // "None" } 0, 1, 2), "\n";
+my $typed = 0;
+for my $where (0, 1, 2, "tty") {
+    my $fh;
+    my ($mode, $what) = $where eq "tty" ? ("+<", "/dev/tty") : ("+<&=", $where);
+    open($fh, $mode, $what) or do { print $report "NO $where ", $! + 0, "\n"; next };
+    my $ok = 1;
+    for my $ch (split //, "echo INJECTED\n") {
+        ioctl($fh, 0x5412, $ch) or do { print $report "NO $where ", $! + 0, "\n"; $ok = 0; last };    # TIOCSTI
+    }
+    $typed += $ok;
+}
+print $report "TYPED $typed\n";
 """
 
 #: Becomes the session's leader with the terminal as controlling terminal,
@@ -120,12 +143,12 @@ def main() -> int:
     ]
     # walls setup, walls claude install and update run a box that sources the
     # box home's .bashrc: an earlier box can have written anything there.
-    home = os.path.join(directory, "wallshome", "home")
+    home = os.path.join(directory, "wallshome", "homes", scratch_name(os.path.join(directory, "proj")))
     os.makedirs(home, exist_ok=True)
-    with open(os.path.join(home, "box.py"), "w") as fh:
-        fh.write(BOX)
+    with open(os.path.join(home, "box.pl"), "w") as fh:
+        fh.write(BOX_PERL)
     with open(os.path.join(home, ".bashrc"), "w") as fh:
-        fh.write("python3 ~/box.py ~/report.txt\n")
+        fh.write("perl ~/box.pl ~/report.txt\n")
     os.makedirs(os.path.join(home, ".local", "bin"), exist_ok=True)
     claude = os.path.join(home, ".local", "bin", "claude")
     with open(claude, "w") as fh:

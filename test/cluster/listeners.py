@@ -148,7 +148,7 @@ if __name__ == "__main__":
         with open(os.path.join(proj, "connect.py"), "w") as fh:
             fh.write(IN_BOX)
         flag = [] if private else ["--no-private-pid"]
-        r = subprocess.run([os.path.join(directory, "w"), "run", *flag, "--no-host-path", "--", "python3", "connect.py"],
+        r = subprocess.run([os.path.join(directory, "w"), "run", *flag, "--", "python3", "connect.py"],
                            cwd=proj, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600)
         os.unlink(os.path.join(proj, "targets.json"))      # it holds socket names
         try:

@@ -1867,3 +1867,41 @@ worked in a folder, and `walls doctor` had no failure. Claude Code 2.1.358 ran
 in a box of that image, and a job from such a box ran to its end. `pip
 download` still did not work; the reason was not looked for. The image called
 "universal-linux" in the script's output was a copy of `ubuntu.sif`.
+
+## 2026-12-29: most scripts of `test/cluster` in one go (`all.sh`)
+
+By the user, on the front end and in five Slurm jobs (cn-1047 and others),
+walls from the source tree after 0.6.2, `ubuntu.sif`. The first run since
+`walls run` became required and the shared box home went. 29 checks of 24
+scripts; the scripts were corrected for both changes before it.
+
+- Hold: `mounts.py`, `hostprograms.py` (both hosts), `selfinstall.py`,
+  `nonetjob.py`, `foldernet.py`, `relay.py`, `info.py` (with Claude Code),
+  `proxyjob.py`, `group.py`, `perfolder.py`, `untried.py` (with `srunpty`),
+  `review3.py`, `twoledgers.py`, `limits.py`, `deadbroker.py`, `requeue.py`,
+  and `menukeys.py` through `srun` (with `tmux` and the cancelled job).
+- Without a verdict of their own, as expected: `ending.py` (compute node:
+  nothing left after TERM, HUP, KILL, `tmux`, `screen`; front end, shared
+  processes: the daemon alone is left, now also after KILL, where
+  everything was left on 2026-12-11), `sharedhost.py` (compute node: none
+  of the host's processes, files or shared memory, no cgroup writable),
+  `usual.py`, and `upgrade.py`: a job submitted by 0.5.1 ran to its end
+  after the code was replaced by this version's.
+- Failed for the script's sake, corrected after the run: `terminal.py`, the
+  case `walls claude update` (its box has no Python; the four other cases
+  hold on both hosts), and `pathparents.py`, which wanted `path.parents`
+  refused for one folder (allowed since 2026-12-14; the rest holds).
+- `sciencehosts.py`: every host was reached but `ftp.ebi.ac.uk`, for which
+  the relay got no connection (502). The refused hosts were refused.
+- `presets.py python conda`: conda works. PyPI does not: the relay let
+  `pypi.org` through and no answer came in time. From a box the same day
+  `pypi.org` failed three times of three and `files.pythonhosted.org` once of
+  three, while `conda.anaconda.org` always answered. It is not walls: see
+  below. `pip download` could not have
+  worked in any case: the `python3` on that `PATH` has no `pip`.
+
+Again the same day, corrected: `terminal.py` holds on the front end and on a
+compute node (5 of 5 each), and `pathparents.py` holds. Outside walls
+`pypi.org` gave no answer within 20 seconds, three times of three on the
+front end and three of three on a compute node, and `ftp.ebi.ac.uk` answered
+once of three: both are the site's network or the hosts, not the relay.

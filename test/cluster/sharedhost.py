@@ -131,7 +131,7 @@ if __name__ == "__main__":
     print(f"host {os.uname().nodename.split('.')[0]}, the box {kind} process namespace")
     try:
         flag = [] if private else ["--no-private-pid"]
-        r = subprocess.run([w, "run", *flag, "--no-host-path", "--", "python3", "look.py", str(os.getpid()), outside,
+        r = subprocess.run([w, "run", *flag, "--", "python3", "look.py", str(os.getpid()), outside,
                             key or "none", posix], cwd=proj, stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=600)
         print(r.stdout.strip())

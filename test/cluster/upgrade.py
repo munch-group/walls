@@ -55,7 +55,7 @@ def state(job):
 ids = []
 try:
     with open(os.path.join(home, "config.toml"), "a") as fh:
-        fh.write('\n[slurm]\nenabled = true\naccount = "xy-drive"\nmax_time = "00:10:00"\n')
+        fh.write('\n[slurm]\nenabled = true\naccount = "xy-drive"\nmax_time = "00:10:00"\nuser_max_jobs = 200\n')
     os.makedirs(os.path.join(home, "slurm"), exist_ok=True)
     with open(os.path.join(home, "slurm", "last-job-number"), "w") as fh:
         fh.write("920000\n")

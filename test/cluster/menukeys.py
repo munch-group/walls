@@ -39,7 +39,10 @@ proj = os.path.join(base, "proj")
 os.makedirs(proj, exist_ok=True)
 env = dict(os.environ, WALLS_HOME=home, PYTHONPATH=SRC, TERM="xterm", LANG="C.UTF-8", LC_ALL="C.UTF-8")
 env.pop("NO_COLOR", None)
+env.pop("WALLS_BOX", None)
 PY = [sys.executable, "-P", "-m", "walls"]
+#: For the menu: `local` may run in a box, where walls would not open it.
+MENU = [sys.executable, "-c", T.START]
 SRUN = [] if local else ["srun", "-A", "xy-drive", "-t", "5", "--mem", "1g", "-c", "1", "-J", "walls-menukeys",
                          "--comment", "walls: test menukeys", "--pty"]
 results = []
@@ -57,14 +60,14 @@ def reset() -> None:
     walls("config", "set", "install.allow_writable", "true", "--global")   # the source tree is under the home
     walls("config", "set", "apptainer.network", "host", "--global")
     walls("config", "unset", "apptainer.network")
-    walls("net", "remove", "python", "conda", "github", "claude")
+    walls("net", "remove", "python", "conda", "claude")
 
 
 def start(environ: dict) -> T.Menu:
     here = os.getcwd()
     os.chdir(proj)
     try:
-        menu = T.Menu([*SRUN, *PY, "permissions"], environ, start=600)
+        menu = T.Menu([*SRUN, *MENU, "permissions"], environ, start=600)
     finally:
         os.chdir(here)
     menu.until("Show what was refused")
@@ -252,7 +255,7 @@ def in_tmux() -> None:
     ok, said = False, ""
     try:
         tmux("new-session", "-d", "-s", "m", "-x", "100", "-y", "40", "bash", "--norc", "--noprofile")
-        line = " ".join(shlex.quote(part) for part in [*SRUN, *PY, "permissions"])
+        line = " ".join(shlex.quote(part) for part in [*SRUN, *MENU, "permissions"])
         tmux("send-keys", "-t", "m", f"{line}; echo ended $?", "Enter")
         first = until("Show what was refused")
         alone = first.lstrip("\n").lstrip(" ").startswith("Permissions for box in proj")

@@ -8,7 +8,7 @@ DIR is a fresh folder made by ``setup.sh``.  A stand-in ``scontrol`` in
 pid, as is the stand-in).  The two jobs of the group stay held, so nothing
 runs.  The script waits the 30 minutes after which a count gives such jobs
 up (`walls.broker.GROUP_HELD_FOR`), and looks before, half way and after.
-Ledger numbers from 995000, account ``xy-drive``; the jobs are cancelled by
+Ledger numbers from 940000, account ``xy-drive``; the jobs are cancelled by
 id at the end.
 """
 
@@ -74,7 +74,7 @@ with open(os.path.join(home, "config.toml"), "a") as fh:
     fh.write('\n[slurm]\nenabled = true\naccount = "xy-drive"\nmax_time = "00:05:00"\nuser_max_jobs = 200\n'
              f'bin_dir = "{bindir}"\n')
 with open(os.path.join(ledger, "last-job-number"), "w") as fh:
-    fh.write("995000\n")
+    fh.write("940000\n")
 with open(os.path.join(bindir, "scontrol"), "w") as fh:
     fh.write(f"#!/bin/bash\n# Stand-in for scontrol: the real one, but 'release' never comes back.\n"
              f"if [ \"$1\" = release ]; then echo $$ > {ctl}/release-reached; exec sleep 100000; fi\n"

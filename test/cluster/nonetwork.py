@@ -136,7 +136,7 @@ out = subprocess.run(["curl", "-sS", "-o", "/dev/null", "-w", "%{{http_code}}", 
 print("direct", out.stdout)
 '''
     for how in ("--ro", "--rw"):
-        r = walls("run", *flags, "--no-host-path", how, run, "--", "python3", "-c", inside)
+        r = walls("run", *flags, how, run, "--", "python3", "-c", inside)
         report(f"a relay through a socket file in a folder mounted {how[2:]}: the one address is reached, nothing else",
                "relayed 404" in r.stdout and "direct 000" in r.stdout, r.stdout + r.stderr[-300:])
     listener.close()

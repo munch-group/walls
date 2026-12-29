@@ -14,6 +14,9 @@ import os
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src"))
+from walls.walled import scratch_name  # noqa: E402
+
 directory = os.path.realpath(sys.argv[1])
 home = os.path.join(directory, "wallshome")
 proj = os.path.join(directory, "proj")
@@ -109,7 +112,7 @@ try:
     # 6. a --wait client that also sends bytes, and a job whose shell start file leaves a process behind
     code, out, err = box("yes | head -c 200000 | sbatch --wait --wrap 'sleep 10; echo waited'; echo rc=$?")
     report("sbatch --wait with input piped into it waits for the job and returns its exit code", "rc=0" in out, out + err[-300:])
-    rc_file = os.path.join(home, "home", ".bashrc")
+    rc_file = os.path.join(home, "homes", scratch_name(proj), ".bashrc")
     os.makedirs(os.path.dirname(rc_file), exist_ok=True)
     had = open(rc_file).read() if os.path.exists(rc_file) else None
     with open(rc_file, "a") as fh:

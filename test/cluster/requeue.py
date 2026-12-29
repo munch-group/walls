@@ -45,7 +45,7 @@ def main(folder: str) -> int:
     config = home / "config.toml"
     if "[slurm]" not in config.read_text():
         with open(config, "a") as fh:
-            fh.write(f'\n[slurm]\nenabled = true\naccount = "{ACCOUNT}"\nmax_time = "00:10:00"\n')
+            fh.write(f'\n[slurm]\nenabled = true\naccount = "{ACCOUNT}"\nmax_time = "00:10:00"\nuser_max_jobs = 200\n')
     (home / "slurm").mkdir(exist_ok=True)
     counter = home / "slurm" / "last-job-number"
     if not counter.exists():  # a second run in the same folder goes on counting

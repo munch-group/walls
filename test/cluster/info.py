@@ -33,6 +33,7 @@ ledger = os.path.join(home, "slurm")
 results = []
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src"))
 from walls import info as I  # noqa: E402  (the constants only)
+from walls.walled import scratch_name  # noqa: E402
 
 
 def walls(*args, timeout=900):
@@ -65,7 +66,7 @@ text = parts[0]
 report("in a box: /walls/info/info.txt, walls-info prints it, WALLS_BOX is 1, walls-info is first on PATH",
        code == 0 and len(parts) == 4 and text.startswith("This is a walls box.\n") and parts[1] == text
        and "WALLS_BOX=1\n/walls/info/bin/walls-info\n" in parts[3] and f'"{proj}"  (the walled folder)' in text
-       and "It is this folder on the host" not in text and "folders above the walled\nfolder are empty" in text,
+       and "It is this folder on the host" not in text and "The folders above the walled folder are empty" in " ".join(text.split()),
        text[:160] + "...\n" + parts[-1] + err[-300:])
 report("in a box: /etc/claude-code holds the instructions and nothing else, and none of it can be written, "
        "added to, moved or removed",
@@ -101,7 +102,7 @@ if other_image:
            code == 0 and out.startswith(I.INSTRUCTIONS) and "This is a walls box." in out, out[-200:] + err[-300:])
 
 if claude_home:
-    box_home = os.path.join(home, "home")
+    box_home = os.path.join(home, "homes", scratch_name(proj))
     os.makedirs(box_home, exist_ok=True)
     subprocess.run(["cp", "-a", "--reflink=auto", os.path.join(claude_home, ".local"), box_home], check=True)
     program = sorted(glob.glob(os.path.join(box_home, ".local/share/claude/versions/*")))[0]
@@ -162,7 +163,7 @@ report("the box of its job has a text of its own (a job, no network, no Slurm), 
 
 folders = sorted(os.listdir(os.path.join(home, "info")))
 report("the folders in WALLS_HOME/info are named by their content and nothing half-made is left",
-       all(len(n) == 32 and not n.startswith(".") for n in folders) and len(folders) == 6, " ".join(folders))
+       all(len(n) == 32 and not n.startswith(".") for n in folders) and len(folders) == (6 if other_image else 5), " ".join(folders))
 
 print("RESULT:", "holds" if all(results) else "DOES NOT HOLD", flush=True)
 sys.exit(0 if all(results) else 1)
