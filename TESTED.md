@@ -1859,3 +1859,11 @@ source tree at 0.6.0.
 The broken pull showed two wrong messages, fixed after the run: a box under
 the relay without an image was refused because "the image has no perl", and
 `walls doctor` failed a box home that is not made yet.
+
+Again the same day with the fixes, in fresh folders: `setupnet.py` holds, 13
+of 13, and `images.py DIR setup shell job` holds, 8 of 8. `walls setup` from
+nothing pulled the default image (297 MiB, 140 s), `walls claude install` then
+worked in a folder, and `walls doctor` had no failure. Claude Code 2.1.358 ran
+in a box of that image, and a job from such a box ran to its end. `pip
+download` still did not work; the reason was not looked for. The image called
+"universal-linux" in the script's output was a copy of `ubuntu.sif`.

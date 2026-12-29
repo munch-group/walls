@@ -34,10 +34,11 @@ After 0.6.0 only fixes go in until 1.0.
 
 ## 3. Checks on the real cluster (0.6.x)
 
-- [ ] Run the scripts in `test/cluster` again: they have not been run since `walls run` became required.
+- [ ] Run the scripts in `test/cluster` again: they have not been run since `walls run` became required. (Done 2026-12-29: `ownhome.py`, `sharedpid.py`, `setupnet.py`, `images.py`.)
 - [ ] Try what has unit tests only: logs and artifacts of GitHub Actions; `walls fetch` from GitHub; `walls moved`, then `claude --continue`; `walls prune` deleting something; the shell function `claude`.
 - [ ] A fresh security review of `relay.py`, `ghread.py`, `broker.py` and `push.py`.
 - [ ] A colleague installs walls with nothing but the documentation, while someone watches.
+- [ ] `walls doctor`: a better name, if there is one, and output that is easier to read (`OPEN-ITEMS.md`). The name has to be settled before 1.0.
 - [ ] Sort `OPEN-ITEMS.md` into what blocks 1.0, what is a documented limit, and what is dropped.
 
 ## 4. A release candidate (1.0.0.rc1)
