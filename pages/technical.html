@@ -330,7 +330,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="processes-and-signals" class="level3">
 <h3 class="anchored" data-anchor-id="processes-and-signals">Processes and signals</h3>
-<p>A box with its own process namespace sees only its own processes and cannot signal any on the host. This needs a host that lets a user namespace mount a new <code>/proc</code>. Some cluster front ends do not. There walls starts no box. <code>walls doctor</code> tells you which kind of host you are on.</p>
+<p>A box with its own process namespace sees only its own processes and cannot signal any on the host. This needs a host that lets a user namespace mount a new <code>/proc</code>. Some cluster front ends do not. There walls starts no box. <code>walls check</code> tells you which kind of host you are on.</p>
 <p><code>walls run --no-private-pid</code> starts a box that shares the host’s processes. In such a box a program can list all host processes with their command lines and can signal your own. Measured on one cluster with the kernel setting <code>ptrace_scope</code> at 2: it could not read the environment of a host process or reach files through one. On a host with a lower setting, expect that it can.</p>
 <p>The user namespace is also what keeps a box from reading host files through <code>/proc/&lt;pid&gt;/root</code>.</p>
 </section>
@@ -426,7 +426,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="what-covers-it-today" class="level3">
 <h3 class="anchored" data-anchor-id="what-covers-it-today">What covers it today</h3>
 <ul>
-<li><strong><code>walls doctor</code></strong> has a <code>network:</code> line that names your own programs listening on the host, by program and port.</li>
+<li><strong><code>walls check</code></strong> has a <code>network:</code> line that names your own programs listening on the host, by program and port.</li>
 <li><strong>Credentials are not in the box.</strong> SSH keys, tokens in your home and the keyring are not visible unless you mount them, so a box reaches services as an anonymous caller.</li>
 <li><strong><code>apptainer.network = none</code></strong> (global) starts every box with <code>--net --network none</code>: no internet, no other machine, none of the host’s <code>localhost</code> services. The box of a job a box submits has none either, so a box cannot get its network back through <code>sbatch</code>. The Slurm commands keep working, since they use a socket file. The proxy variables are left out, and <code>apptainer.extra_args</code> may not name a network option while the setting is <code>none</code>.</li>
 </ul>
@@ -477,7 +477,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="without-a-setting" class="level3">
 <h3 class="anchored" data-anchor-id="without-a-setting">Without a setting</h3>
 <ul>
-<li>Do not run services that act without a token on a host where a box is running. Check with <code>walls doctor</code>.</li>
+<li>Do not run services that act without a token on a host where a box is running. Check with <code>walls check</code>.</li>
 <li>Run boxes on a compute node rather than a front end. On many clusters a compute node reaches the internet only through the site’s proxy, and holds fewer of your long-running services.</li>
 <li>Use <code>apptainer.network = none</code> for work that needs no network, such as computation and jobs.</li>
 </ul>

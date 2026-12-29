@@ -130,9 +130,9 @@ ul.task-list li input[type="checkbox"] {
   <ul>
   <li><a href="#walls" id="toc-walls" class="nav-link active" data-scroll-target="#walls"><code>walls</code></a>
   <ul class="collapse">
+  <li><a href="#walls-check" id="toc-walls-check" class="nav-link" data-scroll-target="#walls-check"><code>walls check</code></a></li>
   <li><a href="#walls-claude" id="toc-walls-claude" class="nav-link" data-scroll-target="#walls-claude"><code>walls claude</code></a></li>
   <li><a href="#walls-config" id="toc-walls-config" class="nav-link" data-scroll-target="#walls-config"><code>walls config</code></a></li>
-  <li><a href="#walls-doctor" id="toc-walls-doctor" class="nav-link" data-scroll-target="#walls-doctor"><code>walls doctor</code></a></li>
   <li><a href="#walls-fetch" id="toc-walls-fetch" class="nav-link" data-scroll-target="#walls-fetch"><code>walls fetch</code></a></li>
   <li><a href="#walls-home" id="toc-walls-home" class="nav-link" data-scroll-target="#walls-home"><code>walls home</code></a></li>
   <li><a href="#walls-image" id="toc-walls-image" class="nav-link" data-scroll-target="#walls-image"><code>walls image</code></a></li>
@@ -222,16 +222,16 @@ To keep it:   walls config add mounts.ro /data/ref</code></pre>
 </thead>
 <tbody>
 <tr class="odd">
+<td><a href="#walls-check"><code>walls check</code></a></td>
+<td>Check the runtime, image, box home and current folder.</td>
+</tr>
+<tr class="even">
 <td><a href="#walls-claude"><code>walls claude</code></a></td>
 <td>Install or update Claude Code for the current folder.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><a href="#walls-config"><code>walls config</code></a></td>
 <td>Show and change settings in ~/.walls/config.toml.</td>
-</tr>
-<tr class="odd">
-<td><a href="#walls-doctor"><code>walls doctor</code></a></td>
-<td>Check the runtime, image, box home and current folder.</td>
 </tr>
 <tr class="even">
 <td><a href="#walls-fetch"><code>walls fetch</code></a></td>
@@ -283,6 +283,11 @@ To keep it:   walls config add mounts.ro /data/ref</code></pre>
 </tr>
 </tbody>
 </table>
+<section id="walls-check" class="level3">
+<h3 class="anchored" data-anchor-id="walls-check"><code>walls check</code></h3>
+<pre class="console"><code>walls check [OPTIONS]</code></pre>
+<p>Check the runtime, image, box home and current folder.</p>
+</section>
 <section id="walls-claude" class="level3">
 <h3 class="anchored" data-anchor-id="walls-claude"><code>walls claude</code></h3>
 <pre class="console"><code>walls claude [OPTIONS] COMMAND [ARGS]...</code></pre>
@@ -693,11 +698,6 @@ Checks of walls, and where it keeps its files:
 </tbody>
 </table>
 </section>
-</section>
-<section id="walls-doctor" class="level3">
-<h3 class="anchored" data-anchor-id="walls-doctor"><code>walls doctor</code></h3>
-<pre class="console"><code>walls doctor [OPTIONS]</code></pre>
-<p>Check the runtime, image, box home and current folder.</p>
 </section>
 <section id="walls-fetch" class="level3">
 <h3 class="anchored" data-anchor-id="walls-fetch"><code>walls fetch</code></h3>
