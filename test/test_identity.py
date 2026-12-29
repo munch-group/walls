@@ -195,7 +195,7 @@ def test_walls_hands_it_over_unless_it_is_off_and_warns_about_a_fault_only(env: 
     assert IN_BOX not in dry_run() and "does not have your name and email" in dry_run()
 
 
-def test_doctor_says_what_a_commit_is_made_as_or_why_not(env: dict) -> None:
+def test_check_says_what_a_commit_is_made_as_or_why_not(env: dict) -> None:
     def said(raw: dict) -> Any:
         return P._identity_check(C.effective(raw, str(env["proj"])), env["proj"])
 
@@ -205,7 +205,7 @@ def test_doctor_says_what_a_commit_is_made_as_or_why_not(env: dict) -> None:
     assert "git.identity is off" in said({"git": {"identity": False}})[1]
 
 
-def test_doctor_names_variables_that_come_before_every_name(env: dict) -> None:
+def test_check_names_variables_that_come_before_every_name(env: dict) -> None:
     def said(**raw: Any) -> Any:
         return P._identity_overridden(C.effective(raw, str(env["proj"])))
 

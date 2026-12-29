@@ -126,7 +126,7 @@ def test_includes_that_go_round_end_and_broken_settings_are_said(env: Dict[str, 
         U.check_git()
 
 
-def test_doctor_names_the_included_file(env: Dict[str, Path]) -> None:
+def test_check_names_the_included_file(env: Dict[str, Path]) -> None:
     def said() -> List[str]:
         return P._git_settings_check(C.effective(C.load_raw(), os.getcwd()), env["proj"])
 

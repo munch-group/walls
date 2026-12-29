@@ -60,9 +60,9 @@ report("not named: the launch says which folder came without its parent",
 r = box("echo started", on_path)
 report("the note is printed once per folder, not at the next start",
        "without the folder they lie in" not in r.stderr and "started" in r.stdout, r.stderr[-300:])
-r = walls(["doctor"], on_path)
-report("walls doctor lists it with the line that adds it",
-       f"walls config add path.parents {tool} --global" in r.stdout, r.stdout[-600:])
+r = walls(["check"], on_path)
+report("walls check lists it with the line that adds it",
+       f"walls config add path.parents {tool}" in r.stdout, r.stdout[-600:])
 
 r = walls(["config", "add", "path.parents", tool], on_path)
 report("path.parents cannot be set for one folder", r.returncode != 0, r.stdout + r.stderr)

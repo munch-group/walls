@@ -286,7 +286,7 @@ def _entries_key(image: os.PathLike | str, path_entries: Sequence[str]) -> Optio
 
 def remember_programs(image: os.PathLike | str, path_entries: Sequence[str],
                       too_new: Sequence[Tuple[str, Version]]) -> None:
-    """Keep what `programs_needing_newer` found (``walls doctor``), for the warning at launch."""
+    """Keep what `programs_needing_newer` found (``walls check``), for the warning at launch."""
     key = _entries_key(image, path_entries)
     if key is None:
         return
@@ -297,13 +297,13 @@ def remember_programs(image: os.PathLike | str, path_entries: Sequence[str],
 
 
 def remembered_programs(image: os.PathLike | str, path_entries: Sequence[str]) -> Optional[Tuple[int, List[str]]]:
-    """What ``walls doctor`` last found for this image and these ``PATH`` folders.
+    """What ``walls check`` last found for this image and these ``PATH`` folders.
 
     Returns
     -------
     :
         ``(how many programs need a newer glibc, the first few)``, or None
-        if doctor has not run since the image or a ``PATH`` folder changed.
+        if the check has not run since the image or a ``PATH`` folder changed.
         A launch reads no program files itself: among them can be files a
         box wrote.
     """
@@ -324,7 +324,7 @@ def launch_warning(host: Optional[Version], image: Optional[Version],
     Every program that runs on the host needs at most the host's glibc, so
     there is nothing to warn about unless the host's glibc is the newer one.
     With *known* (`remembered_programs`) the warning says how many programs
-    it is about, and there is none when ``walls doctor`` found no such
+    it is about, and there is none when ``walls check`` found no such
     program.
     """
     if host is None or image is None or host <= image:
@@ -335,11 +335,11 @@ def launch_warning(host: Optional[Version], image: Optional[Version],
             return None
         return (f"host PATH: {count} host program(s) need a newer glibc than the image's "
                 f"{format_version(image)} and will not run in the box (such as {', '.join(first)}; "
-                "'walls doctor' lists them)")
+                "'walls check' lists them)")
     return (
         f"host PATH: this machine has glibc {format_version(host)} but the image has "
         f"{format_version(image)}; host programs built for the newer one will not run in "
-        "the box ('walls doctor' lists them)"
+        "the box ('walls check' lists them)"
     )
 
 

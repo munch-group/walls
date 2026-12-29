@@ -7,7 +7,7 @@ import os
 import re
 import subprocess
 from pathlib import Path
-from typing import Callable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, List, NamedTuple, Optional, Sequence, Tuple
 
 from . import config as C
 from . import glibc as G
@@ -138,6 +138,31 @@ def update_claude(cfg: C.Config, **kw) -> int:
     return run_in_box(cfg, "~/.local/bin/claude update", **kw)
 
 
+class Check(NamedTuple):
+    """One check of ``walls check``."""
+
+    #: True for a passed check, False for a failed one, None for a warning.
+    ok: Optional[bool]
+    #: What was found, as ``subject: finding``.
+    text: str
+    #: What the text ends in: hosts, or commands to copy.  Each has a line of its own on a terminal.
+    items: Tuple[str, ...] = ()
+    #: What is said below the items.
+    after: str = ""
+    #: The heading it stands under, one of `GROUPS`.
+    group: str = ""
+
+    @property
+    def line(self) -> str:
+        """All of it on one line."""
+        said = self.text + (" " + ", ".join(self.items) if self.items else "")
+        return said + (". " + self.after if self.after else "")
+
+
+#: The headings of ``walls check``, in their order.
+GROUPS = ("This machine", "The box", "Programs of this machine in a box", "Network", "Git", "Slurm")
+
+
 def _process_check(private_pid: bool) -> Tuple[Optional[bool], str]:
     """Check whether boxes on this host are separated from the host's processes."""
     if not private_pid:
@@ -190,52 +215,52 @@ def own_listeners(run: Optional[Callable[[], str]] = None) -> Optional[List[Tupl
     return found
 
 
-def _listener_check(cfg: C.Config) -> Tuple[Optional[bool], str]:
+def _listener_check(cfg: C.Config) -> Check:
     """Say which of the user's own programs a box could connect to on this host; never a failure."""
     network = cfg["apptainer"].get("network", "host")
     allowed = cfg.get("network", {}).get("allow", [])
     if network == "none":
-        return True, "network: boxes have none (apptainer.network is 'none')" + (
-            "; network.allow has entries, which count only with 'relay'" if allowed else "")
+        return Check(True, "network: boxes have none (apptainer.network is 'none')" + (
+            "; network.allow has entries, which count only with 'relay'" if allowed else ""))
     if network == "relay":
         from . import relay as R
 
         if not cfg["apptainer"]["private_pid"]:
-            return False, ("network: apptainer.network is 'relay', which is refused in a box that shares the "
+            return Check(False, "network: apptainer.network is 'relay', which is refused in a box that shares the "
                            "host's processes (apptainer.private_pid is false)")
         proxy, _no = R.host_proxy(dict(os.environ))
         try:
             via = "through the proxy of this host" if proxy and R.parse_proxy(proxy) else "directly"
         except R.RelayError as exc:
-            return False, f"network: apptainer.network is 'relay', but {exc}"
+            return Check(False, f"network: apptainer.network is 'relay', but {exc}")
         if not allowed:
-            return None, ("network: boxes have none but a relay with an empty list (apptainer.network is "
+            return Check(None, "network: boxes have none but a relay with an empty list (apptainer.network is "
                           "'relay'): 'walls net allow claude' adds what Claude Code needs")
         from . import presets as PR
 
-        notes = ""
+        notes: List[str] = []
         allowed = PR.normal(allowed)
         lacking = [e for e in PR.PRESETS["claude"].entries if e not in allowed and e not in PR.OPTIONAL]
         if lacking:
-            notes += (f". Claude Code may not log in or update: the list lacks {', '.join(lacking)} "
-                      "('walls net allow claude')")
+            notes.append(f"Claude Code may not log in or update: the list lacks {', '.join(lacking)} "
+                         "('walls net allow claude').")
         for entry, preset, version, why in PR.retired(allowed):
-            notes += (f". {entry} is no longer in the preset '{preset}' (since {version}: {why}); "
-                      f"'walls net remove {entry}' takes it off")
-        return (None if notes else True), (
-            f"network: boxes reach only {', '.join(allowed)}, {via}; the box "
-            "of a job has no network (apptainer.network is 'relay')" + notes)
+            notes.append(f"{entry} is no longer in the preset '{preset}' (since {version}: {why}); "
+                         f"'walls net remove {entry}' takes it off.")
+        return Check(None if notes else True, (
+            f"network: boxes reach only these hosts, {via}; the box of a job has no network "
+            "(apptainer.network is 'relay'):"), tuple(allowed), " ".join(notes))
     found = own_listeners()
     if found is None:
-        return None, ("network: a box has the network of this host; could not list your own listening "
+        return Check(None, "network: a box has the network of this host; could not list your own listening "
                       "programs ('ss' did not run)")
     if not found:
-        return True, ("network: a box has the network of this host; none of your own programs listens "
+        return Check(True, "network: a box has the network of this host; none of your own programs listens "
                       "here right now"
                       + ("; network.allow has entries, which count only with 'relay'" if allowed else ""))
     shown = ", ".join(f"{_plain(name)} ({where})" for name, where in found[:8])
     more = f" and {len(found) - 8} more" if len(found) > 8 else ""
-    return None, (f"network: a box has the network of this host and can connect to your own programs that "
+    return Check(None, f"network: a box has the network of this host and can connect to your own programs that "
                   f"listen here: {shown}{more}. One that asks for no password or token does what the box "
                   "tells it. 'walls config set apptainer.network none --global' takes the network away"
                   + ("; network.allow has entries, which count only with 'relay'." if allowed else "."))
@@ -269,7 +294,7 @@ def _glibc_check(cfg: C.Config, image: Path, path_entries: List[str],
 
 
 def _identity_check(cfg: C.Config, cwd: Path) -> Tuple[Optional[bool], str]:
-    """Whether git in a box has the user's name and email, as a line of `doctor`."""
+    """Whether git in a box has the user's name and email, as a line of `run_checks`."""
     from . import identity
 
     if not cfg["git"]["identity"]:
@@ -306,102 +331,110 @@ def _identity_overridden(cfg: C.Config) -> Optional[str]:
             "list for all folders)")
 
 
-def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
-    """Run health checks and return ``(ok, message)`` pairs.
+def run_checks(cfg: C.Config, cwd: Path) -> List[Check]:
+    """Run the health checks, and return them in the order of `GROUPS`.
 
-    ``ok`` is True for a passed check, False for a failed one and None for a
-    warning: something that works but that the user should know about.
+    A check that passed, one that failed, or a warning: something that works
+    but that the user should know about.
     """
-    out: List[Tuple[Optional[bool], str]] = []
+    machine, box, programs, network, git, slurm = GROUPS
+    out: List[Check] = []
+
+    def add(group: str, found: Tuple[Any, ...]) -> None:
+        out.append(Check(*found)._replace(group=group))
 
     app: Optional[str] = None
     try:
         app = find_apptainer(cfg)
         ver = subprocess.run([app, "--version"], capture_output=True, text=True, timeout=20,
                              env=hostenv.build("plain"), stdin=subprocess.DEVNULL)
-        out.append((True, f"container runtime: {app} ({ver.stdout.strip() or 'unknown version'})"))
+        add(machine, (True, f"container runtime: {app} ({ver.stdout.strip() or 'unknown version'})"))
     except (LaunchError, OSError, subprocess.SubprocessError) as exc:
-        out.append((False, f"container runtime: {exc}"))
+        add(machine, (False, f"container runtime: {exc}"))
 
     img = image_path(cfg)
-    out.append((img.exists(), f"default image: {img}" + ("" if img.exists() else " (missing: run 'walls image pull')")))
+    add(box, (img.exists(), f"default image: {img}" + ("" if img.exists() else " (missing: run 'walls image pull')")))
 
     home, work = (C.expand(cfg["paths"][key]) for key in ("home", "work"))
-    out.append((True if home.is_dir() else None,
-                f"home: {home}" + ("" if home.is_dir() else " (not made yet: the first box started here makes it)")))
-    out.append((work.is_dir(), f"work: {work}" + ("" if work.is_dir() else " (missing: run 'walls setup')")))
+    add(box, (True if home.is_dir() else None,
+              f"home: {home}" + ("" if home.is_dir() else " (not made yet: the first box started here makes it)")))
+    add(box, (work.is_dir(), f"work: {work}" + ("" if work.is_dir() else " (missing: run 'walls setup')")))
 
     cb = claude_binary(cfg)
     has_claude = claude_installed(cfg)
-    out.append((has_claude, f"claude code: {cb}" + ("" if has_claude else " (missing: run 'walls claude install')")))
+    add(box, (has_claude, f"claude code: {cb}" + ("" if has_claude else " (missing: run 'walls claude install')")))
 
     for key in ("mounts.ro", "mounts.rw"):
         s, k = key.split(".")
         for p in cfg[s][k]:
             ok = os.path.exists(os.path.expanduser(p))
-            out.append((ok, f"{key}: {p}" + ("" if ok else " (does not exist)")))
+            add(box, (ok, f"{key}: {p}" + ("" if ok else " (does not exist)")))
 
     from . import presets
 
     listed = presets.normal(cfg["network"]["allow"])
     if cfg["apptainer"].get("network", "host") == "relay" and any(e in listed for e in presets.GITHUB_SENDS):
-        out.append((None, "GitHub is on the list of hosts: a box can upload what it reads to any GitHub account. To "
+        add(network, (None, "GitHub is on the list of hosts: a box can upload what it reads to any GitHub account. To "
                           "only read from GitHub, take off the hosts (walls net remove "
                           + " ".join(e.rpartition(":")[0] for e in presets.GITHUB_SENDS if e in listed)
                           + "), then: walls config set github.read public"))
 
     try:
         launch = build_command(cfg, cwd, apptainer="apptainer", aliases=[], host_prompt="")
-        out.append((True, f"this folder can be walled: {launch.cwd} (box '{launch.box}')"))
-        # Doctor runs programs of the image below (for its glibc and perl).
+        add(box, (True, f"this folder can be walled: {launch.cwd} (box '{launch.box}')"))
+        # The checks run programs of the image below (for its glibc and perl).
         # Without a keyring of its own it runs none of them, and says why.
         own = launch_module.keyring_is_our_own()
         if not own:
-            out.append((False,
+            add(machine, (False,
                         "session keyring: a box cannot be given one of its own on this host, so it would "
                         "share the keyring of your shell and could read the keys in it. "
                         "No box is started. The checks that run a program of the image were left out."))
-        out.append(_identity_check(cfg, launch.cwd))
+        add(git, _identity_check(cfg, launch.cwd))
         overridden = _identity_overridden(cfg)
         if overridden:
-            out.append((None, overridden))
+            add(git, (None, overridden))
         for w in launch.warnings:
             # A folder of the host PATH that is left out is dealt with: a note.  Its programs are
             # missing in a box, nothing else; on most hosts ~/.local/bin is one (it would hide the
             # box home's own, where Claude Code is installed).
-            out.append((None if w.startswith("host PATH: skipped ") else False, w))
+            add(programs if w.startswith("host PATH") else box,
+                (None if w.startswith("host PATH: skipped ") else False, w))
         for line in launch.left_out:
-            out.append((None, f"host programs: {line}"))
+            add(programs, (None, f"host programs: {line}"))
         unused = hostenv.ignored()
         if unused:
-            out.append((None, "these variables of the container program are set in your shell and are not "
+            add(machine, (None, "these variables of the container program are set in your shell and are not "
                               f"handed on to it: {', '.join(unused)}. They have no effect on a box; use "
                               "walls' own settings (mounts.ro, shell.env_pass)"))
         for dotfile in ("~/.bashrc", "~/.bash_profile", "~/.ssh/config"):
             place = walled.writable_place(os.path.expanduser(dotfile), cfg, also=[launch.cwd])
             if place and os.path.lexists(os.path.expanduser(dotfile)):
-                out.append((None, f"{dotfile} leads into {place}, which a box can write to. walls reads it "
+                add(machine, (None, f"{dotfile} leads into {place}, which a box can write to. walls reads it "
                                   "on the host (bash for aliases and prompt, ssh for 'walls push'): a box "
                                   "can change what runs there"))
-        out += [(None, line) for line in _git_settings_check(cfg, launch.cwd)]
-        out.append(_process_check(launch.private_pid))
+        for line in _git_settings_check(cfg, launch.cwd):
+            add(git, (None, line))
+        add(machine, _process_check(launch.private_pid))
         if os.path.isdir(os.path.join(launch.cwd, ".git")):
             from . import push as push_module
             for found in push_module.runs_commands(str(launch.cwd)):
-                out.append((None, f"git in this folder: {found}. A box writes these, and they run programs when "
+                add(git, (None, f"git in this folder: {found}. A box writes these, and they run programs when "
                                   "you use git in this folder yourself (walls push does not use them). As of "
                                   "now: a box can change them at any time."))
-        out.append(_listener_check(cfg))
+        add(network, _listener_check(cfg))
         if cfg["path"]["mount_host_path"]:
-            out.append((True, f"host PATH: {len(launch.path_mounts)} read-only mount(s)"))
-            for entry, parent in launch.path_alone:
-                out.append((None, f"host PATH: {entry} is in the box without the folder it lies in; programs "
-                                  "there that need files beside bin will not work. To put the folder into "
-                                  f"the boxes of this folder, read-only with all it holds: walls config add "
-                                  f"path.parents {parent} (--global: of every folder)"))
-            out.append(_glibc_check(cfg, launch.image, launch.path_entries, probe=own))
+            add(programs, (True, f"host PATH: {len(launch.path_mounts)} read-only mount(s)"))
+            if launch.path_alone:
+                add(programs, (None, "host PATH: in the box without the folder they lie in, so programs there that "
+                                     "need files beside bin will not work: "
+                                     + ", ".join(entry for entry, _parent in launch.path_alone)
+                                     + ". To put such a folder into the boxes of this folder, read-only with all it "
+                                     "holds (with --global: of every folder):",
+                               tuple(f"walls config add path.parents {parent}" for _entry, parent in launch.path_alone)))
+            add(programs, _glibc_check(cfg, launch.image, launch.path_entries, probe=own))
         from . import broker  # imported here: only this check needs it
-        out.append(broker.doctor_check(cfg, launch, app if own else None))
+        add(slurm, broker.slurm_check(cfg, launch, app if own else None))
     except LaunchError as exc:
-        out.append((False, f"this folder: {exc}"))
-    return out
+        add(box, (False, f"this folder: {exc}"))
+    return sorted(out, key=lambda check: GROUPS.index(check.group))

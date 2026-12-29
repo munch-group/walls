@@ -111,8 +111,8 @@ report("APPTAINER_BIND, APPTAINER_BINDPATH, SINGULARITY_BIND and APPTAINERENV_* 
        "started" in r.stdout and "key" not in r.stdout and "PRELOAD=unset X=unset" in r.stdout,
        r.stdout + r.stderr)
 
-r = walls(["doctor"], APPTAINER_BIND=bind, front=[here])
-report("walls doctor names APPTAINER_BIND and the PATH entry that is not used",
+r = walls(["check"], APPTAINER_BIND=bind, front=[here])
+report("walls check names APPTAINER_BIND and the PATH entry that is not used",
        "APPTAINER_BIND" in r.stdout + r.stderr and "is not used for host programs" in r.stdout + r.stderr,
        r.stdout + r.stderr)
 

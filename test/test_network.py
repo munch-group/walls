@@ -134,14 +134,14 @@ u_str LISTEN 0 128 /run/user/1/bus 124 * 0 users:(("dbus-daemon",pid=14,fd=3))
 '''
 
 
-def test_doctor_names_the_users_own_listeners(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_check_names_the_users_own_listeners(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     """Plan C13(c): what a box with the host's network can connect to."""
     assert P.own_listeners(lambda: SS) == [("jupyter-lab", "port 35001"), ("dask sched\\x1b[31m", "port 8787"),
                                            ("Xvfb", "an abstract socket")]
     cfg = C.effective({}, str(env["proj"]))
     monkeypatch.setattr(P, "own_listeners", lambda: P.__dict__["_listeners_for_test"])
     P._listeners_for_test = [("jupyter-lab", "port 35001"), ("dask sched\x1b[31m", "port 8787")]
-    ok, line = P._listener_check(cfg)
+    ok, line = (check := P._listener_check(cfg)).ok, check.line
     assert ok is None and "jupyter-lab (port 35001)" in line and "\x1b" not in line and "secret-name" not in line
     P._listeners_for_test = []
     assert P._listener_check(cfg)[0] is True

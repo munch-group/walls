@@ -85,11 +85,11 @@ def test_image_pull_and_build_are_refused(env: dict, monkeypatch: pytest.MonkeyP
     assert cli_module._image_run(cfg, ["apptainer", "pull", "x.sif", "docker://x"]) == 0 and ran
 
 
-def test_doctor_explains_and_runs_no_program_of_the_image(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_check_explains_and_runs_no_program_of_the_image(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     probed = []
     monkeypatch.setattr(P.G, "image_glibc", lambda image, apptainer, env=None: probed.append(apptainer))
     monkeypatch.setattr(B, "image_has_perl", lambda *a, **k: probed.append("perl") or True)
-    result = CliRunner().invoke(walls, ["doctor"])
+    result = CliRunner().invoke(walls, ["check"])
     line = [l for l in result.output.splitlines() if "session keyring" in l]
     assert line and line[0].startswith("  FAIL") and "No box is started" in line[0]
     assert "this folder can be walled" in result.output            # it went on

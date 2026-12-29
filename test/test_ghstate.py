@@ -362,11 +362,11 @@ def test_the_box_is_told_how_github_can_be_turned_on(env: dict) -> None:
     assert "walls config set github.read public" in text and "net allow github" not in text and text.isascii()
 
 
-def test_doctor_says_when_a_box_can_upload(env: dict) -> None:
+def test_check_says_when_a_box_can_upload(env: dict) -> None:
     from walls import provision as P
 
     def said() -> List[str]:
-        return [msg for _ok, msg in P.doctor(C.effective(C.load_raw(), os.getcwd()), env["proj"]) if "upload" in msg]
+        return [c.line for c in P.run_checks(C.effective(C.load_raw(), os.getcwd()), env["proj"]) if "upload" in c.line]
 
     assert not said()
     settings(apptainer={"network": "relay"}, network={"allow": ["github.com:443"]})

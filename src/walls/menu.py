@@ -1804,7 +1804,7 @@ def slurm() -> None:
 
     def screen() -> Any:
         text = ["With Slurm jobs on, Claude can submit batch jobs from a box, within these limits. "
-                "Each job runs in a box of its own on the same folder. 'walls doctor' says whether "
+                "Each job runs in a box of its own on the same folder. 'walls check' says whether "
                 "Slurm works for boxes started here."]
         caps = C.user_caps(_raw())
         text.append(f"The boxes of all your folders together: at most {caps['user_max_jobs'][0]} jobs at once and "

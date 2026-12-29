@@ -2,6 +2,11 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## Unreleased
+
+- **Changed behaviour: `walls doctor` is called `walls check` now.** The old name is gone.
+- **`walls check` is easier to read.** On a terminal the checks stand under headings, `ok`, `warn` and `FAIL` have colours (not with `NO_COLOR`), long lines are folded to the terminal's width, and hosts and commands to copy have a line each. The last line counts the outcomes. In a pipe or a file each check is still one line, without colours.
+
 ## 0.6.1 (2026-12-29)
 
 - **Fixed: with a limited network and no image, a box was refused for the wrong reason.** It said that the image has no perl. Now it says that the image is not there, and how to get it.

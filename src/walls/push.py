@@ -451,7 +451,7 @@ def submodule_git_dir(key: str, path: str) -> str:
 def runs_commands(key: str) -> List[str]:
     """What in the walled repository makes git run programs: hooks and some settings.
 
-    Read from the files, without git.  For `walls doctor`: these run when
+    Read from the files, without git.  For `walls check`: these run when
     *you* use git in the folder, not when walls does.  The answer holds
     until a box next writes there.
     """

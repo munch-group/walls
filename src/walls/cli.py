@@ -96,7 +96,7 @@ def _where(folder: Optional[str]) -> str:
 def _shown(text: str) -> str:
     """*text* as it is safe to print: control characters replaced by ``?``.
 
-    Warnings, the dry run and ``walls doctor`` name folders and programs on
+    Warnings, the dry run and ``walls check`` name folders and programs on
     the ``PATH``, and a box chooses the names of those in its folder.  Line
     breaks and tabs are kept.
     """
@@ -326,7 +326,7 @@ def writable_path_note(left_out: Sequence[str]) -> Optional[str]:
     return (f"your PATH has {len(entries)} folder(s) that a box can write ({shown}). walls runs nothing from "
             "there, but your own shell does: a box can put a program there under the name of a command you "
             "use. Take them off your PATH on the host, or do not wall the folder they are in. "
-            "'walls doctor' lists them.")
+            "'walls check' lists them.")
 
 
 def _alone_note(alone: list) -> str:
@@ -336,7 +336,7 @@ def _alone_note(alone: list) -> str:
     lines += [f"  {entry}" for entry, _parent in alone]
     lines.append("To put a parent folder into the boxes of this folder, read-only and with all it holds: "
                  "'walls config add path.parents FOLDER' (with --global: of every folder). "
-                 "'walls doctor' lists them again.")
+                 "'walls check' lists them again.")
     return "\n".join(lines)
 
 
@@ -1181,7 +1181,7 @@ def _push_left_out(what: "Any") -> None:
 
 
 # --------------------------------------------------------------------------
-# setup / doctor / claude
+# setup / check / claude
 # --------------------------------------------------------------------------
 
 _PRIVATE_PID_OPTION = click.option(
@@ -1583,15 +1583,60 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], al
 
 
 @walls.command()
-def doctor() -> None:
+def check() -> None:
     """Check the runtime, image, box home and current folder."""
     cfg = _cfg(Path.cwd())
-    bad = 0
-    for ok, msg in P.doctor(cfg, Path.cwd()):
-        bad += ok is False
-        click.echo({True: "  ok   ", False: "  FAIL ", None: "  warn "}[ok] + _shown(msg))
-    if bad:
+    checks = P.run_checks(cfg, Path.cwd())
+    from . import menu as M
+
+    for line in _check_lines(checks, M._width() if sys.stdout.isatty() else None):
+        click.echo(line)
+    if any(check.ok is False for check in checks):
         sys.exit(1)
+
+
+#: How the outcome of a check is shown: the word, and its colour on a terminal.
+_OUTCOMES = {True: ("ok", {"fg": "green"}), None: ("warn", {"fg": "yellow"}), False: ("FAIL", {"fg": "red", "bold": True})}
+
+
+def _check_lines(checks: "Sequence[P.Check]", width: Optional[int]) -> List[str]:
+    """The lines ``walls check`` prints.
+
+    Parameters
+    ----------
+    checks
+        The checks, those of one group together.
+    width
+        The width of the terminal, or None when the output goes elsewhere:
+        then every check is one line, for ``grep``, without colours.
+    """
+    from . import info as INFO
+
+    styled = width is not None and not os.environ.get("NO_COLOR")
+
+    def style(text: str, **how: Any) -> str:
+        return click.style(text, **how) if styled else text
+
+    lines: List[str] = []
+    group = None
+    for check in checks:
+        if check.group != group:
+            group = check.group
+            lines += ([""] if lines else []) + [style(group, bold=True)]
+        word, how = _OUTCOMES[check.ok]
+        begin = f"  {word:<4} "
+        if width is None:
+            lines.append(begin + _shown(check.line))
+            continue
+        hang = " " * len(begin)
+        said = INFO.folded(_shown(check.text), width, first=begin, rest=hang)
+        said += [f"{hang}  {_shown(item)}" for item in check.items]
+        said += INFO.folded(_shown(check.after), width, first=hang, rest=hang) if check.after else []
+        lines.append("  " + style(word, **how) + said[0][2 + len(word):])
+        lines += said[1:]
+    count = {ok: sum(check.ok is ok for check in checks) for ok in _OUTCOMES}
+    lines += ["", f"{count[True]} ok, {count[None]} to know about (warn), {count[False]} to fix (FAIL)"]
+    return lines
 
 
 def _told_what_was_refused(run: Callable[[], int], relayed: bool, command: str, cfg: Optional[C.Config] = None) -> int:
