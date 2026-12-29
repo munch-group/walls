@@ -1584,7 +1584,10 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], al
 
 @walls.command()
 def check() -> None:
-    """Check the runtime, image, box home and current folder."""
+    """Check the runtime, image, box home and current folder.
+
+    The exit code is 1 when a check says FAIL, and 0 when all say ok or warn.
+    """
     cfg = _cfg(Path.cwd())
     checks = P.run_checks(cfg, Path.cwd())
     from . import menu as M

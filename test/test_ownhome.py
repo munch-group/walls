@@ -57,6 +57,7 @@ def test_check_does_not_fail_a_folder_whose_home_is_not_made_yet(env: dict) -> N
     said = {c.text.split(":")[0]: (c.ok, c.text) for c in P.run_checks(C.effective({}, env["proj"]), env["proj"])}
     assert said["home"][0] is None and "the first box started here makes it" in said["home"][1]
     assert said["work"][0] is False
+    assert said["claude code"][0] is None and "missing: run 'walls claude install'" in said["claude code"][1]
     L.make_home(home)
     assert (True, f"home: {home}") in [c[:2] for c in P.run_checks(C.effective({}, env["proj"]), env["proj"])]
 

@@ -1445,6 +1445,15 @@ def test_check_a_skipped_path_folder_is_a_note_not_a_failure(env, monkeypatch):
     assert "FAIL" not in skipped and "FAIL" in other
 
 
+@pytest.mark.parametrize("outcomes, code", [([True, None], 0), ([True, None, False], 1)])
+def test_check_returns_1_only_when_something_fails(env, monkeypatch, outcomes, code):
+    from walls import provision as P
+
+    monkeypatch.chdir(env["proj"])
+    monkeypatch.setattr(P, "run_checks", lambda cfg, cwd: [P.Check(ok, "x: y", group="The box") for ok in outcomes])
+    assert CliRunner().invoke(walls, ["check"]).exit_code == code
+
+
 def test_check_is_laid_out_for_a_terminal_and_plain_elsewhere(monkeypatch):
     import click
 

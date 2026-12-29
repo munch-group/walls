@@ -362,7 +362,9 @@ def run_checks(cfg: C.Config, cwd: Path) -> List[Check]:
 
     cb = claude_binary(cfg)
     has_claude = claude_installed(cfg)
-    add(box, (has_claude, f"claude code: {cb}" + ("" if has_claude else " (missing: run 'walls claude install')")))
+    # a warning: a box starts without it, and the first start of claude here offers to install it
+    add(box, (True if has_claude else None, f"claude code: {cb}" + (
+        "" if has_claude else " (missing: run 'walls claude install', or start claude here, which asks)")))
 
     for key in ("mounts.ro", "mounts.rw"):
         s, k = key.split(".")

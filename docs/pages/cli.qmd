@@ -69,6 +69,8 @@ walls check [OPTIONS]
 
 Check the runtime, image, box home and current folder.
 
+The exit code is 1 when a check says FAIL, and 0 when all say ok or warn.
+
 ### `walls claude` {#walls-claude}
 
 ```console
