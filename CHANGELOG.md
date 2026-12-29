@@ -2,7 +2,7 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## Unreleased
+## 0.6.2 (2026-12-29)
 
 - **Changed behaviour: `walls doctor` is called `walls check` now.** The old name is gone.
 - **`walls check` is easier to read.** On a terminal the checks stand under headings, `ok`, `warn` and `FAIL` have colours (not with `NO_COLOR`), long lines are folded to the terminal's width, and hosts and commands to copy have a line each. The last line counts the outcomes. In a pipe or a file each check is still one line, without colours.
