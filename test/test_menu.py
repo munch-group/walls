@@ -447,7 +447,7 @@ def test_in_a_box_the_menu_says_where_to_run_it(env: dict, monkeypatch: pytest.M
 
 def test_the_other_screens_run_their_commands(env: dict) -> None:
     first = menu("0").output                               # installing Claude Code and the check are commands
-    assert "Claude Code" not in first and "doctor" not in first and "Check the installation" not in first
+    assert "Claude Code" not in first and "check" not in first and "Check the installation" not in first
     out = menu(MAIN["allowed"], "0")
     assert "walls run --dry-run" not in out.output
     assert "# command:" not in out.output and "export PATH" not in out.output

@@ -92,7 +92,7 @@ def test_what_walls_sets_itself_is_added_as_it_is(env):
     assert built["APPTAINERENV_X"] == "a,b"
 
 
-def test_doctor_hears_of_the_container_variables_that_have_no_effect(env):
+def test_check_hears_of_the_container_variables_that_have_no_effect(env):
     assert H.ignored({"APPTAINER_BIND": "x", "APPTAINERENV_A": "1", "APPTAINER_CACHEDIR": "/c",
                       "SINGULARITY_BINDPATH": "y", "APPTAINER_DOCKER_USERNAME": "u", "HOME": "/h"}) == \
         ["APPTAINERENV_A", "APPTAINER_BIND", "SINGULARITY_BINDPATH"]

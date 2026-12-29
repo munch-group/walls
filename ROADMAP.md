@@ -38,7 +38,7 @@ After 0.6.0 only fixes go in until 1.0.
 - [ ] Try what has unit tests only: logs and artifacts of GitHub Actions; `walls fetch` from GitHub; `walls moved`, then `claude --continue`; `walls prune` deleting something; the shell function `claude`.
 - [ ] A fresh security review of `relay.py`, `ghread.py`, `broker.py` and `push.py`.
 - [ ] A colleague installs walls with nothing but the documentation, while someone watches.
-- [ ] `walls doctor`: a better name, if there is one, and output that is easier to read (`OPEN-ITEMS.md`). The name has to be settled before 1.0.
+- [x] `walls doctor` has a better name, `walls check`, and output that is easier to read.
 - [ ] Sort `OPEN-ITEMS.md` into what blocks 1.0, what is a documented limit, and what is dropped.
 
 ## 4. A release candidate (1.0.0.rc1)
@@ -51,4 +51,4 @@ Two weeks of daily use. A security fix, or a command or setting that changes, me
 
 ## After 1.0
 
-Git LFS, submodules inside submodules, `walls doctor --libs`, more presets, other versions of Slurm.
+Git LFS, submodules inside submodules, `walls check --libs`, more presets, other versions of Slurm.

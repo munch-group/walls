@@ -103,9 +103,9 @@ for args in (["config", "set", "apptainer.network", "relay", "--global"],
     code, out, err = walls(*args)
     if code != 0:
         sys.exit(f"could not set up: {args} {err}")
-code, out, err = walls("doctor")
+code, out, err = walls("check")
 lines = [line.strip() for line in out.splitlines() if "network:" in line]
-report("walls doctor names what boxes reach", any("api.anthropic.com:443" in line for line in lines), "\n".join(lines))
+report("walls check names what boxes reach", any("api.anthropic.com:443" in line for line in lines), "\n".join(lines))
 
 CURL = "curl -sS -m 40 -o /dev/null -w 'http=%{http_code}'"
 code, out, err = box(f"env | grep -i proxy | sort | tr '\\n' ' '; echo; ls /walls/net/run /walls/net/bin | tr '\\n' ' '; echo; "

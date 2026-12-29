@@ -223,7 +223,7 @@
   Slurm jobs
 
   • With Slurm jobs on, Claude can submit batch jobs from a box, within these limits. Each job runs
-    in a box of its own on the same folder. 'walls doctor' says whether Slurm works for boxes
+    in a box of its own on the same folder. 'walls check' says whether Slurm works for boxes
     started here.
   • The boxes of all your folders together: at most 4 jobs at once and 20 submissions a day. Unless
     those are set, they follow the largest limit any folder has: a higher limit here raises them.

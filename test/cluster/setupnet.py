@@ -62,9 +62,9 @@ report("walls net list shows the three presets and names what is not on the list
        code == 0 and "only the hosts below" in out and all(f"{n} (" in out for n in ("claude", "python", "conda"))
        and "Not on the list: literature" in out, out)
 
-code, out, err = walls("doctor")
+code, out, err = walls("check")
 line = next((ln for ln in out.splitlines() if "network:" in ln), "")
-report("walls doctor: the network line is ok", line.strip().startswith("ok") and "boxes reach only" in line, line)
+report("walls check: the network line is ok", line.strip().startswith("ok") and "boxes reach only" in line, line)
 
 code, out, err = box("~/.local/bin/claude --version; echo rc=$?; grep -c 'walls net allow literature' /walls/info/info.txt")
 report("in a box Claude Code runs, no start note, and the info file names the preset that is not on the list",

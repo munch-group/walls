@@ -57,11 +57,11 @@ def part_setup():
            code == 0 and size > 0, (out + "\n" + err)[-600:] if code else "")
     code, out, err = walls("claude", "install")
     report("walls claude install in a folder", code == 0 and "Claude Code is installed at" in out, (out + err)[-300:])
-    code, out, err = walls("doctor")
+    code, out, err = walls("check")
     bad = [line for line in out.splitlines() if "FAIL" in line]
     warn = [line.strip()[:200] for line in out.splitlines() if line.strip().startswith("warn")]
     # a skipped ~/.local/bin (it cannot be mounted over the box home's own) is a note, not a failure
-    report("walls doctor after it: no failure", not bad, "\n".join(bad + warn))
+    report("walls check after it: no failure", not bad, "\n".join(bad + warn))
     code, out, err = walls("run", "--", "bash", "-c", "claude --version; . /etc/os-release; echo os=$VERSION_ID; date +%Z; "
                                                "command -v pixi >/dev/null && pixi --version")
     report("in a box of the default image: Claude Code runs, the release is the pinned one, a host PATH program runs",
@@ -128,13 +128,13 @@ def part_old():
     report("a box of the older image starts; the launch says that host programs may need a newer glibc",
            code == 0 and "glibc" in err, out + "\n" + err[-500:])
     code, out, err = walls("config", "set", "image.default", "old", "--global")
-    code, out, err = walls("doctor")
+    code, out, err = walls("check")
     lines = [line.strip()[:400] for line in out.splitlines() if "glibc" in line]
     some = any("need a newer glibc" in line for line in lines)
     none = any("host program(s) can run with the image's glibc" in line for line in lines)
-    report("walls doctor with the older image checks the host programs against its glibc", some or none, "\n".join(lines))
+    report("walls check with the older image checks the host programs against its glibc", some or none, "\n".join(lines))
     code, out, err = walls("run", "--", "true")
-    report("the launch after doctor follows what doctor found (how many programs, or no glibc warning when none)",
+    report("the launch after walls check follows what it found (how many programs, or no glibc warning when none)",
            ("host program(s) need a newer glibc" in err) if some else ("glibc" not in err), err[-400:])
     walls("config", "set", "image.default", "ubuntu", "--global")
 

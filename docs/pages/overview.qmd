@@ -214,11 +214,11 @@ the box wrote in .git/config and .git/hooks.
 
 To push somewhere else from then on, run `walls push --setup NEW-URL` again. walls names the address the folder pushes to now and asks before it changes it. The next push is compared with the new repository alone. The same goes for a submodule (`--setup NEW-URL --submodule PATH`).
 
-**Your own git settings.** `walls push` and `walls fetch` run git on the host with your settings, which can name programs. They refuse when a box can write one of the files these settings are kept in, a file they include, or a program or hooks folder they name, for example with `[include] path = ~/dotfiles/gitconfig` when `~/dotfiles` was walled. Copy the file to a place no box can write and name the copy, or, if boxes are not to write there any more and you have looked at what is in it, take the folder off the record with `walls config walled --drop DIR`. `walls doctor` names such files.
+**Your own git settings.** `walls push` and `walls fetch` run git on the host with your settings, which can name programs. They refuse when a box can write one of the files these settings are kept in, a file they include, or a program or hooks folder they name, for example with `[include] path = ~/dotfiles/gitconfig` when `~/dotfiles` was walled. Copy the file to a place no box can write and name the copy, or, if boxes are not to write there any more and you have looked at what is in it, take the folder off the record with `walls config walled --drop DIR`. `walls check` names such files.
 
 ### Your name and email in commits
 
-Your `~/.gitconfig` is not in a box, because it can name programs and logins. walls reads two values from it when a box starts, `user.name` and `user.email`, and gives only these to git in the box and in the boxes of its Slurm jobs. A name or email set in the project (`git config user.name ...`) or in the box home comes first. `walls doctor` shows what commits are made as, or why nothing is handed over:
+Your `~/.gitconfig` is not in a box, because it can name programs and logins. walls reads two values from it when a box starts, `user.name` and `user.email`, and gives only these to git in the box and in the boxes of its Slurm jobs. A name or email set in the project (`git config user.name ...`) or in the box home comes first. `walls check` shows what commits are made as, or why nothing is handed over:
 
 - one of the two is not set in your git settings: set both with `git config --global`;
 - your git settings use `includeIf`: you may use different identities for different folders, and walls does not guess. Set the right one in the project;
@@ -229,7 +229,7 @@ Good to know:
 - Commits that Claude makes carry your name, and walls adds nothing that marks them as Claude's.
 - Claude can see your name and email, and a box with a network can send them out. `walls config set git.identity false --global` turns this off.
 - A project that sets only a name gets your email with it.
-- `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` and the two `GIT_COMMITTER_` variables come before every name, also one set in the project. If you put them on `shell.env_pass` earlier, take them off; `walls doctor` names them.
+- `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` and the two `GIT_COMMITTER_` variables come before every name, also one set in the project. If you put them on `shell.env_pass` earlier, take them off; `walls check` names them.
 - Commits are not signed.
 - Git in the box has to be 2.32 or newer; an older one asks for a name as before. The system-wide settings of a git from conda or pixi are not read in a box (those in the image's `/etc/gitconfig` are).
 - An older walls refuses the settings file once `git.identity` is in it: run `walls config unset git.identity` (with `--global` if you set it there) before you go back to one.
@@ -662,7 +662,7 @@ A box keeps the limits it was started with: a changed setting applies to boxes s
 | `slurm.user_max_jobs` | `auto` | pending and running jobs from the boxes of all folders |
 | `slurm.user_max_submissions_per_day` | `auto` | `sbatch` calls a day from the boxes of all folders |
 
-`auto` is the largest value the folder setting has anywhere in your configuration (globally, or in any folder), so raising a limit for one folder raises the cap for all of them to at least that. Set a number to fix the cap: `walls config set slurm.user_max_jobs 32 --global`. `walls config show --global` and `walls doctor` show the caps in force and where an `auto` value comes from. The day of the daily counts is the day in UTC.
+`auto` is the largest value the folder setting has anywhere in your configuration (globally, or in any folder), so raising a limit for one folder raises the cap for all of them to at least that. Set a number to fix the cap: `walls config set slurm.user_max_jobs 32 --global`. `walls config show --global` and `walls check` show the caps in force and where an `auto` value comes from. The day of the daily counts is the day in UTC.
 
 The limits of a folder keep order between your own folders. Where the boxes of two folders can write the same place (a folder mounted read-write into both), a program in one can leave something behind that runs in a box of the other and submits from there. What bounds everything a box can do in Slurm is the pair of caps for all folders. Settings of a folder apply to exactly that folder: a box started in a folder inside it has the global limits.
 
@@ -782,7 +782,7 @@ If walls itself ends between submitting the lines and releasing them (the box wa
 
 Jobs are single-node batch jobs: there is no `srun` or `salloc` and no GPUs. `sbatch --wait --wrap 'command'` runs one command as a job and returns its exit code. `squeue` and `sacct` show all your jobs; `scancel` and `scontrol show job` work only on jobs submitted from a box. Messages from Slurm about a job, such as a time limit reached, are shown by `walls-job-log JOBID` in the box.
 
-On the host, `walls slurm jobs` lists what boxes have submitted, `walls slurm log` shows every request and why any was refused, and `walls doctor` tells whether Slurm access works for the current folder.
+On the host, `walls slurm jobs` lists what boxes have submitted, `walls slurm log` shows every request and why any was refused, and `walls check` tells whether Slurm access works for the current folder.
 
 ::: {.callout-note}
 On a front end, where a box needs `--no-private-pid`, the box can see the host's processes, and a box with a limited network does not start there at all. Start boxes on a compute node.

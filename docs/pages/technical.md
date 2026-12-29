@@ -112,7 +112,7 @@ caught.
 A box with its own process namespace sees only its own processes and
 cannot signal any on the host. This needs a host that lets a user
 namespace mount a new `/proc`. Some cluster front ends do not. There walls
-starts no box. `walls doctor` tells you which kind of host you are on.
+starts no box. `walls check` tells you which kind of host you are on.
 
 `walls run --no-private-pid` starts a box that shares the host's processes. In
 such a box a program can list all host processes with their command lines
@@ -376,7 +376,7 @@ can reach.
 
 ### What covers it today
 
-- **`walls doctor`** has a `network:` line that names your own programs
+- **`walls check`** has a `network:` line that names your own programs
   listening on the host, by program and port.
 - **Credentials are not in the box.** SSH keys, tokens in your home and
   the keyring are not visible unless you mount them, so a box reaches
@@ -548,7 +548,7 @@ was looked at:
 ### Without a setting
 
 - Do not run services that act without a token on a host where a box is
-  running. Check with `walls doctor`.
+  running. Check with `walls check`.
 - Run boxes on a compute node rather than a front end. On many clusters a
   compute node reaches the internet only through the site's proxy, and
   holds fewer of your long-running services.

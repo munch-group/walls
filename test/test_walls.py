@@ -676,7 +676,7 @@ def test_cli_mistyped_subcommand(env, monkeypatch):
 
 def test_cli_help_lists_subcommands():
     r = CliRunner().invoke(walls, ["--help"])
-    for sub in ("run", "setup", "image", "config", "claude", "doctor"):
+    for sub in ("run", "setup", "image", "config", "claude", "check"):
         assert sub in r.output
 
 
@@ -1136,7 +1136,7 @@ def test_descendants_leaves_out_the_file_system_helpers(tmp_path):
 
 
 def test_names_a_box_chose_are_printed_without_control_characters(env, monkeypatch):
-    """Warnings, the dry run and doctor (plan A9)."""
+    """Warnings, the dry run and walls check (plan A9)."""
     import click
 
     from walls import cli as cli_module
@@ -1150,8 +1150,8 @@ def test_names_a_box_chose_are_printed_without_control_characters(env, monkeypat
     monkeypatch.setenv("PATH", f"{odd}{os.pathsep}{os.environ['PATH']}")
     r = runner.invoke(walls, ["run", "--host-path", "--workdir", "/work", "--dry-run"])
     assert r.exit_code == 0 and "bin?[31m" in r.output and "\x1b" not in r.output
-    monkeypatch.setattr(P, "doctor", lambda cfg, cwd: [(None, "PATH has /x/evil\x1b]0;title\x07/bin")])
-    r = runner.invoke(walls, ["doctor"])
+    monkeypatch.setattr(P, "run_checks", lambda cfg, cwd: [P.Check(None, "PATH has /x/evil\x1b]0;title\x07/bin")])
+    r = runner.invoke(walls, ["check"])
     assert "/x/evil?]0;title?/bin" in r.output and "\x1b" not in r.output and "\x07" not in r.output
     with pytest.raises(click.ClickException) as failed:
         cli_module._fail("no such folder: a\x1bb")
@@ -1181,7 +1181,7 @@ def test_the_default_named_parent_is_the_pixi_folder(env):
 
 
 def test_the_note_on_path_folders_without_their_parent(env, monkeypatch):
-    """Printed at a dry run, and once per folder at a start; doctor lists them."""
+    """Printed at a dry run, and once per folder at a start; walls check lists them."""
     from walls import cli as cli_module
     from walls import provision as P
 
@@ -1197,8 +1197,8 @@ def test_the_note_on_path_folders_without_their_parent(env, monkeypatch):
     assert cli_module._first_time_told(L) is True and cli_module._first_time_told(L) is False
     L.path_alone.append(("/x/bin", "/x"))
     assert cli_module._first_time_told(L) is True
-    out = CliRunner().invoke(walls, ["doctor"]).output
-    assert f"walls config add path.parents {tool.parent} (--global" in out
+    out = CliRunner().invoke(walls, ["check"]).output
+    assert f"walls config add path.parents {tool.parent}\n" in out and "with --global" in out
 
 
 def test_a_proxy_login_reaches_a_box_by_no_way(env):
@@ -1324,8 +1324,8 @@ def test_a_program_named_like_a_helper_is_ended_with_the_box(tmp_path):
                 pass
 
 
-def test_the_launch_warning_uses_what_doctor_found(tmp_path, monkeypatch):
-    """Plan C20: a launch reads no program files; it reuses doctor's list while image and PATH folders are unchanged."""
+def test_the_launch_warning_uses_what_the_check_found(tmp_path, monkeypatch):
+    """Plan C20: a launch reads no program files; it reuses the list of walls check while image and PATH folders are unchanged."""
     from walls import glibc as G
 
     monkeypatch.setenv("WALLS_HOME", str(tmp_path / "home"))
@@ -1424,7 +1424,7 @@ def test_the_guard_does_nothing_after_a_normal_end(tmp_path):
     assert marker.exists()
 
 
-def test_doctor_a_skipped_path_folder_is_a_note_not_a_failure(env, monkeypatch):
+def test_check_a_skipped_path_folder_is_a_note_not_a_failure(env, monkeypatch):
     """~/.local/bin on the host PATH is left out on an ordinary setup: nothing is wrong with it."""
     from walls import provision as P
     real = P.build_command
@@ -1439,10 +1439,41 @@ def test_doctor_a_skipped_path_folder_is_a_note_not_a_failure(env, monkeypatch):
     monkeypatch.chdir(env["proj"])
     # the test folder is under /tmp, which cannot be mounted at its own path
     assert CliRunner().invoke(walls, ["config", "set", "mounts.workdir", "/work", "--global"]).exit_code == 0
-    lines = CliRunner().invoke(walls, ["doctor"]).output.splitlines()
+    lines = CliRunner().invoke(walls, ["check"]).output.splitlines()
     (skipped,) = [line for line in lines if "skipped /home/u/.local/bin" in line]
     (other,) = [line for line in lines if "another warning of the launch" in line]
     assert "FAIL" not in skipped and "FAIL" in other
+
+
+def test_check_is_laid_out_for_a_terminal_and_plain_elsewhere(monkeypatch):
+    import click
+
+    from walls import cli as cli_module
+    from walls import provision as P
+
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    hosts = tuple(f"host{i}.example:443" for i in range(6))
+    checks = [P.Check(True, "container runtime: /usr/bin/apptainer", group="This machine"),
+              P.Check(False, "home: " + "word " * 30 + "end", group="The box"),
+              P.Check(None, "network: boxes reach only these hosts:", hosts, "One\x1b[2J is missing.", "Network")]
+    lines = cli_module._check_lines(checks, 60)
+    plain = [click.unstyle(line) for line in lines]
+    assert [p for p in plain if p and not p.startswith(" ")] == [
+        "This machine", "The box", "Network", "1 ok, 1 to know about (warn), 1 to fix (FAIL)"]
+    assert all(len(p) <= 60 for p in plain) and not any("\x1b[2J" in line for line in lines)
+    at = plain.index("The box")
+    assert plain[at + 1].startswith("  FAIL home: word") and all(p.startswith("       word") for p in plain[at + 2:at + 4])
+    assert [p for p in plain if ".example" in p] == [f"         {h}" for h in hosts]             # a line for each
+    assert lines[1].startswith("  " + click.style("ok", fg="green") + "   container")
+    assert click.style("FAIL", fg="red", bold=True) in lines[at + 1]
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert cli_module._check_lines(checks, 60) == plain
+    # not on a terminal: a line for each check, for grep
+    piped = cli_module._check_lines(checks, None)
+    assert "\x1b" not in "".join(piped)
+    assert [p.split()[0] for p in piped if p.startswith("  ")] == ["ok", "FAIL", "warn"]
+    (line,) = [p for p in piped if "network:" in p]
+    assert ", ".join(hosts) + ". One?[2J is missing." in line
 
 
 def test_an_installer_that_installed_nothing_is_not_a_success(env, monkeypatch):

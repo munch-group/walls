@@ -102,8 +102,8 @@ if install:
     r, r2 = box("proj", "claude --version"), box("other", "claude --version 2>&1; echo rc=$?")
     report("it runs in a box in proj and is not there in a box in other",
            r.returncode == 0 and "Claude Code" in r.stdout and "rc=127" in r2.stdout, r.stdout + r.stderr[-300:] + r2.stdout)
-    r = walls("other", "doctor")
-    report("walls doctor in other says Claude Code is missing there", "missing: run 'walls claude install'" in r.stdout,
+    r = walls("other", "check")
+    report("walls check in other says Claude Code is missing there", "missing: run 'walls claude install'" in r.stdout,
            r.stdout)
 
 print("RESULT:", "holds" if all(results) else "FAILS")

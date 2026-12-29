@@ -40,7 +40,7 @@ class Identity:
 
     name: str = ""
     email: str = ""
-    #: Why nothing is handed over, for ``walls doctor``.
+    #: Why nothing is handed over, for ``walls check``.
     why: str = ""
     #: The reason is a fault to warn about when a box starts, not a choice of the user.
     fault: bool = False

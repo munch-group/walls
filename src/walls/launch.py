@@ -84,7 +84,7 @@ class Launch:
     #: with the values that ``--env`` would split handed over as
     #: ``APPTAINERENV_X``.
     environ: Dict[str, str] = field(default_factory=dict)
-    #: What was not handed on to Apptainer, as lines for ``walls doctor``.
+    #: What was not handed on to Apptainer, as lines for ``walls check``.
     left_out: List[str] = field(default_factory=list)
     #: The setting ``install.allow_writable`` (see `walls.selfcheck`).
     allow_writable_install: bool = False
@@ -1034,7 +1034,7 @@ def own_keyring() -> None:
 def keyring_is_our_own() -> bool:
     """Replace the session keyring if that was not tried yet, and say whether it worked.
 
-    Prints nothing and refuses nothing: for ``walls doctor``, which has to
+    Prints nothing and refuses nothing: for ``walls check``, which has to
     go on and explain.
     """
     global _keyring_done

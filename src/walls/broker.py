@@ -2646,8 +2646,8 @@ def job_states(jobs: Sequence[LedgerJob], tools: Dict[str, str],
     return {k: ",".join(sorted(set(v))) for k, v in states.items()}, live
 
 
-def doctor_check(cfg: Config, launch: Launch, apptainer: Optional[str]) -> Tuple[Optional[bool], str]:
-    """One line for ``walls doctor``: whether Slurm access works for this folder.
+def slurm_check(cfg: Config, launch: Launch, apptainer: Optional[str]) -> Tuple[Optional[bool], str]:
+    """One line for ``walls check``: whether Slurm access works for this folder.
 
     Parameters
     ----------
@@ -3179,7 +3179,7 @@ def open_session(build: Callable[..., Launch], cfg: Config, dry_run: bool = Fals
     apptainer = os.path.realpath(apptainer)
     check_safe(probe, tools, apptainer, cfg)
     if not os.path.isfile(probe.image):
-        raise LaunchError(f"image not found: {probe.image}. Run 'walls image pull', or 'walls doctor'.")
+        raise LaunchError(f"image not found: {probe.image}. Run 'walls image pull', or 'walls check'.")
     private, said = pid_namespace_is_private(apptainer, probe.image, cfg["apptainer"].get("extra_args", []),
                                              env=probe.env())
     if not private:

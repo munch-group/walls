@@ -202,7 +202,7 @@ def build(kind: str = "plain", also: Sequence[os.PathLike | str] = (),
 def ignored(environ: Optional[Dict[str, str]] = None) -> List[str]:
     """The Apptainer variables in the environment that walls does not hand on.
 
-    For ``walls doctor``: someone who set ``APPTAINER_BIND`` or
+    For ``walls check``: someone who set ``APPTAINER_BIND`` or
     ``APPTAINERENV_X`` should hear that it has no effect on a box.
     """
     environ = dict(os.environ if environ is None else environ)

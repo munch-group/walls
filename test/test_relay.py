@@ -568,20 +568,20 @@ def test_refused_with_shared_processes_and_with_network_arguments(env: dict) -> 
         launch(env, {"apptainer": {"network": "relay", "extra_args": ["--network", "bridge"]}})
 
 
-def test_doctor_says_what_boxes_reach(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_check_says_what_boxes_reach(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("https_proxy", "http://proxy:3128")
     cfg = C.effective({"apptainer": {"network": "relay"}}, str(env["proj"]))
-    ok, text = P._listener_check(cfg)
+    ok, text = (check := P._listener_check(cfg)).ok, check.line
     assert ok is None and "empty list" in text
     cfg = C.effective({"apptainer": {"network": "relay"}, "network": {"allow": ["a.example:443"]}}, str(env["proj"]))
-    ok, text = P._listener_check(cfg)
+    ok, text = (check := P._listener_check(cfg)).ok, check.line
     assert "a.example:443" in text and "through the proxy" in text and "job has no network" in text
     # a list without what Claude Code needs to log in and update is said so, as a warning
     assert ok is None and "the list lacks api.anthropic.com:443" in text and "walls net allow claude" in text
     from walls import presets
     whole = C.effective({"apptainer": {"network": "relay"},
                          "network": {"allow": list(presets.PRESETS["claude"].entries)}}, str(env["proj"]))
-    ok, text = P._listener_check(whole)
+    ok, text = (check := P._listener_check(whole)).ok, check.line
     assert ok is True and "walls net allow" not in text
     monkeypatch.setenv("https_proxy", "socks5://proxy:1080")
     assert P._listener_check(cfg)[0] is False

@@ -845,15 +845,15 @@ def test_cli_slurm_jobs_log_and_prune(broker, env, monkeypatch):
     assert res.exit_code != 0 and "nothing was removed" in res.output
 
 
-def test_doctor_line(env):
+def test_check_line(env):
     cfg = C.effective({}, str(env["proj"]))
     cfg["mounts"]["workdir"] = "/work"
     launch = build_command(cfg, env["proj"], apptainer="apptainer", aliases=[], host_prompt="")
-    ok, msg = B.doctor_check(cfg, launch, None)
+    ok, msg = B.slurm_check(cfg, launch, None)
     assert ok is True and "off" in msg
     cfg["slurm"]["enabled"] = True
     cfg["slurm"]["bin_dir"] = str(env["tmp"] / "nowhere")
-    ok, msg = B.doctor_check(cfg, launch, None)
+    ok, msg = B.slurm_check(cfg, launch, None)
     assert ok is False and "was not found" in msg
 
 
@@ -2115,7 +2115,7 @@ def test_user_cap_settings(env):
     cfg["mounts"]["workdir"] = "/work"
     launch = build_command(cfg, env["proj"], apptainer="apptainer", aliases=[], host_prompt="")
     if all(os.path.exists(f"/usr/bin/{t}") for t in B.TOOLS):
-        _ok, msg = B.doctor_check(cfg, launch, None)
+        _ok, msg = B.slurm_check(cfg, launch, None)
         assert "from this folder at most 16 job(s)" in msg
         assert "from all folders together at most 9 job(s) at a time (slurm.user_max_jobs, set globally)" in msg
 

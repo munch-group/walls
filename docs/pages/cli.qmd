@@ -45,9 +45,9 @@ To keep it:   walls config add mounts.ro /data/ref
 
 | Subcommand | |
 |---|---|
+| [`walls check`](#walls-check) | Check the runtime, image, box home and current folder. |
 | [`walls claude`](#walls-claude) | Install or update Claude Code for the current folder. |
 | [`walls config`](#walls-config) | Show and change settings in \~/.walls/config.toml. |
-| [`walls doctor`](#walls-doctor) | Check the runtime, image, box home and current folder. |
 | [`walls fetch`](#walls-fetch) | Bring BRANCH of the remote to a walled repository. |
 | [`walls home`](#walls-home) | The box homes of your folders: list them, or remove one. |
 | [`walls image`](#walls-image) | Download, build, list and select .sif images. |
@@ -60,6 +60,14 @@ To keep it:   walls config add mounts.ro /data/ref
 | [`walls run`](#walls-run) | Start a box in the current folder: a shell, or a command. |
 | [`walls setup`](#walls-setup) | One-time setup: folders, settings, network, image, Claude. |
 | [`walls slurm`](#walls-slurm) | Look at the jobs that boxes have submitted to Slurm. |
+
+### `walls check` {#walls-check}
+
+```console
+walls check [OPTIONS]
+```
+
+Check the runtime, image, box home and current folder.
 
 ### `walls claude` {#walls-claude}
 
@@ -319,14 +327,6 @@ afterwards.
 | Option | |
 |---|---|
 | `--drop DIR` | Take DIR out of the record (it is not put back unless it is walled again). |
-
-### `walls doctor` {#walls-doctor}
-
-```console
-walls doctor [OPTIONS]
-```
-
-Check the runtime, image, box home and current folder.
 
 ### `walls fetch` {#walls-fetch}
 
