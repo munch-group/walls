@@ -1245,7 +1245,8 @@ def _setup_pull(cfg: C.Config, yes: bool) -> None:
         _fail(str(exc))
     click.echo("$ " + " ".join(cmd))
     if _image_run(cfg, cmd) != 0:
-        _fail("image pull failed")
+        _fail("image pull failed. The image comes over the network, which may work at a second try: run "
+              "'walls setup' again")
     if target != I.image_path(cfg, None):
         raw = _load_raw()
         C.set_value(raw, "image.default", name, None)
@@ -1664,13 +1665,13 @@ def _start_relay(cfg: C.Config, cwd: str, build: Callable[..., Launch], dry_run:
     Raises
     ------
     LaunchError
-        If the box would share the host's processes, its image has no perl
-        for ``walls-net``, or the relay cannot be started.
+        If the box would share the host's processes, its image is missing or
+        has no perl for ``walls-net``, or the relay cannot be started.
     """
     import atexit
 
     from . import relay as R
-    from .launch import RELAY_SHARED_PID
+    from .launch import IMAGE_MISSING, RELAY_SHARED_PID
 
     if not cfg["apptainer"]["private_pid"]:
         raise LaunchError(RELAY_SHARED_PID)
@@ -1679,6 +1680,8 @@ def _start_relay(cfg: C.Config, cwd: str, build: Callable[..., Launch], dry_run:
     probe = build(relay=False, command=("true",), aliases=[], host_prompt="")     # what the box gets mounted
     from . import broker as B
     apptainer = shutil.which(probe.argv[0]) or probe.argv[0]
+    if not probe.image.exists():                    # said here: without an image the look for perl fails too
+        raise LaunchError(IMAGE_MISSING.format(probe.image))
     if not B.image_has_perl(apptainer, probe.image, env=probe.env()):
         raise LaunchError(f"apptainer.network is 'relay', but the image {probe.image} has no perl with the module "
                           "IO::Socket::UNIX, which the program that connects a box to the relay needs. Use an "

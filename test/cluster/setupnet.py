@@ -99,7 +99,7 @@ code, out, err = walls("net", "allow", "127.0.0.1:8888", "--yes")
 address = code != 0 and "an address, not a name" in err
 code, out, err = walls("net", "allow", "github.com", input="y\n")
 report("walls net allow github.com asks (default no) and adds it on a yes; an IP address is not taken",
-       no and address and code == 0 and "added to network.allow (global)" in out, out[-300:] + err[-200:])
+       no and address and code == 0 and "added to network.allow for" in out, out[-300:] + err[-200:])
 
 code, out, err = box(fresh + "git clone -q --depth 1 https://github.com/octocat/Hello-World.git 2>&1 | tail -1; ls Hello-World 2>/dev/null")
 report("in a box started after that, git clone from GitHub works", "README" in out, out + err[-200:])

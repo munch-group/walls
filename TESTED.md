@@ -1837,3 +1837,25 @@ job cancelled while a question was open. What a change says is on the menu's
 own screen, and the commands are in sight on the ordinary screen once the
 menu has ended. No terminal of the run said what its background is, so the
 colours were those for an unknown background.
+
+## 2026-12-29: the cluster scripts changed for 0.6.0
+
+On a compute node through `srun` (`sharedpid.py ... frontend` on the front
+end), each in a fresh folder with a copy of `ubuntu.sif`, walls from the
+source tree at 0.6.0.
+
+- `ownhome.py DIR install`: holds, 9 of 9. What a box leaves in its home is
+  there for later boxes and a job of the folder, and not for the other
+  folder; Claude Code installed under the preset `claude` alone.
+- `sharedpid.py`: holds on the front end (3) and on the node (2).
+- `setupnet.py`: 12 of 13. The one that failed looked for a text of an earlier
+  version (hosts are added for the folder, not for all folders); script
+  corrected. `pip download` did not work, as on 2026-12-12.
+- `images.py`: the pull of the default image from Microsoft's registry broke
+  off (`stream error ... CANCEL`), so the parts that need that image (`setup`,
+  most of `shell`, `job`) say nothing. The parts `old` and `keyring` hold, and
+  an interactive shell in the image copied by `setup.sh`.
+
+The broken pull showed two wrong messages, fixed after the run: a box under
+the relay without an image was refused because "the image has no perl", and
+`walls doctor` failed a box home that is not made yet.

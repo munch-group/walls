@@ -2,6 +2,12 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## Unreleased
+
+- **Fixed: with a limited network and no image, a box was refused for the wrong reason.** It said that the image has no perl. Now it says that the image is not there, and how to get it.
+- **`walls doctor` no longer fails a folder whose box home is not made yet.** It said to run `walls setup`, which does not make it: the first box started in the folder does.
+- When `walls setup` cannot pull the image, it says that a second try may work.
+
 ## 0.6.0 (2026-12-28)
 
 - **What to do before you upgrade:** `walls config unset paths.own_home --global`. walls stops at a setting it does not know and names it; you can also take the line out of `~/.walls/config.toml` afterwards.

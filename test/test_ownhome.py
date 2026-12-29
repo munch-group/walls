@@ -52,6 +52,15 @@ def test_each_folder_has_a_home_of_its_own_by_default(env: dict) -> None:
                         aliases=[], host_prompt="", environ={"HOME": str(env["home"]), "PATH": "/usr/bin:/bin"})
 
 
+def test_doctor_does_not_fail_a_folder_whose_home_is_not_made_yet(env: dict) -> None:
+    home = C.own_home_path(env["proj"])
+    said = {msg.split(":")[0]: (ok, msg) for ok, msg in P.doctor(C.effective({}, env["proj"]), env["proj"])}
+    assert said["home"][0] is None and "the first box started here makes it" in said["home"][1]
+    assert said["work"][0] is False
+    L.make_home(home)
+    assert (True, f"home: {home}") in P.doctor(C.effective({}, env["proj"]), env["proj"])
+
+
 def test_the_home_is_made_at_the_first_start_and_never_through_a_link(env: dict, tmp_path: Path) -> None:
     home = env["walls"] / "homes" / "x-1"
     assert L.make_home(home) is True and oct(home.stat().st_mode & 0o777) == "0o700"

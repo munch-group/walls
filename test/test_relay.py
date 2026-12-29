@@ -662,6 +662,13 @@ def test_the_relay_s_folder_is_kept_out_of_everything_the_box_gets_mounted(env: 
                              environ={"HOME": str(env["home"]), "PATH": "/usr/bin"}, **kw)
 
     monkeypatch.setattr(R, "start", start)
+    # no image: that is said, and not that the image has no perl
+    monkeypatch.setattr(B, "image_has_perl", lambda *a, **kw: False)
+    with pytest.raises(LaunchError, match="ubuntu.sif not found; run 'walls image pull'"):
+        cli._start_relay(cfg, str(env["proj"]), build, False)
+    image = build(command=("true",), aliases=[], host_prompt="").image
+    image.parent.mkdir(parents=True, exist_ok=True)
+    image.write_text("")
     monkeypatch.setattr(B, "image_has_perl", lambda *a, **kw: True)
     with pytest.raises(LaunchError, match="stopped here"):
         cli._start_relay(cfg, str(env["proj"]), build, False)

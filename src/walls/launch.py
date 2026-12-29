@@ -1106,6 +1106,10 @@ def make_home(path: os.PathLike | str) -> bool:
     return True
 
 
+#: Said when the image of a box is not there; ``{}`` is its path.
+IMAGE_MISSING = "image {} not found; run 'walls image pull' (or 'walls setup') first"
+
+
 def prepare(launch: Launch) -> None:
     """Check that *launch* can start, create its scratch dir and write its rcfile.
 
@@ -1126,9 +1130,7 @@ def prepare(launch: Launch) -> None:
     if why:
         raise LaunchError(why)
     if not launch.image.exists():
-        raise LaunchError(
-            f"image {launch.image} not found; run 'walls image pull' (or 'walls setup') first"
-        )
+        raise LaunchError(IMAGE_MISSING.format(launch.image))
     if os.path.realpath(launch.image) != str(launch.image) or not launch.image.is_file():
         raise LaunchError(f"the image {launch.image} is not a file of its own (a link or a folder); "
                           "the box is not started")

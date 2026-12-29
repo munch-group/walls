@@ -1,10 +1,10 @@
 #!/bin/bash
 # Make a place for real runs: DIR/wallshome (a WALLS_HOME of its own, with its
 # own images folder and one image) and DIR/proj (the folder to wall).
-# Usage: setup.sh DIR [IMAGE.sif]     (default image: ~/.walls/images/linux-noble.sif, only read)
+# Usage: setup.sh DIR [IMAGE.sif]     (default image: ~/.walls/images/ubuntu.sif, only read)
 set -eu
 dir=$(realpath -m "$1")
-image=${2:-$HOME/.walls/images/linux-noble.sif}
+image=${2:-$HOME/.walls/images/ubuntu.sif}
 case "$dir" in "$HOME"/.walls|"$HOME"/.walls/*) echo "not inside ~/.walls" >&2; exit 2 ;; esac
 mkdir -p "$dir/wallshome/images" "$dir/proj"
 # One copy of the image for all test folders beside each other (it is 3 GB;

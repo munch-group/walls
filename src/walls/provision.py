@@ -326,9 +326,10 @@ def doctor(cfg: C.Config, cwd: Path) -> List[Tuple[Optional[bool], str]]:
     img = image_path(cfg)
     out.append((img.exists(), f"default image: {img}" + ("" if img.exists() else " (missing: run 'walls image pull')")))
 
-    for key in ("home", "work"):
-        p = C.expand(cfg["paths"][key])
-        out.append((p.is_dir(), f"{key}: {p}" + ("" if p.is_dir() else " (missing: run 'walls setup')")))
+    home, work = (C.expand(cfg["paths"][key]) for key in ("home", "work"))
+    out.append((True if home.is_dir() else None,
+                f"home: {home}" + ("" if home.is_dir() else " (not made yet: the first box started here makes it)")))
+    out.append((work.is_dir(), f"work: {work}" + ("" if work.is_dir() else " (missing: run 'walls setup')")))
 
     cb = claude_binary(cfg)
     has_claude = claude_installed(cfg)
