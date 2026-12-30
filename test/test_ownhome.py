@@ -176,13 +176,25 @@ def test_the_homes_are_listed_and_one_is_removed_after_a_question(env: dict, mon
     stray = env["walls"] / "homes" / "gone-00000000"
     stray.mkdir()
     out = run("home", "list").output
-    assert f"{homes['proj'].name}  {env['proj']}" in out and f"{homes['other'].name}  {env['other']}" in out
-    assert "gone-00000000  (its folder is not known" in out
+    wide = max(len(homes["proj"].name), len(homes["other"].name), len(stray.name))
+    assert f"{homes['proj'].name:<{wide}}  {env['proj']}\n" in out
+    assert f"{stray.name:<{wide}}  (folder not known)\n" in out
+    assert "(folder missing)" not in out and "walls prune" not in out and "\n\n(folder not known): " in out
     with monkeypatch.context() as patch:                                    # sizes are counted only when asked for
         patch.setattr(cli, "_size", lambda path: pytest.fail("counted the files of a home"))
         assert run("home", "list").output == out and "kB" not in out
     sized = run("home", "list", "--size").output
-    assert f"2 kB  {homes['proj'].name}  {env['proj']}" in sized and "0 kB  gone-00000000" in sized
+    assert f"2 kB  {homes['proj'].name:<{wide}}  {env['proj']}\n" in sized and "0 kB  gone-00000000" in sized
+    # a folder that is gone: marked, the paths still in one column, and what to do about it below
+    env["other"].rename(env["other"].with_name("elsewhere"))
+    lines = run("home", "list").output.split("\n")
+    assert f"{homes['other'].name:<{wide}}  {env['other']} (folder missing)" in lines
+    assert f"{homes['proj'].name:<{wide}}  {env['proj']}" in lines
+    assert lines[3] == "" and "walls moved OLD NEW" in lines[5] and "walls prune" in lines[6]
+    env["other"].with_name("elsewhere").rename(env["other"])
+    stray.rmdir()
+    assert len(run("home", "list").output.splitlines()) == 2                # nothing amiss: no hints
+    stray.mkdir()
     # of the current folder, asked first, default no
     out = run("home", "remove", input="\n")
     assert out.exit_code != 0 and "Delete it? [y/N]" in out.output and "nothing was deleted" in out.output

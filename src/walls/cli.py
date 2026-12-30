@@ -2490,11 +2490,23 @@ def home_list(size: bool) -> None:
     homes = _homes()
     if not homes:
         click.echo("no folder has a box home yet")
+        return
+    missing = {name for name, _path, folder in homes if folder and not os.path.isdir(folder)}
+    unknown = any(not folder for _name, _path, folder in homes)
+    wide = max(len(W.printable(name)) for name, _path, _folder in homes)
     for name, path, folder in homes:
-        click.echo((f"{_mb(_size(path)):>9}  " if size else "") + f"{W.printable(name)}  "
-                   + (W.printable(folder) + ("" if os.path.isdir(folder) else "  (the folder is gone; if it was "
-                                                                               "moved: walls moved OLD NEW)")
-                      if folder else "(its folder is not known: moved, deleted or dropped from the record)"))
+        click.echo((f"{_mb(_size(path)):>9}  " if size else "") + f"{W.printable(name):<{wide}}  "
+                   + (W.printable(folder) + (" (folder missing)" if name in missing else "")
+                      if folder else "(folder not known)"))
+    if missing or unknown:
+        click.echo()
+    if missing:
+        click.echo("(folder missing): the folder is not there any more.\n"
+                   "  If you moved it:    walls moved OLD NEW\n"
+                   "  If you deleted it:  walls prune          (asks before it deletes anything)")
+    if unknown:
+        click.echo("(folder not known): walls has no record of it.\n"
+                   "  To delete such a home:  walls home remove NAME")
 
 
 @home_group.command("remove")
