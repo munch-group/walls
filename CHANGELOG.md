@@ -2,7 +2,7 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## Unreleased
+## 0.7.0 (2026-12-30)
 
 - **Security: `walls push` could be led into another repository of yours.** A box can write `.git` in its folder, and the check that nothing in it leads out of the folder missed some ways: links deeper in `.git/objects` and `.git/refs`, a link in place of `.git/reftable`, an `alternates` file that leads to a second one, and a `refStorage` setting with an address. `walls push` would then have offered commits of the other repository, in the list it shows before it asks. All of these are refused now, for submodules and for `walls fetch` too.
 - **Read-only GitHub: pages of a repository that can hold secrets are refused** (webhooks and secret scanning), and the token to clone with that GitHub puts into some answers does not reach the box.
