@@ -119,6 +119,7 @@ def block(time: str = TIME, memory: str = MEMORY, account: str = "") -> str:
         '        done',
         '        shift',
         '    fi',
+        '    walls claude prepare --once || return     # in a new clone: offers walls push, and GitHub to read',
         '    if [ -n "$SLURM_JOB_ID" ]; then           # in a job already: a box, without a job of its own',
         '        [ ${#opts[@]} -eq 0 ] || echo "claude: in a job already, so not used: ${opts[*]}" >&2',
         '        walls run -- claude "$@"',

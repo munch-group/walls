@@ -30,7 +30,7 @@ Written 2026-12-27, at version 0.5.0. No large feature is missing. What is missi
 - [x] Close the small gaps of the review of 2026-12-23: hexadecimal addresses on `network.allow`, and tokens passed in with `--with-network`.
 - [x] Go through `NEW-FEATURES.md` and `notes.txt`: all of it is in.
 
-After 0.6.0 only fixes go in until 1.0.
+After 0.6.0 only fixes go in until 1.0, but for two small conveniences in 0.7.0: `walls fetch --complete` and `walls claude prepare`.
 
 ## 3. Checks on the real cluster (0.6.x)
 
