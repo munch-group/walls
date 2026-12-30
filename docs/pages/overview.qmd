@@ -81,6 +81,7 @@ claude() {
         done
         shift
     fi
+    walls claude prepare --once || return     # in a new clone: offers walls push, and GitHub to read
     if [ -n "$SLURM_JOB_ID" ]; then           # in a job already: a box, without a job of its own
         [ ${#opts[@]} -eq 0 ] || echo "claude: in a job already, so not used: ${opts[*]}" >&2
         walls run -- claude "$@"
@@ -105,6 +106,13 @@ claude --continue                   # no srun options: as before
 Any option of `srun` can stand there, and it comes before the function's own time, memory and account. Without a `--`, or when the first word is not an option (`claude mcp add NAME -- COMMAND`), everything goes to Claude. If arguments for Claude begin with an option and have a `--` of their own, put another `--` first: `claude -- -p -- "text"`. In a job, no new job is started and the `srun` options are not used; in a box, everything goes to the box's `claude`.
 
 If you added the function with an earlier walls, `walls setup` leaves it as it is, and `walls setup --alias` writes it anew, with 7 days, 8G and your default account. Run plain `walls setup` at a terminal to be asked for these again.
+
+In a repository you cloned, the function first asks two questions, each once for a folder (`walls claude prepare` asks again):
+
+- **Set up `walls push` and `walls fetch`** with the address the repository was cloned from (see [Walled git repos](#walled-git-repos)). They run outside the box with your own keys.
+- **Let boxes of this folder read the repository on GitHub**, with your `gh` login, which never enters a box. This is asked only where boxes reach a list of hosts (`apptainer.network = relay`) and cannot read the repository with your login yet. It adds the repository to the folder's `github.repos`. Enter means no, because `gh` in the box can then read everything your login can.
+
+The address comes from `.git/config`, which a box can write. If a box had the folder before, walls says so, and Enter means no for both: check that the address is the repository you mean.
 
 Replace the last `claude` of the `srun` line with `pixi run claude` to run `claude` in a pixi environment defined in the folder (setup then leaves your changed lines as they are). To run your walled `claude` under a particular Slurm account, run `SLURM_ACCOUNT=account-name claude`, or add `export SLURM_ACCOUNT=account-name` to your `~/.bashrc`. The box can read `SLURM_ACCOUNT`, so Claude can tell which account it runs under. Jobs that Claude submits from the box do not follow it: they use the account in the setting `slurm.account`.
 
@@ -196,7 +204,15 @@ git fetch walls-fetch.bundle +refs/remotes/origin/main:refs/remotes/origin/main 
 
 `walls fetch --all` does the same for every branch of the repository at once: the branches that are at a commit the folder does not have go into the one file, and the printed line brings them all in as `origin/NAME`, for you to merge what you need. Tags are not brought along.
 
-The box needs neither the network nor a login for this, so it also works for a private repository. `walls fetch` needs the push clone, so run `walls push --setup URL` once first. It does not bring the commits of submodules, and it does not merge for you: the merge is made in the box, where a conflict can be solved.
+To have walls run that line too, add `--complete`:
+
+```bash
+walls fetch --complete          # fetch, then merge in a box
+```
+
+The box has the folder's mounts but no network. The branch is merged if it is the one checked out; if another one is, the commits are only brought in as `origin/NAME`, and with `--all` nothing is merged. A merge that stops at conflicts is left for you or Claude to finish in a box. On a cluster front end, where such a box cannot start, walls uses a short Slurm job (`srun`, charged to your default account or `SLURM_ACCOUNT`).
+
+The box needs neither the network nor a login for this, so it also works for a private repository. `walls fetch` needs the push clone, so run `walls push --setup URL` once first. It does not bring the commits of submodules, and git never merges on the host: the merge is made in a box, where a conflict can be solved.
 
 So that you do not run git in a walled repository by habit, `walls setup` offers to add a shell function `git` to `~/.bashrc` (`walls setup --git-guard` adds it later, `--no-git-guard` never). In a repository that lies in a place a box can write, it refuses the commands that would run the box's settings and hooks, and names the walls command to use:
 
@@ -599,6 +615,7 @@ What to know:
   A folder's `github.repos` replaces the global list; it does not add to it. A box started before a change keeps the old settings.
 - **Your `gh` login can write.** The relay's filter is then the only thing between a box and a write. For a second wall, make a [fine-grained token](https://github.com/settings/personal-access-tokens) that can only read (Contents, Metadata, Issues, Pull requests and, for logs and artifacts, Actions: read-only), save it in a file of mode 0600 outside every folder a box sees, and set `github.token_file` to it. GitHub then refuses writes itself.
 - **GraphQL is not limited to the list.** Most of `gh` uses GitHub's GraphQL interface, and the relay checks only that a query does not change anything. `gh` can therefore read every repository the login can read, not only those in `github.read`'s scope. `git` and the REST interface are limited to the scope.
+- **Pages that can hold secrets are refused**, also for an allowed repository: its webhooks (`.../hooks`) and what GitHub's secret scanning found in it (`.../secret-scanning`). The token to clone with that GitHub puts into some answers (`temp_clone_token`) is written over with `x`.
 - **Other people's public repositories** are refused unless `github.public` is on. They are then read without your login, for `pip install git+https://…` for example. That is code from strangers.
 - **No GitHub host may be on `network.allow`** while `github.read` is on, nor an IP address: each would be a tunnel past the filter. Four download hosts may stay. `objects.` and `avatars.githubusercontent.com` are tunnelled as before. `raw.` and `release-assets.githubusercontent.com` need not be on the list, and are filtered also when they are: raw files are read from the repositories in the scope, and others with `github.public`; a release asset only from the address GitHub has just redirected the box to.
 - **A box does not start** when it would see your `gh` settings (a mount of `~/.config`, of the token file, or of the place a link in `~/.config/gh` leads to) or when `shell.env_pass` names a variable that could carry a token or another CA (`GH_*`, `GITHUB_*`, `SSL_CERT_FILE`, …).

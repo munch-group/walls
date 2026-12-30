@@ -23,6 +23,7 @@ from __future__ import annotations
 import base64
 import dataclasses
 import datetime
+import errno
 import fcntl
 import getpass
 import hashlib
@@ -68,6 +69,8 @@ MAX_REQUEST = 8 * 1024 * 1024
 MAX_ARGS = 4096
 MAX_CONNECTIONS = 8
 READ_TIMEOUT = 60.0
+#: Errors of ``accept`` that pass: the broker waits a moment and goes on.
+ACCEPT_AGAIN = (errno.EMFILE, errno.ENFILE, errno.ENOBUFS, errno.ENOMEM, errno.EINTR, errno.ECONNABORTED)
 #: Longest a Slurm command may take before the broker gives up on it.
 COMMAND_TIMEOUT = 120.0
 #: Exit code the broker gives a Slurm command it stopped waiting for.
@@ -1128,7 +1131,10 @@ class Broker:
         while not self._closed:
             try:
                 conn, _ = self._sock.accept()
-            except OSError:
+            except OSError as exc:
+                if not self._closed and exc.errno in ACCEPT_AGAIN:
+                    time.sleep(0.2)         # out of something for now: the broker does not end over it
+                    continue
                 return
             if not self._slots.acquire(blocking=False):
                 # the command is not known yet, so the kind is given whatever it is
@@ -1136,7 +1142,11 @@ class Broker:
                        refusal_line("later", "too many Slurm requests at once; try again"))
                 conn.close()
                 continue
-            threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+            try:
+                threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+            except RuntimeError:            # no thread to be had (a limit on processes): this one is dropped
+                conn.close()
+                self._slots.release()
 
     def _serve(self, conn: socket.socket) -> None:
         try:

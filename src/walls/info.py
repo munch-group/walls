@@ -327,6 +327,7 @@ def render(facts: Facts) -> str:
                 item("Release files of a private repository: 'gh release download', not curl.")
                 item("Logs of Actions: 'gh run view RUN --log', or 'gh api' on .../actions/jobs/ID/logs.")
                 item("Artifacts of Actions: 'gh run download RUN'.")
+                item("A repository's webhooks and secret-scanning pages are refused: they can hold secrets.")
             item("Everything that writes is refused with 403, and always will be in this box: git push, gh pr create, "
                  "comments, issues, stars, forks, gists, and gh auth login. Do not try other ways to write; tell the "
                  "user what you would push, and the user pushes from outside the box ('walls push').")

@@ -260,7 +260,8 @@ def walk(command: click.Command, name: str) -> List[Tuple[str, click.Command]]:
     found = [(name, command)]
     if isinstance(command, click.Group):
         for child in sorted(command.commands):
-            found.extend(walk(command.commands[child], f"{name} {child}"))
+            if not command.commands[child].hidden:             # walls calls those itself
+                found.extend(walk(command.commands[child], f"{name} {child}"))
     return found
 
 
@@ -299,6 +300,8 @@ def render(name: str, command: click.Command, depth: int) -> str:
         out += ["| Subcommand | |", "|---|---|"]
         for child in sorted(command.commands):
             sub = command.commands[child]
+            if sub.hidden:
+                continue
             out += [
                 f"| [`{name} {child}`](#{anchor(f'{name} {child}')}) "
                 f"| {cell(sub.get_short_help_str(limit=90))} |"

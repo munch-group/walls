@@ -306,8 +306,11 @@ that name on the remote is never replaced.
 
 walls asks for a git with the security fixes of May 2024, and for a `.git`
 that is a folder with all its parts inside the walled folder. A linked
-worktree, a `.git` that is a link, a `commondir` file and an alternates
-list that points outside are refused.
+worktree, a `.git` that is a link, a `commondir` file, any link inside
+`objects`, `refs` or `reftable`, an alternates list that points outside
+(also by way of another one) and an `extensions.refStorage` that is more
+than the name of a format are refused. The check looks before git reads: a
+box that runs at that moment could still change `.git` in between.
 
 A submodule is pushed the same way, from a push clone of its own with an
 address you gave (`walls push --setup URL --submodule PATH`). `.gitmodules`

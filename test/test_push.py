@@ -471,6 +471,72 @@ def test_commondir_and_alternates_are_refused(env: dict) -> None:
         U.check_folder(env["walled"])
 
 
+def test_links_deeper_in_a_git_folder_are_refused(env: dict) -> None:
+    """A branch and the folders of single objects as links: a box knows their names without seeing the other repository."""
+    other = _other_repository(env)
+    git_dir = env["walled"] / ".git"
+    branch = git_dir / "refs" / "heads" / "stolen"
+    branch.symlink_to(other / ".git" / "refs" / "heads" / "main")
+    with pytest.raises(U.PushError, match="stolen is a link"):
+        U.check_folder(env["walled"])
+    branch.unlink()
+    U.check_folder(env["walled"])
+    name = next(f"{i:02x}" for i in range(256) if not (git_dir / "objects" / f"{i:02x}").exists())
+    (git_dir / "objects" / name).symlink_to(other / ".git" / "objects" / name)
+    with pytest.raises(U.PushError, match="is a link"):
+        U.check_folder(env["walled"])
+    (git_dir / "objects" / name).unlink()
+    (git_dir / "reftable").symlink_to(other / ".git" / "refs")
+    with pytest.raises(U.PushError, match="leads out of the walled folder"):
+        U.check_folder(env["walled"])
+
+
+def test_alternates_that_lead_out_by_way_of_another_are_refused(env: dict) -> None:
+    other = _other_repository(env)
+    private = git(other, "rev-parse", "HEAD")
+    U.setup(env["walled"], str(env["remote"]))
+    git_dir = env["walled"] / ".git"
+    middle = env["walled"] / "middle"
+    (middle / "info").mkdir(parents=True)
+    (git_dir / "objects" / "info").mkdir(exist_ok=True)
+    alternates = git_dir / "objects" / "info" / "alternates"
+    alternates.write_text(f"{middle}\n")
+    (middle / "info" / "alternates").write_text(f"{other}/.git/objects\n")
+    (git_dir / "refs" / "heads" / "stolen").write_text(private + "\n")
+    with pytest.raises(U.PushError, match="names objects outside the walled folder"):
+        U.review(env["walled"], "stolen")
+    (middle / "info" / "alternates").write_text(f"{git_dir}/objects\n")       # in a circle, and all inside: fine
+    U.check_folder(env["walled"])
+    # far down in a long file, and a line that is another path to git than to a reader that splits at \v
+    (middle / "info" / "alternates").write_text(f"{middle}\n" * 60000 + f"{other}/.git/objects\n")
+    with pytest.raises(U.PushError, match="names objects outside"):
+        U.check_folder(env["walled"])
+    (middle / "info" / "alternates").unlink()
+    odd = env["walled"] / "x\vy"
+    odd.mkdir()
+    alternates.write_text(f"{odd}/../../other/.git/objects\n")
+    with pytest.raises(U.PushError, match="names objects outside"):
+        U.check_folder(env["walled"])
+    alternates.write_text(f"{middle}\0x\n")
+    with pytest.raises(U.PushError, match="names objects outside"):
+        U.check_folder(env["walled"])
+
+
+@pytest.mark.parametrize("line, fine", [
+    ("refStorage = files", True), ("refstorage=reftable", True), ('refStorage = "files"  ; a note', True),
+    ("refStorage = reftable://{other}/.git", False), ('REFSTORAGE="files://{other}/.git"', False),
+    ("refStorage = files\\\n://{other}/.git", False), ('refStorage = reftable""://{other}/.git', False)])
+def test_a_ref_storage_with_an_address_is_refused(env: dict, line: str, fine: bool) -> None:
+    """A git of 2026 takes an address here: the branches of any repository then count as this one's."""
+    config = env["walled"] / ".git" / "config"
+    config.write_text(config.read_text() + "[extensions]\n\t" + line.replace("{other}", str(env["tmp"] / "other")) + "\n")
+    if fine:
+        U.check_folder(env["walled"])
+    else:
+        with pytest.raises(U.PushError, match="refStorage that is not just"):
+            U.check_folder(env["walled"])
+
+
 def test_the_commits_of_another_repository_cannot_be_offered_through_alternates(env: dict) -> None:
     """What the check is for: without it the fetch would bring the other repository's commits."""
     other = _other_repository(env)

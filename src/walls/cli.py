@@ -1040,8 +1040,9 @@ def push_command(branch: Optional[str], commit: Optional[str], tags: Tuple[str, 
 @click.argument("branch", required=False)
 @click.option("--all", "every", is_flag=True,
               help="Every branch of the repository instead of one: those that are at a commit the folder lacks.")
+@click.option("--complete", is_flag=True, help="Also run the git commands in a box, instead of printing them.")
 @click.option("--folder", metavar="DIR", default=".", help="The walled folder (default: the current folder).")
-def fetch_command(branch: Optional[str], every: bool, folder: str) -> None:
+def fetch_command(branch: Optional[str], every: bool, complete: bool, folder: str) -> None:
     """Bring BRANCH of the remote to a walled repository.
 
     A box can write .git/config and .git/hooks of the repository in the
@@ -1059,6 +1060,11 @@ def fetch_command(branch: Optional[str], every: bool, folder: str) -> None:
     With --all, every branch of the repository that is at a commit the
     folder does not have goes into the file, and the line for the box
     brings them all in as origin/NAME. Tags are not brought along.
+
+    With --complete, walls runs git in a box of the folder, without network,
+    and removes the file. BRANCH is merged if it is the branch checked out;
+    if another one is, the commits are only brought in as origin/BRANCH. On
+    a cluster front end this is done in a short Slurm job.
     """
     from . import push as U
 
@@ -1076,7 +1082,10 @@ def fetch_command(branch: Optional[str], every: bool, folder: str) -> None:
         names = ", ".join(U.printable(name) for name in got.branches[:20]) + (
             f" and {len(got.branches) - 20} more" if len(got.branches) > 20 else "")
         click.echo(f"{len(got.branches)} branch(es) of {U.printable(got.url)} with {got.commits} commit(s) the "
-                   f"folder does not have: {names}\nWritten: {got.path}\n"
+                   f"folder does not have: {names}")
+        if complete:
+            sys.exit(_fetch_complete(folder, "", ""))
+        click.echo(f"Written: {got.path}\n"
                    "In the box, in the top folder of the repository:\n"
                    f"    git fetch {U.BUNDLE} '+refs/remotes/origin/*:refs/remotes/origin/*' && rm {U.BUNDLE}\n"
                    "(That brings them in as origin/NAME; then merge what you need, for example: "
@@ -1089,14 +1098,54 @@ def fetch_command(branch: Optional[str], every: bool, folder: str) -> None:
     ref = f"refs/remotes/origin/{got.branch}"
     click.echo(f"{where}: {got.commits} commit(s) "
                + (f"the folder's {got.branch} does not have." if got.have else
-                  f"(the folder has no branch {got.branch}, so all of its history).")
-               + f"\nWritten: {got.path}\n"
+                  f"(the folder has no branch {got.branch}, so all of its history)."))
+    if complete:
+        sys.exit(_fetch_complete(folder, got.branch, got.remote_tip))
+    click.echo(f"Written: {got.path}\n"
                "In the box, in the top folder of the repository:\n"
                f"    git fetch {U.BUNDLE} +{ref}:{ref} && "
                + (f"git merge origin/{got.branch}" if got.have else f"git checkout -b {got.branch} origin/{got.branch}")
                + f" && rm {U.BUNDLE}\n"
                f"(The first part brings the commits in as origin/{got.branch}; merge, or rebase, as you would "
                "after a fetch.)")
+
+
+def _fetch_complete(folder: str, branch: str, tip: str) -> int:
+    """Bring the file `walls fetch` wrote into the repository of *folder*, with git in a box; git's exit code."""
+    from . import complete as F
+    from . import push as U
+
+    key = C.folder_key(folder)
+    cfg = _cfg(key)
+    again = (f"The file {os.path.join(key, U.BUNDLE)} was written, and may still be there. 'walls fetch' without "
+             "--complete prints the commands to run in a box yourself.")
+    try:
+        if F.needs_job(cfg):
+            click.echo("This host starts no box with a process list of its own, so git runs in a short Slurm job.")
+            rc = F.in_job(key, branch, tip)
+        else:
+            rc = F.in_box(cfg, key, U.BUNDLE, branch, tip, _git_identity(cfg, Path(key)).text)
+    except (LaunchError, hostenv.HostProgramError) as exc:
+        _fail(f"{exc}\n{again}")
+    if rc != 0 and os.path.lexists(os.path.join(key, U.BUNDLE)):
+        click.echo(again, err=True)
+    return rc
+
+
+@walls.command("fetch-complete", hidden=True)
+@click.option("--folder", required=True)
+@click.option("--branch", default="")
+@click.option("--tip", default="")
+def fetch_complete_command(folder: str, branch: str, tip: str) -> None:
+    """Finish 'walls fetch --complete' in a Slurm job (the job itself calls this)."""
+    from . import complete as F
+    from . import push as U
+
+    cfg = _cfg(folder)
+    try:
+        sys.exit(F.in_box(cfg, folder, U.BUNDLE, branch, tip, _git_identity(cfg, Path(folder)).text))
+    except LaunchError as exc:
+        _fail(str(exc))
 
 
 def _push_setup(make: Callable[[bool], Path], yes: bool) -> Path:
@@ -1691,7 +1740,7 @@ def _install_claude(cfg: C.Config, net: Optional[Dict[str, str]] = None) -> int:
 
 @walls.group()
 def claude() -> None:
-    """Install or update Claude Code for the current folder."""
+    """Install or update Claude Code, or prepare a cloned folder."""
 
 
 _WITH_NETWORK_OPTION = click.option(
@@ -1890,6 +1939,118 @@ def claude_update(private_pid: Optional[bool], with_network: bool) -> None:
         sys.exit(_told_what_was_refused(lambda: P.update_claude(cfg, **net), bool(net), "walls claude update", cfg))
     except LaunchError as exc:
         _fail_box(exc, "walls claude update")
+
+
+@claude.command("prepare")
+@click.option("--once", is_flag=True, help="Ask only what was not asked in this folder before, and say nothing else.")
+def claude_prepare(once: bool) -> None:
+    """Offer what a cloned repository needs, before Claude starts.
+
+    In the top folder of a repository that was cloned, walls asks whether to
+    set up 'walls push' and 'walls fetch' for it, and, for a repository on
+    GitHub, whether boxes of this folder may read it there with your login.
+    Nothing is changed without a yes.
+
+    The shell function 'claude' runs this with --once before it starts a
+    box. Run it yourself to be asked again.
+    """
+    from . import cloned as CL
+    from . import push as U
+
+    if os.environ.get("WALLS_BOX") or not _at_terminal():
+        if not once:
+            _fail("this asks questions: run it at a terminal, outside a box")
+        return
+    here = C.folder_key(os.getcwd())
+    open_ = [what for what in ("push", "github") if not (once and CL.was_asked(here, what))]
+    if not open_:
+        return
+    try:
+        address = CL.origin(here)
+    except U.PushError as exc:
+        if not once:
+            _fail(str(exc))
+        return
+    if address is None:
+        if not once:
+            click.echo("Nothing to offer: this is not the top folder of a clone with an address walls can use.")
+        return
+    walled_before = W.writable_place(here, _cfg(here)) is not None
+    asked = [_offer_push(here, address, walled_before) if "push" in open_ else False,
+             _offer_github(here, address, walled_before) if "github" in open_ else False]
+    if not once and not any(asked):
+        click.echo("Nothing to offer: this folder has what a clone needs.")
+
+
+def _from_a_box(walled_before: bool) -> str:
+    """What to say about an address that a box could have written."""
+    return (" A box could write this folder before, and so this address: check that it is the repository you mean."
+            if walled_before else "")
+
+
+def _offer_push(folder: str, address: str, walled_before: bool) -> bool:
+    """Ask whether to set up `walls push` for *address*, and do it; whether there was something to ask."""
+    from . import cloned as CL
+    from . import push as U
+
+    if U.is_set_up(folder):
+        return False
+    click.echo(f"\nThis folder is a clone of {address}.{_from_a_box(walled_before)}\n"
+               "walls can set up 'walls push' and 'walls fetch' for it. You run them outside the box; they use your "
+               "own keys, which no box gets.")
+    if click.confirm("Set them up with this address?", default=not walled_before):
+        try:
+            U.check_git()
+            U.setup(folder, address)
+        except U.PushError as exc:              # asked again at the next start
+            click.echo(f"Not set up: {exc}\nTo do it later: walls push --setup {address}", err=True)
+            return True
+        click.echo("Set up. To push: walls push BRANCH. To get what others pushed: walls fetch --complete")
+    else:
+        click.echo("Not set up. To do it later: walls push --setup URL")
+    CL.note_asked(folder, "push")
+    return True
+
+
+def _offer_github(folder: str, address: str, walled_before: bool) -> bool:
+    """Ask whether boxes of *folder* may read its repository on GitHub, and set it; whether there was something to ask."""
+    from . import cloned as CL
+    from . import ghread
+    from . import menu as M
+
+    repo = CL.on_github(address)
+    change = CL.reading(_load_raw(), folder, repo) if repo else None
+    if change is None:
+        return False
+    if change.why_not:
+        click.echo(_shown(f"\nBoxes of this folder cannot be let read {repo} on GitHub now: {change.why_not}. "
+                          "See 'walls permissions', the screen GitHub."))
+        CL.note_asked(folder, "github")
+        return True
+    after = C.effective_after(_load_raw(), change.edit(folder), folder)
+    click.echo(_shown(f"\nwalls can let the boxes of this folder read {repo} on GitHub.{_from_a_box(walled_before)}"))
+    for line in M._github_brings(after, True):
+        click.echo("  " + line)
+    if not click.confirm("Let them read it?", default=False):
+        click.echo("Not changed. To do it later: walls claude prepare")
+        CL.note_asked(folder, "github")
+        return True
+    login = ""
+    if change.needs_login:
+        login = click.prompt("Your GitHub user name, as gh is logged in here (kept for all folders)").strip()
+        try:
+            ghread.check_login(login)
+        except ValueError as exc:
+            login = ""
+            click.echo(f"{exc}.", err=True)
+        if not login:
+            click.echo("Not changed.")
+            return True
+    _edit(lambda raw, _folder: change.edit(folder, login)(raw), folder)
+    CL.note_asked(folder, "github")
+    click.echo(_shown(f"Boxes started in this folder from now on read {', '.join(change.values['github.repos'])} on "
+                      "GitHub. To take it back: walls permissions, the screen GitHub."))
+    return True
 
 
 # --------------------------------------------------------------------------

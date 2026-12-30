@@ -14,6 +14,10 @@ from walls import shellalias as A
 from walls.cli import walls
 
 
+#: In a stand-in for a program: 'walls claude prepare' has nothing to ask, or, with STOPPED, was stopped with Ctrl-C.
+PREPARED = '[ "$1 $2" = "claude prepare" ] && { [ "$*" = "claude prepare --once" ] && exit ${STOPPED:-0}; exit 9; }\n'
+
+
 @pytest.fixture
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A home of the test's own on a host with Slurm, with bash as the shell."""
@@ -55,7 +59,7 @@ def test_the_function_knows_where_it_is_run(home: Path, tmp_path: Path) -> None:
     bin = tmp_path / "bin"
     bin.mkdir()
     for name in ("srun", "walls", "claude"):
-        (bin / name).write_text(f'#!/bin/sh\necho {name} "$@"\n')
+        (bin / name).write_text(f'#!/bin/sh\n{PREPARED}echo {name} "$@"\n')
         (bin / name).chmod(0o755)
 
     def typed(**env: str) -> str:
@@ -67,6 +71,7 @@ def test_the_function_knows_where_it_is_run(home: Path, tmp_path: Path) -> None:
     assert front.startswith("srun -t 08:00:00 --mem-per-cpu 4g -A proj-1 -J claude-tmp-20")
     assert front.endswith("--pty walls run -- claude --continue a b")
     assert typed(SLURM_JOB_ID="7") == "walls run -- claude --continue a b"            # in a job: a box, no second job
+    assert typed(STOPPED="1") == typed(STOPPED="1", SLURM_JOB_ID="7") == ""            # stopped at a question: no box
     assert typed(WALLS_BOX="1", SLURM_JOB_ID="7") == "claude --continue a b"      # in a box: the box's own
 
 
@@ -86,7 +91,7 @@ def test_options_for_srun_stand_before_two_dashes(home: Path, tmp_path: Path, ty
     bin = tmp_path / "bin"
     bin.mkdir()
     for name in ("srun", "walls", "claude"):
-        (bin / name).write_text(f"#!/bin/bash\nprintf %s {name}; printf '|%s' \"$@\"\n")
+        (bin / name).write_text(f"#!/bin/bash\n{PREPARED}printf %s {name}; printf '|%s' \"$@\"\n")
         (bin / name).chmod(0o755)
 
     def run(**env: str) -> subprocess.CompletedProcess:
