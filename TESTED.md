@@ -1905,3 +1905,39 @@ compute node (5 of 5 each), and `pathparents.py` holds. Outside walls
 `pypi.org` gave no answer within 20 seconds, three times of three on the
 front end and three of three on a compute node, and `ftp.ebi.ac.uk` answered
 once of three: both are the site's network or the hosts, not the relay.
+
+## 2026-12-29: logs and artifacts of Actions; `walls fetch`, `moved` and `prune` against GitHub
+
+By Claude in a real box on a compute node (walls 0.6.2, GitHub with `list`).
+All of these came through the relay:
+
+- `gh run view --job ID --log` and `gh api .../actions/jobs/ID/logs` (244
+  lines each), `gh run view RUN --log` (2146 lines), `--log-failed`, and
+  `gh api .../actions/runs/ID/logs` (a sound zip file).
+- `gh run download` of a 1.1 MB artifact (3 s) and a 28.7 MB one (5 s). The
+  same two as zip files through `gh api`: both have GitHub's sha256.
+
+In the same box, walls from the source tree with a `WALLS_HOME` of its own
+and a clone of this repository set back five commits: `walls push --setup`
+with the https address, `walls fetch --all` (2 branches, 91 commits, 3 MB)
+and `walls fetch` (6 commits) with the printed git lines; `walls moved`
+carried the push clone over; `walls prune DIR --yes` deleted that clone
+(36 MB) and left the other folder's entry. No box home was involved, and
+none of it ran on the host.
+
+## 2026-12-30: `walls fetch`, `moved`, `prune` and the function `claude` by hand
+
+By the user on the front end, in throwaway folders, with a list of commands;
+the report was that all of it works, the output was not kept.
+
+- `walls push --setup` with the ssh address of this repository, `walls fetch
+  --all` and `walls fetch`, and the printed git lines run in a box.
+- Claude Code installed and used in a folder, the folder renamed, `walls
+  moved`, then `walls push` (shows the address) and `claude --continue`.
+- The shell function `claude`: as a job, as a job with `-t` before `--`, and
+  in an interactive job.
+- `walls prune DIR` deleted what was kept for the folder after it was gone.
+
+Found: `walls home list` was slow with large homes. It asked for the size of
+every file, over NFS (one box home had 56,000 files). It shows sizes only
+with `--size` now.

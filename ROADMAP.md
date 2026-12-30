@@ -35,7 +35,7 @@ After 0.6.0 only fixes go in until 1.0.
 ## 3. Checks on the real cluster (0.6.x)
 
 - [x] Run the scripts in `test/cluster` again: they have not been run since `walls run` became required. (Done 2026-12-29: `ownhome.py`, `sharedpid.py`, `setupnet.py`, `images.py`, and the others with `all.sh`, but for five that look at the cluster and not at walls.)
-- [ ] Try what has unit tests only: logs and artifacts of GitHub Actions; `walls fetch` from GitHub; `walls moved`, then `claude --continue`; `walls prune` deleting something; the shell function `claude`.
+- [x] Try what has unit tests only: logs and artifacts of GitHub Actions; `walls fetch` from GitHub; `walls moved`, then `claude --continue`; `walls prune` deleting something; the shell function `claude`. (Done 2026-12-30.)
 - [ ] A fresh security review of `relay.py`, `ghread.py`, `broker.py` and `push.py`.
 - [ ] A colleague installs walls with nothing but the documentation, while someone watches.
 - [x] `walls doctor` has a better name, `walls check`, and output that is easier to read.
