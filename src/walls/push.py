@@ -58,6 +58,9 @@ TAG_LINES_SHOWN = 20
 #: How much of a submodule's ``.git`` file is read.
 GITFILE_READ = 4096
 
+#: How many folders of objects, naming each other in their ``alternates``, are looked at.
+MAX_ALTERNATES = 50
+
 _GIT_ENV_DROPPED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
                     "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_COMMON_DIR",
                     "GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_COUNT",
@@ -332,11 +335,13 @@ def check_repository(key: str) -> None:
     """Refuse a walled repository whose ``.git`` leads out of the walled folder.
 
     A box writes ``.git``.  git, fetching from it, would follow a ``.git``
-    that is a file or a link, a ``commondir``, the alternates list and links
-    in place of ``objects`` or ``refs`` to wherever they point: to another
+    that is a file or a link, a ``commondir``, the alternates lists, a
+    ``refStorage`` with an address, and links in place of ``objects`` or
+    ``refs`` or of anything in them to wherever they point: to another
     repository of the user's, whose commits would then be offered for
     pushing.  So ``.git`` must be a real folder with its parts inside the
-    walled folder.  A linked worktree (``.git`` is a file) is refused; push
+    walled folder.  A box that runs meanwhile could still change ``.git``
+    between this and the fetch.  A linked worktree (``.git`` is a file) is refused; push
     from the repository it belongs to.
 
     Raises
@@ -371,19 +376,90 @@ def _check_git_dir(git_dir: str, key: str) -> None:
     if os.path.lexists(os.path.join(git_dir, "commondir")):
         raise PushError(f"{git_dir} has a 'commondir' file: it takes its objects and branches from another "
                         "repository. walls push does not follow it.")
-    alternates = os.path.join(git_dir, "objects", "info", "alternates")
+    _check_ref_storage(os.path.join(git_dir, "config"))
+    for name in ("refs", "reftable"):
+        _refuse_links(os.path.join(git_dir, name), key)
+    _check_objects(os.path.join(git_dir, "objects"), key, set())
+
+
+#: The setting that says how branches are kept.  Git reads it from ``.git/config`` itself only, not from a
+#: file that one includes; a newer git takes an address in it, of a folder anywhere.
+_REF_STORAGE = re.compile(r"refstorage\s*=", re.IGNORECASE)
+_REF_STORAGE_PLAIN = re.compile(r"refstorage[ \t]*=[ \t]*(\"?)(files|reftable)\1[ \t]*(?:[#;][^\n]*)?\r?(?:\n|\Z)",
+                                re.IGNORECASE)
+
+
+def _check_ref_storage(config: str) -> None:
+    """Refuse a git *config* file whose ``extensions.refStorage`` is more than the name of a format."""
+    try:
+        with open(config, encoding="utf-8", errors="surrogateescape", newline="") as fh:
+            text = fh.read()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise PushError(f"{config} cannot be read ({exc.strerror})") from exc
+    for found in _REF_STORAGE.finditer(text):
+        if not _REF_STORAGE_PLAIN.match(text, found.start()):
+            raise PushError(f"{config} has a refStorage that is not just 'files' or 'reftable': it can name a "
+                            "folder of another repository. walls push does not follow it.")
+
+
+def _refuse_links(folder: str, key: str) -> None:
+    """Refuse links anywhere in *folder*, a part of a git folder in the walled folder *key*.
+
+    Git makes none there.  *folder* itself may be a link that stays inside *key*.
+    """
+    if not os.path.lexists(folder):
+        return
+    if not _within(os.path.realpath(folder), key):
+        raise PushError(f"{folder} leads out of the walled folder (to {printable(os.path.realpath(folder))}); "
+                        "walls push does not follow it")
+    todo = [os.path.realpath(folder)]
+    while todo:
+        here = todo.pop()
+        try:
+            with os.scandir(here) as entries:
+                for entry in entries:
+                    if entry.is_symlink():
+                        raise PushError(f"{printable(entry.path)} is a link. Git makes no links there, and this one "
+                                        "could lead to another repository; walls push does not follow it")
+                    if entry.is_dir(follow_symlinks=False):
+                        todo.append(entry.path)
+        except NotADirectoryError:
+            continue
+        except OSError as exc:
+            raise PushError(f"{printable(here)} cannot be read ({exc.strerror})") from exc
+
+
+def _check_objects(objects: str, key: str, seen: set) -> None:
+    """Refuse a folder of git objects that takes some from outside the walled folder *key*.
+
+    An ``alternates`` file names other such folders, and git follows theirs
+    in turn: each is looked at like the first.  *seen* holds the folders
+    that were.
+    """
+    real = os.path.realpath(objects)
+    if real in seen:
+        return
+    seen.add(real)
+    if len(seen) > MAX_ALTERNATES:
+        raise PushError(f"{objects} is one of more than {MAX_ALTERNATES} folders of objects that name each other; "
+                        "walls push does not follow them")
+    _refuse_links(objects, key)
+    alternates = os.path.join(objects, "info", "alternates")
     if os.path.lexists(alternates):
         try:
-            with open(alternates, encoding="utf-8", errors="surrogateescape") as fh:
-                lines = [line.strip() for line in fh.read(1 << 20).splitlines() if line.strip()]
+            with open(alternates, encoding="utf-8", errors="surrogateescape", newline="") as fh:
+                lines = [line for line in fh.read().split("\n") if line]      # as git splits it, nothing stripped
         except OSError as exc:
             raise PushError(f"{alternates} cannot be read ({exc.strerror})") from exc
         for line in lines:
-            target = line if os.path.isabs(line) else os.path.join(git_dir, "objects", line)
-            if line.startswith(("#", '"')) or not inside(target):
+            target = line if os.path.isabs(line) else os.path.join(objects, line)
+            if line.startswith(("#", '"')) or "\0" in line or not _within(os.path.realpath(target), key):
                 raise PushError(f"{alternates} names objects outside the walled folder "
                                 f"({printable(line[:200])}); walls push does not use them. Run 'git repack -a -d' "
                                 "in the repository and remove the file.")
+            _check_objects(target, key, seen)
 
 
 def check_submodule_path(path: str) -> str:

@@ -4,6 +4,9 @@ Written by hand: add the notes of a change here with the change.
 
 ## Unreleased
 
+- **Security: `walls push` could be led into another repository of yours.** A box can write `.git` in its folder, and the check that nothing in it leads out of the folder missed some ways: links deeper in `.git/objects` and `.git/refs`, a link in place of `.git/reftable`, an `alternates` file that leads to a second one, and a `refStorage` setting with an address. `walls push` would then have offered commits of the other repository, in the list it shows before it asks. All of these are refused now, for submodules and for `walls fetch` too.
+- **Read-only GitHub: pages of a repository that can hold secrets are refused** (webhooks and secret scanning), and the token to clone with that GitHub puts into some answers does not reach the box.
+- **Slurm in a box goes on after the machine ran out of file descriptors for a moment.** Until now the box had no Slurm access from then on.
 - **`walls check` warns when Claude Code is not installed for a folder, and no longer fails.** A box starts without it, and the first start of `claude` in the folder offers to install it. The command's help says what the exit code is: 1 when a check says FAIL, otherwise 0.
 - **`walls home list` answers at once.** It no longer shows how large each box home is, which took a question to the file server for every file in it. `walls home list --size` still does. The folders stand in a column of their own, one that is gone is marked "(folder missing)", and the lines below the list say what to do about it.
 

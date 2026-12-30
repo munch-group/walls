@@ -816,3 +816,58 @@ def test_a_log_that_cannot_be_had_says_why(pki) -> None:
         assert out.startswith(b"HTTP/1.1 " + status) and said in out and b"sig=" not in out
         assert STORE.encode() in out or said == b"redirected too often"
         assert len(fake.hosts) <= 1 + G.MAX_STORE_HOPS
+
+
+@pytest.mark.parametrize("page", ["hooks", "hooks/12", "hooks/12/deliveries/3", "h%6Foks", "Hooks", "hooks.json",
+                                  "secret-scanning/alerts", "secret%2Dscanning/alerts/1"])
+def test_pages_that_can_hold_secrets_are_refused(page: str) -> None:
+    path, query = G.check_target(f"/repos/alice/x/{page}")
+    with pytest.raises(G.Refusal, match="can hold secrets"):
+        G.decide("api.github.com", "GET", path, query, OWN)
+
+
+def test_a_repository_or_a_page_with_a_name_like_those_is_read() -> None:
+    for path in ("/repos/alice/hooks", "/repos/alice/hooks/issues", "/repos/alice/x/contents/hooks",
+                 "/repos/alice/x/hooks-are-fine"):
+        assert G.decide("api.github.com", "GET", path, "", OWN).token
+
+
+CLONE = b'{"id": 1, "temp_clone_token": "ABCDEFSECRET", "name": "x", "parent": {"temp_clone_token":"OTHERSECRET"}}'
+CLEAN = CLONE.replace(b"ABCDEFSECRET", b"x" * 12).replace(b"OTHERSECRET", b"x" * 11)
+
+
+def test_a_token_to_clone_with_is_written_over_wherever_the_pieces_end() -> None:
+    long = b" " * 5000 + CLONE + b" " * 5000 + CLONE
+    for cut in range(1, len(CLONE)):
+        assert b"".join(G.without_clone_token([CLONE[:cut], CLONE[cut:]])) == CLEAN
+    assert b"".join(G.without_clone_token(long[i:i + 7] for i in range(0, len(long), 7))) == \
+        b" " * 5000 + CLEAN + b" " * 5000 + CLEAN
+    untouched = b'{"temp_clone_token": null, "body": "\\"temp_clone_token\\": \\"text\\"", "temp_clone_token": ""}'
+    assert b"".join(G.without_clone_token([untouched])) == untouched
+
+
+def test_the_api_s_answer_reaches_the_box_without_it(pki) -> None:
+    session = Session(pki, OWN)
+    chunked = b"".join(b"%x\r\n%s\r\n" % (len(p), p) for p in (CLONE[:40], CLONE[40:])) + b"0\r\n\r\n"
+    for head_line, body, sent in ((b"Content-Length: %d" % len(CLONE), CLONE, CLEAN),
+                                  (b"Transfer-Encoding: chunked", chunked, b"%x\r\n%s\r\n0\r\n\r\n" % (len(CLEAN), CLEAN)),
+                                  (b"X-Nothing: said", CLONE, CLEAN)):
+        out = session.ask("api.github.com", "/repos/alice/x", b"HTTP/1.1 200 OK\r\n" + head_line + b"\r\n\r\n" + body,
+                          more="Accept-Encoding: gzip\r\nRange: bytes=30-60\r\n")
+        assert out.split(b"\r\n\r\n", 1)[1] == sent and b"SECRET" not in out
+        asked = session.fake.seen[-1].lower()
+        assert b"accept-encoding: identity\r\n" in asked and b"range:" not in asked
+    out = session.ask("api.github.com", "/repos/alice/x",
+                      b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 4\r\n\r\nABCD")
+    assert out.startswith(b"HTTP/1.1 502") and b"ABCD" not in out
+    # a file of the repository comes as it is, also in part
+    text = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(CLONE) + CLONE
+    assert session.ask("api.github.com", "/repos/alice/x/contents/a.json", text,
+                       more="Range: bytes=0-9\r\n").endswith(CLONE)
+    assert b"range: bytes=0-9" in session.fake.seen[-1].lower()
+
+
+def test_graphql_does_not_give_it_either() -> None:
+    query = json.dumps({"query": '{repository(owner:"a",name:"b"){t:tempCloneToken}}'}).encode()
+    with pytest.raises(G.Refusal, match="it is a login"):
+        G.check_graphql(query)

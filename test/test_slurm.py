@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import errno
 import json
 import os
 import pathlib
@@ -3428,3 +3429,44 @@ def test_the_relay_s_proxy_variables_are_not_handed_to_a_job(broker):
     broker.handle("sbatch", "/proj", ["--parsable", "--wrap", "true"], [("https_proxy", "http://mine:8080")], lambda q: SCRIPT)
     assert "http://mine:8080" in (folders(broker)[-1] / "env").read_text()
 
+
+
+def test_the_broker_goes_on_after_accept_failed_for_a_moment(broker, monkeypatch):
+    """Out of file descriptors, then out of threads, then an error that does not pass."""
+    waited, served = [], []
+    monkeypatch.setattr(B.time, "sleep", waited.append)
+
+    class Conn:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    conns = [Conn(), Conn()]
+    steps = [OSError(errno.EMFILE, "x"), OSError(errno.ECONNABORTED, "x"), conns[0], conns[1], OSError(errno.EBADF, "x")]
+
+    class Sock:
+        def accept(self):
+            step = steps.pop(0)
+            if isinstance(step, OSError):
+                raise step
+            return step, None
+
+        def close(self):
+            pass
+
+    class Thread:
+        def __init__(self, target, args, daemon):
+            self.args = args
+
+        def start(self):
+            if self.args[0] is conns[0]:
+                raise RuntimeError("can't start new thread")
+            served.append(self.args[0])
+
+    monkeypatch.setattr(B.threading, "Thread", Thread)
+    broker._sock = Sock()
+    broker._accept()
+    assert steps == [] and waited == [0.2, 0.2] and served == [conns[1]]
+    assert conns[0].closed and not conns[1].closed
+    assert sum(broker._slots.acquire(blocking=False) for _ in range(B.MAX_CONNECTIONS)) == B.MAX_CONNECTIONS - 1

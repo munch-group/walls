@@ -18,7 +18,9 @@ What the rules let through only reads:
 - ``release-assets.githubusercontent.com``: its addresses name no
   repository, so only those GitHub redirected this box to are passed on;
 - ``api.github.com``: ``GET``/``HEAD`` under ``/repos/OWNER/REPO``, a few
-  paths about the login itself, and GraphQL documents that contain neither
+  paths about the login itself, but not a repository's webhooks and the
+  secrets GitHub found in it, and without the token to clone with that
+  GitHub can put into its answers; and GraphQL documents that contain neither
   ``mutation`` nor ``subscription`` (GraphQL and the login's own paths not
   with ``public``: GitHub answers them to a login only).  The logs and
   artifacts of Actions are kept on storage hosts GitHub redirects to: the
@@ -50,7 +52,8 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
+from urllib.parse import unquote
 
 #: The hosts the relay reads requests of, instead of tunnelling them.
 RAW = "raw.githubusercontent.com"
@@ -572,11 +575,19 @@ def decide(host: str, method: str, path: str, query: str, scope: Scope) -> Decis
             raise Refusal(f"{method} on api.github.com is not passed on: only reading is")
         if path in ("/", "/user", "/rate_limit", "/meta"):
             return Decision(scope.mode != "public")
+        secret = _SECRET_PAGES.match(unquote(path))
+        if secret:
+            raise Refusal(f"/repos/OWNER/REPO/{secret[1].lower()} is not passed on: it can hold secrets")
         m = re.fullmatch(rf"/repos/({_OWNER})/({_REPO})(?:/[^?]*)?", path)
         if m:
             return Decision(repo(*m.groups()))
         raise Refusal("on api.github.com only /repos/OWNER/REPO and a few paths about the login are passed on")
     raise Refusal("not a host walls reads for GitHub")
+
+
+#: Pages of a repository on the API that can hold secrets: the addresses its webhooks call and what was
+#: sent there, and the keys and passwords GitHub found in it.
+_SECRET_PAGES = re.compile(r"/repos/[^/]+/[^/]+/(hooks|secret-scanning)(?![a-z0-9_-])", re.IGNORECASE)
 
 
 def _no_duplicates(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
@@ -627,7 +638,7 @@ def check_graphql(body: bytes) -> bytes:
     and ``operationName``.  A query that contains ``mutation`` or
     ``subscription`` anywhere is refused: those words are how GraphQL names
     an operation that changes something, and they cannot be written another
-    way.  What is sent onward is the parsed object written out again, so
+    way.  So is one with `CLONE_TOKEN_FIELD`.  What is sent onward is the parsed object written out again, so
     GitHub reads exactly what was checked here.
 
     Raises
@@ -656,10 +667,38 @@ def check_graphql(body: bytes) -> bytes:
     _check_strings(obj)
     if "mutation" in query or "subscription" in query:
         raise Refusal("GraphQL mutations and subscriptions are not passed on: only reading is")
+    if CLONE_TOKEN_FIELD in query:
+        raise Refusal(f"{CLONE_TOKEN_FIELD} is not passed on: it is a login")
     try:
         return json.dumps(obj, ensure_ascii=True, allow_nan=False, separators=(",", ":")).encode("ascii")
     except (ValueError, RecursionError):
         raise Refusal("the GraphQL request cannot be written out again") from None
+
+
+#: The field of a repository in which GitHub gives a token to clone it with, in GraphQL.
+CLONE_TOKEN_FIELD = "tempCloneToken"
+#: The same in the JSON of the API, up to its value, and the value.
+_CLONE_TOKEN = re.compile(rb'("temp_clone_token"\s*:\s*")([^"]+)')
+#: Bytes held back while an answer is searched: more than the field and a token are long.
+_HELD_BACK = 4096
+#: Answers of the API that are a file of the repository and not GitHub's own words about it.
+_FILE_PAGES = re.compile(rf"/repos/{_OWNER}/{_REPO}/(?:contents|readme|git/blobs)(?:/|\Z)")
+
+
+def without_clone_token(pieces: Iterable[bytes]) -> Iterator[bytes]:
+    """The JSON of an answer with the value of each ``temp_clone_token`` written over with ``x``.
+
+    The length stays what it was.  The end of what has come is held back,
+    so that a token that comes in two pieces is found too.
+    """
+    held = b""
+    for piece in pieces:
+        held = _CLONE_TOKEN.sub(lambda m: m[1] + b"x" * len(m[2]), held + piece)
+        if len(held) > _HELD_BACK:
+            yield held[:-_HELD_BACK]
+            held = held[-_HELD_BACK:]
+    if held:
+        yield held
 
 
 # --------------------------------------------------------------------------
@@ -1066,6 +1105,12 @@ class GitHub:
             answer(tls, 403, str(exc), host)
             return
         auth = authorization(host, self.token) if decision.token else None
+        searched = (decision.token and host == "api.github.com" and path.startswith("/repos/")
+                    and not _FILE_PAGES.match(path))
+        if searched:                        # the answer is read for a token: whole, and not packed
+            req.headers["accept-encoding"] = "identity"
+            for name in ("range", "if-range"):
+                req.headers.pop(name, None)
         body: Optional[bytes] = None
         try:
             if decision.body in ("small", "graphql"):
@@ -1096,7 +1141,7 @@ class GitHub:
                 else:
                     for piece in reader.exactly(length or 0):
                         _send_all(up, piece)
-            self._response(up, tls, host, path, decision.token, req.method)
+            self._response(up, tls, host, path, decision.token, req.method, searched)
         except Refusal as exc:
             self.note(f"{host}:443", 403, f"{path[:200]}: {exc}")
         finally:
@@ -1187,8 +1232,11 @@ class GitHub:
             _send_all(tls, data)
 
     def _response(self, up: ssl.SSLSocket, tls: ssl.SSLSocket, host: str, path: str, token: bool,
-                  method: str) -> None:
-        """Pass GitHub's answer back, streamed, with its header rewritten."""
+                  method: str, searched: bool = False) -> None:
+        """Pass GitHub's answer back, streamed, with its header rewritten.
+
+        With *searched* a token to clone with is taken out of it (`without_clone_token`).
+        """
         reader = Reader(up)
         head = self._head(reader)
         if head is None:
@@ -1209,7 +1257,55 @@ class GitHub:
             self.note(f"{host}:443", own[0], f"{path[:200]}: {own[1]}")
             answer(tls, own[0], own[1], host)
             return
+        if searched and method != "HEAD" and got and got[1].startswith(b"2") and got[1] != b"204":
+            self._searched(reader, tls, host, path, head)
+            return
         self._stream(reader, tls, head)
+
+    def _searched(self, reader: Reader, tls: ssl.SSLSocket, host: str, path: str, head: bytes) -> None:
+        """Pass an answer of the API on without a token to clone with; one that cannot be read is not passed on."""
+        fields = {name.strip().lower(): value.strip().lower() for name, _, value in
+                  (line.partition(b":") for line in head.split(b"\r\n")[1:])}
+        coding, length = fields.get(b"transfer-encoding"), fields.get(b"content-length")
+        if fields.get(b"content-encoding", b"identity") != b"identity" or coding not in (None, b"chunked") or (
+                length is not None and not re.fullmatch(rb"[0-9]{1,15}", length)):
+            reason = "GitHub's answer came in a form walls does not read"
+            self.note(f"{host}:443", 502, f"{path[:200]}: {reason}")
+            answer(tls, 502, reason, host)
+            return
+        _send_all(tls, rewrite_response_header(head))
+        if coding:
+            for piece in without_clone_token(self._chunked(reader)):
+                _send_all(tls, b"%x\r\n%s\r\n" % (len(piece), piece))
+            _send_all(tls, b"0\r\n\r\n")
+        else:
+            for piece in without_clone_token(reader.exactly(int(length)) if length else self._rest(reader)):
+                _send_all(tls, piece)
+
+    @staticmethod
+    def _chunked(reader: Reader) -> Iterator[bytes]:
+        """The data of GitHub's chunked answer, of any length; extensions and trailers are passed over."""
+        while True:
+            size_line = reader.line(4096).split(b";")[0].strip()
+            if not re.fullmatch(rb"[0-9a-fA-F]{1,12}", size_line):
+                raise ConnectionError("a chunk size cannot be read")
+            size = int(size_line, 16)
+            if size == 0:
+                return
+            yield from reader.exactly(size)
+            reader.line(4096)
+
+    @staticmethod
+    def _rest(reader: Reader) -> Iterator[bytes]:
+        """What comes until GitHub closes the connection."""
+        while True:
+            if reader.buf:
+                piece, reader.buf = reader.buf, b""
+                yield piece
+            try:
+                reader._more(IDLE)
+            except (ConnectionError, ssl.SSLError):
+                return
 
 
 # --------------------------------------------------------------------------
