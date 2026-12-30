@@ -2483,14 +2483,15 @@ def home_group() -> None:
 
 
 @home_group.command("list")
-def home_list() -> None:
-    """List the box homes, with the folder each belongs to and its size."""
+@click.option("--size", is_flag=True, help="Also show how large each is. Slow for homes with many files.")
+def home_list(size: bool) -> None:
+    """List the box homes, with the folder each belongs to."""
     seed_record()
     homes = _homes()
     if not homes:
         click.echo("no folder has a box home yet")
     for name, path, folder in homes:
-        click.echo(f"{_mb(_size(path)):>9}  {W.printable(name)}  "
+        click.echo((f"{_mb(_size(path)):>9}  " if size else "") + f"{W.printable(name)}  "
                    + (W.printable(folder) + ("" if os.path.isdir(folder) else "  (the folder is gone; if it was "
                                                                                "moved: walls moved OLD NEW)")
                       if folder else "(its folder is not known: moved, deleted or dropped from the record)"))

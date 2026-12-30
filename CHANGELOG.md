@@ -5,6 +5,7 @@ Written by hand: add the notes of a change here with the change.
 ## Unreleased
 
 - **`walls check` warns when Claude Code is not installed for a folder, and no longer fails.** A box starts without it, and the first start of `claude` in the folder offers to install it. The command's help says what the exit code is: 1 when a check says FAIL, otherwise 0.
+- **`walls home list` answers at once.** It no longer shows how large each box home is, which took a question to the file server for every file in it. `walls home list --size` still does.
 
 ## 0.6.2 (2026-12-29)
 

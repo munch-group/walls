@@ -177,7 +177,12 @@ def test_the_homes_are_listed_and_one_is_removed_after_a_question(env: dict, mon
     stray.mkdir()
     out = run("home", "list").output
     assert f"{homes['proj'].name}  {env['proj']}" in out and f"{homes['other'].name}  {env['other']}" in out
-    assert "gone-00000000  (its folder is not known" in out and "2 kB" in out
+    assert "gone-00000000  (its folder is not known" in out
+    with monkeypatch.context() as patch:                                    # sizes are counted only when asked for
+        patch.setattr(cli, "_size", lambda path: pytest.fail("counted the files of a home"))
+        assert run("home", "list").output == out and "kB" not in out
+    sized = run("home", "list", "--size").output
+    assert f"2 kB  {homes['proj'].name}  {env['proj']}" in sized and "0 kB  gone-00000000" in sized
     # of the current folder, asked first, default no
     out = run("home", "remove", input="\n")
     assert out.exit_code != 0 and "Delete it? [y/N]" in out.output and "nothing was deleted" in out.output

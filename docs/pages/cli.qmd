@@ -376,7 +376,7 @@ the folder wrote into their home.
 
 | Subcommand | |
 |---|---|
-| [`walls home list`](#walls-home-list) | List the box homes, with the folder each belongs to and its size. |
+| [`walls home list`](#walls-home-list) | List the box homes, with the folder each belongs to. |
 | [`walls home remove`](#walls-home-remove) | Delete the box home of a folder. |
 
 #### `walls home list` {#walls-home-list}
@@ -385,7 +385,11 @@ the folder wrote into their home.
 walls home list [OPTIONS]
 ```
 
-List the box homes, with the folder each belongs to and its size.
+List the box homes, with the folder each belongs to.
+
+| Option | |
+|---|---|
+| `--size` | Also show how large each is. Slow for homes with many files. |
 
 #### `walls home remove` {#walls-home-remove}
 
