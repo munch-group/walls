@@ -824,10 +824,10 @@ Code is installed and logged in for each folder at its first start
 there.
 
 On a host with Slurm, setup adds a shell function 'claude' to
-\~/.bashrc: typing 'claude' then starts Claude Code in a box, as a
+\~/.bashrc, or to \~/.zshrc if your shell is zsh: typing 'claude' then starts Claude Code in a box, as a
 Slurm job of its own, with 7 days and 8G. --no-alias leaves it out.
 
-Setup also adds a shell function 'git' to \~/.bashrc. A box can
+For bash, setup also adds a shell function 'git'. A box can
 write .git/config and .git/hooks of a repository in its folder, and
 git on the host runs what they name. In such a repository the
 function refuses the commands that would (pull, fetch, push, commit,
@@ -838,14 +838,14 @@ a slip and no wall: it is there in interactive bash only.
 --no-git-guard leaves it out.
 
 A program cannot change the shell it was started from: the functions
-are there in a new terminal, or after 'source \~/.bashrc'.
+are there in a new terminal, or after the command setup shows.
 
 | Option | |
 |---|---|
 | `--no-image` | Skip pulling an image. |
 | `--no-claude` | Do not say how Claude Code is installed. |
 | <code>--network [own&#124;packages&#124;all]</code> | How much of the network boxes may use: own (Claude's own service only), packages (also download Python and conda packages; a new setup has this) or all (no limits). |
-| `--alias / --no-alias` | The shell function 'claude' in \~/.bashrc, which starts Claude Code in a box as a Slurm job: write it anew, or do not add it. |
+| `--alias / --no-alias` | The shell function 'claude' in \~/.bashrc or \~/.zshrc, which starts Claude Code in a box as a Slurm job: write it anew, or do not add it. |
 | `--git-guard / --no-git-guard` | The shell function 'git' in \~/.bashrc, which in a repository a box can write refuses the git commands that would run the box's settings and hooks: write it anew, or do not add it. |
 
 ### `walls slurm` {#walls-slurm}

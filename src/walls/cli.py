@@ -1313,7 +1313,7 @@ def _at_terminal() -> bool:
 
 
 def _setup_function(name: str, flag: Optional[bool]) -> bool:
-    """Put the shell function *name*, ``claude`` or ``git``, into ``~/.bashrc``.
+    """Put the shell function *name*, ``claude`` or ``git``, into the shell's file.
 
     Lines of walls' own that are there with other content, which a person
     may have changed, are replaced only when *flag* (``--alias``,
@@ -1335,10 +1335,10 @@ def _setup_function(name: str, flag: Optional[bool]) -> bool:
             click.echo("The function 'claude' was not added: there is no srun here, so no Slurm job to start it in.")
         return False
     wanted = A.block() if name == "claude" else A.git_block()
-    path = A.rcfile()
+    path = A.rcfile(name)
     if path is None:
         click.echo("\nTo start Claude Code in a box by typing 'claude', put these lines into the file your shell "
-                   "reads when it starts (walls writes them itself only for bash):\n\n" + wanted
+                   "reads when it starts (walls writes them itself only for bash and zsh):\n\n" + wanted
                    if name == "claude" else
                    "\nThe function 'git', which refuses git commands that would run a box's settings and hooks, was "
                    "not added: it is for bash only.")
@@ -1443,7 +1443,7 @@ def _setup_network(new: bool, flag: Optional[str]) -> None:
               help="How much of the network boxes may use: own (Claude's own service only), "
                    "packages (also download Python and conda packages; a new setup has this) or all (no limits).")
 @click.option("--alias/--no-alias", "alias", default=None,
-              help="The shell function 'claude' in ~/.bashrc, which starts Claude Code in a box as a Slurm job: "
+              help="The shell function 'claude' in ~/.bashrc or ~/.zshrc, which starts Claude Code in a box as a Slurm job: "
                    "write it anew, or do not add it.")
 @click.option("--git-guard/--no-git-guard", "git_guard", default=None,
               help="The shell function 'git' in ~/.bashrc, which in a repository a box can write refuses the git "
@@ -1465,10 +1465,10 @@ def setup(no_image: bool, no_claude: bool, network: Optional[str], alias: Option
     there.
 
     On a host with Slurm, setup adds a shell function 'claude' to
-    ~/.bashrc: typing 'claude' then starts Claude Code in a box, as a
+    ~/.bashrc, or to ~/.zshrc if your shell is zsh: typing 'claude' then starts Claude Code in a box, as a
     Slurm job of its own, with 7 days and 8G. --no-alias leaves it out.
 
-    Setup also adds a shell function 'git' to ~/.bashrc. A box can
+    For bash, setup also adds a shell function 'git'. A box can
     write .git/config and .git/hooks of a repository in its folder, and
     git on the host runs what they name. In such a repository the
     function refuses the commands that would (pull, fetch, push, commit,
@@ -1479,7 +1479,7 @@ def setup(no_image: bool, no_claude: bool, network: Optional[str], alias: Option
     --no-git-guard leaves it out.
 
     A program cannot change the shell it was started from: the functions
-    are there in a new terminal, or after 'source ~/.bashrc'.
+    are there in a new terminal, or after the command setup shows.
     """
     raw = _load_raw()
     cfg = C.effective(raw)

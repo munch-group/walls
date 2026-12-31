@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 from pathlib import Path
+from typing import List
 
 import pytest
 from click.testing import CliRunner
@@ -74,6 +76,7 @@ def test_the_function_knows_where_it_is_run(home: Path, tmp_path: Path) -> None:
     assert typed(WALLS_BOX="1", SLURM_JOB_ID="7") == "claude --continue a b"      # in a box: the box's own
 
 
+@pytest.mark.parametrize("shell", [["bash", "--norc"], ["zsh", "-f"]], ids=["bash", "zsh"])
 @pytest.mark.parametrize("typed, srun, claude", [
     ("", "--mem-per-cpu|8G|{J}", ""),
     ("--continue 'a b'", "--mem-per-cpu|8G|{J}", "--continue|a b"),
@@ -85,7 +88,9 @@ def test_the_function_knows_where_it_is_run(home: Path, tmp_path: Path) -> None:
     ("'fix -- this'", "--mem-per-cpu|8G|{J}", "fix -- this"),
 ])
 def test_options_for_srun_stand_before_two_dashes(home: Path, tmp_path: Path, typed: str, srun: str,
-                                                  claude: str) -> None:
+                                                  claude: str, shell: List[str]) -> None:
+    if not shutil.which(shell[0]):
+        pytest.skip(f"no {shell[0]} here")
     (home / ".bashrc").write_text(A.block())
     bin = tmp_path / "bin"
     bin.mkdir()
@@ -94,7 +99,7 @@ def test_options_for_srun_stand_before_two_dashes(home: Path, tmp_path: Path, ty
         (bin / name).chmod(0o755)
 
     def run(**env: str) -> subprocess.CompletedProcess:
-        return subprocess.run(["bash", "--norc", "-c", f"source {home}/.bashrc; cd /tmp; claude {typed}"],
+        return subprocess.run([*shell, "-c", f"source {home}/.bashrc; cd /tmp; claude {typed}"],
                               env={"PATH": f"{bin}:/usr/bin:/bin", "HOME": str(home), **env},
                               capture_output=True, text=True)
 
@@ -141,13 +146,26 @@ def test_where_it_is_not_added(home: Path, monkeypatch) -> None:
     out = setup()
     assert "has an alias 'claude' of your own" in out.output and A.BEGIN not in rc.read_text()
     rc.unlink()
-    monkeypatch.setenv("SHELL", "/bin/zsh")                                      # another shell: shown, not written
+    monkeypatch.setenv("SHELL", "/usr/bin/fish")                                 # another shell: shown, not written
     out = setup()
     assert "claude() {" in out.output and "only for bash" in out.output and not rc.exists()
     monkeypatch.setenv("SHELL", "/bin/bash")
     monkeypatch.setattr(A, "available", lambda: False)                           # no Slurm here
     out = setup("--alias")
     assert "there is no srun here" in out.output and not rc.exists()
+
+
+def test_zsh_gets_the_function_claude_in_its_own_file(home: Path, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("SHELL", "/usr/bin/zsh")
+    monkeypatch.delenv("ZDOTDIR", raising=False)
+    monkeypatch.setattr(A, "guard_available", lambda: True)
+    out = setup()
+    rc = home / ".zshrc"
+    assert out.exit_code == 0 and rc.read_text() == A.block() and not (home / ".bashrc").exists(), out.output
+    assert f"source {rc}" in out.output and "A login does not" not in out.output and "it is for bash only" in out.output
+    monkeypatch.setenv("ZDOTDIR", str(tmp_path))
+    setup()
+    assert (tmp_path / ".zshrc").read_text() == A.block()
 
 
 def test_a_bashrc_that_is_a_link_stays_one(home: Path, tmp_path: Path) -> None:

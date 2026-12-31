@@ -1,4 +1,4 @@
-"""The shell functions that ``walls setup`` puts into ``~/.bashrc``: ``claude`` and ``git``.
+"""The shell functions that ``walls setup`` puts into the shell's file: ``claude`` and ``git``.
 
 The second one, ``git``, is a guard for the host: in a repository that a
 box can write it refuses the git commands that would run what the box
@@ -67,10 +67,22 @@ def guard_available() -> bool:
     return bool(shutil.which("git")) and not os.environ.get("WALLS_BOX")
 
 
-def rcfile() -> Optional[Path]:
-    """``~/.bashrc`` when the login shell is bash; None for another shell, whose file walls does not write."""
-    shell = os.path.basename(os.environ.get("SHELL", ""))
-    return Path.home() / ".bashrc" if shell == "bash" else None
+def shell() -> str:
+    """The name of the person's login shell, such as ``bash``."""
+    return os.path.basename(os.environ.get("SHELL", ""))
+
+
+def rcfile(name: str = "claude") -> Optional[Path]:
+    """The file the login shell reads when it starts, for the function *name*; None where walls writes none.
+
+    ``~/.bashrc`` for bash.  For zsh ``.zshrc`` in ``ZDOTDIR`` or the home
+    folder, for ``claude`` only: the lines of ``git`` are for bash.
+    """
+    if shell() == "bash":
+        return Path.home() / ".bashrc"
+    if shell() == "zsh" and name == "claude":
+        return Path(os.environ.get("ZDOTDIR") or Path.home()) / ".zshrc"
+    return None
 
 
 def login_file() -> Path:
@@ -80,7 +92,14 @@ def login_file() -> Path:
 
 
 def read_at_login() -> bool:
-    """Whether `login_file` names ``.bashrc``, which bash itself reads only in shells that are no login shells."""
+    """Whether a login shell has the functions, too.
+
+    zsh reads ``.zshrc`` in every interactive shell.  bash reads
+    ``.bashrc`` only in one that is no login shell, so there `login_file`
+    has to name it.
+    """
+    if shell() == "zsh":
+        return True
     try:
         lines = login_file().read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:

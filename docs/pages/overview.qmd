@@ -44,7 +44,7 @@ Run the one-time setup, on the front end if you are on a cluster:
 walls setup
 ```
 
-It asks nothing. It creates the `~/.walls` folder, limits the network to what Claude needs and Python and conda packages ([Network](#network)), pulls the default Linux image, and adds two functions to your `~/.bashrc`: `claude`, which starts Claude Code in a box as a Slurm job ([Claude Code](#claude-code)), and `git`, which protects you in folders a box can write ([Walled git repos](#walled-git-repos)). At the end it shows the command that makes the functions known in the terminal you are in; a new terminal has them by itself. If your shell is not bash, setup shows the lines of `claude` for you to put into your shell's file instead. Running it again changes nothing that is there already.
+It asks nothing. It creates the `~/.walls` folder, limits the network to what Claude needs and Python and conda packages ([Network](#network)), pulls the default Linux image, and adds two functions to your `~/.bashrc` (for zsh: only `claude`, to `~/.zshrc`): `claude`, which starts Claude Code in a box as a Slurm job ([Claude Code](#claude-code)), and `git`, which protects you in folders a box can write ([Walled git repos](#walled-git-repos)). At the end it shows the command that makes the functions known in the terminal you are in; a new terminal has them by itself. For another shell than bash and zsh, setup shows the lines of `claude` for you to put into your shell's file instead. Running it again changes nothing that is there already.
 
 On a cluster you can now `cd` to the folder you want to work in and type:
 
@@ -67,7 +67,7 @@ See the [CLI reference](cli.html) for all subcommands and options.
 
 ## Claude Code
 
-`walls` is made to run Claude Code safely. On a cluster, `walls setup` adds a shell function `claude` to your `~/.bashrc`, so that typing `claude` on the front end starts Claude Code in a box, as a Slurm job of its own:
+`walls` is made to run Claude Code safely. On a cluster, `walls setup` adds a shell function `claude` to your `~/.bashrc` (or `~/.zshrc`, if your shell is zsh), so that typing `claude` on the front end starts Claude Code in a box, as a Slurm job of its own:
 
 ```bash
 # >>> walls: claude in a box >>>
@@ -101,7 +101,7 @@ claude() {
 # <<< walls: claude in a box <<<
 ```
 
-The job gets 7 days, 8G for each CPU and your default Slurm account, or the one in `SLURM_ACCOUNT`. To have other values always, change them in the lines; setup keeps lines you changed. `walls setup --no-alias` leaves the function out. After that, `claude` no longer starts a Claude Code that is installed outside walls; `command claude` still does. Setup does not touch the file when it has an alias `claude` of your own (an alias is used before a function), and for another shell than bash it shows the lines and writes nothing. To be rid of the function, delete the lines between the two markers.
+The job gets 7 days, 8G for each CPU and your default Slurm account, or the one in `SLURM_ACCOUNT`. To have other values always, change them in the lines; setup keeps lines you changed. `walls setup --no-alias` leaves the function out. After that, `claude` no longer starts a Claude Code that is installed outside walls; `command claude` still does. Setup does not touch the file when it has an alias `claude` of your own (an alias is used before a function), and for another shell than bash and zsh it shows the lines and writes nothing. To be rid of the function, delete the lines between the two markers.
 
 To give the job other options, put them first, then `--`, then what is for Claude:
 
@@ -222,7 +222,7 @@ The box has the folder's mounts but no network. The branch is merged if it is th
 
 The box needs neither the network nor a login for this, so it also works for a private repository. `walls fetch` needs the push clone, so run `walls push --setup URL` once first. It does not bring the commits of submodules, and git never merges on the host: the merge is made in a box, where a conflict can be solved.
 
-So that you do not run git in a walled repository by habit, `walls setup` adds a shell function `git` to `~/.bashrc` (`--no-git-guard` leaves it out, `--git-guard` writes it anew). In a repository that lies in a place a box can write, it refuses the commands that would run the box's settings and hooks, and names the walls command to use:
+So that you do not run git in a walled repository by habit, `walls setup` adds a shell function `git` to `~/.bashrc` (for bash only) (`--no-git-guard` leaves it out, `--git-guard` writes it anew). In a repository that lies in a place a box can write, it refuses the commands that would run the box's settings and hooks, and names the walls command to use:
 
 ```
 $ git pull
