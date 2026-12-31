@@ -50,7 +50,7 @@ def report(title, ok, detail=""):
 def part_setup():
     assert not os.path.exists(fresh), f"{fresh} exists: use a fresh DIR"
     began = time.time()
-    code, out, err = walls("setup", "--yes")
+    code, out, err = walls("setup", "--no-alias", "--no-git-guard")
     image = os.path.join(fresh, "images", "ubuntu.sif")
     size = os.path.getsize(image) >> 20 if os.path.exists(image) else 0
     report(f"walls setup from nothing ({time.time() - began:.0f} s): folders, the default image ({size} MiB)",

@@ -825,17 +825,15 @@ def test_image_pull_without_arguments_pulls_ubuntu(env, fake_pull):
     assert (fake_pull / "other.sif").read_text().strip() == "docker://x"
 
 
-def test_setup_asks_to_pull_when_there_is_no_image(env, fake_pull):
-    r = CliRunner().invoke(walls, ["setup", "--no-claude"], input="n\n")
-    assert r.exit_code == 0, r.output
-    assert "No image has been pulled yet" in r.output
-    assert not (fake_pull / "ubuntu.sif").exists()
+def test_setup_pulls_the_image_without_asking_and_once(env, fake_pull):
+    r = CliRunner().invoke(walls, ["setup", "--no-claude", "--no-image"])
+    assert r.exit_code == 0 and "'walls image pull'" in r.output and not (fake_pull / "ubuntu.sif").exists()
 
-    r = CliRunner().invoke(walls, ["setup", "--no-claude"], input="y\n")
+    r = CliRunner().invoke(walls, ["setup", "--no-claude"])
     assert r.exit_code == 0, r.output
-    assert (fake_pull / "ubuntu.sif").exists()
+    assert "No image has been pulled yet" in r.output and (fake_pull / "ubuntu.sif").exists()
 
-    r = CliRunner().invoke(walls, ["setup", "--no-claude"])  # nothing left to ask
+    r = CliRunner().invoke(walls, ["setup", "--no-claude"])  # nothing left to do
     assert r.exit_code == 0, r.output
     assert "Pull" not in r.output
 
@@ -844,7 +842,7 @@ def test_setup_pull_becomes_default_when_the_configured_one_is_missing(env, fake
     raw = C.load_raw()
     C.set_value(raw, "image.default", "gone")
     C.save_raw(raw)
-    r = CliRunner().invoke(walls, ["setup", "--no-claude", "--yes"])
+    r = CliRunner().invoke(walls, ["setup", "--no-claude"])
     assert r.exit_code == 0, r.output
     assert (fake_pull / "ubuntu.sif").exists()
     assert C.load_raw()["image"]["default"] == "ubuntu"
@@ -853,16 +851,9 @@ def test_setup_pull_becomes_default_when_the_configured_one_is_missing(env, fake
 def test_setup_with_another_image_but_no_default(env, fake_pull):
     fake_pull.mkdir(parents=True)
     (fake_pull / "mine.sif").write_text("sif")
-    # declined: no pull
-    r = CliRunner().invoke(walls, ["setup"], input="n\n")
+    r = CliRunner().invoke(walls, ["setup", "--no-claude"])
     assert r.exit_code == 0, r.output
     assert "images you have: mine" in r.output
-    assert not (fake_pull / "ubuntu.sif").exists()
-    assert "walls image use" in r.output
-    assert "Install Claude Code" not in r.output
-
-    r = CliRunner().invoke(walls, ["setup", "--no-claude"], input="y\n")
-    assert r.exit_code == 0, r.output
     assert (fake_pull / "ubuntu.sif").exists()
 
 
@@ -872,7 +863,7 @@ def test_setup_does_not_pull_when_the_default_points_elsewhere(env, fake_pull):
     raw = C.load_raw()
     C.set_value(raw, "image.default", "gone")
     C.save_raw(raw)
-    r = CliRunner().invoke(walls, ["setup", "--no-claude", "--yes"])
+    r = CliRunner().invoke(walls, ["setup", "--no-claude"])
     assert r.exit_code == 0, r.output
     assert "Pull" not in r.output and "walls image use" in r.output
 

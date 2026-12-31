@@ -1,4 +1,4 @@
-"""The shell functions that ``walls setup`` offers to put into ``~/.bashrc``: ``claude`` and ``git``.
+"""The shell functions that ``walls setup`` puts into ``~/.bashrc``: ``claude`` and ``git``.
 
 The second one, ``git``, is a guard for the host: in a repository that a
 box can write it refuses the git commands that would run what the box
@@ -71,6 +71,21 @@ def rcfile() -> Optional[Path]:
     """``~/.bashrc`` when the login shell is bash; None for another shell, whose file walls does not write."""
     shell = os.path.basename(os.environ.get("SHELL", ""))
     return Path.home() / ".bashrc" if shell == "bash" else None
+
+
+def login_file() -> Path:
+    """The file bash reads at a login: the first that is there of its three, else ``~/.bash_profile``."""
+    files = [Path.home() / name for name in (".bash_profile", ".bash_login", ".profile")]
+    return next((path for path in files if path.is_file()), files[0])
+
+
+def read_at_login() -> bool:
+    """Whether `login_file` names ``.bashrc``, which bash itself reads only in shells that are no login shells."""
+    try:
+        lines = login_file().read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
+    return any("bashrc" in line and not line.lstrip().startswith("#") for line in lines)
 
 
 def checked(time: str, memory: str, account: str) -> None:

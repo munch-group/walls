@@ -160,7 +160,7 @@ alias claude="srun --pty walls run -- claude"
 **Install and setup:**
 ```bash
 pip install walls            # or conda / pixi
-srun --pty walls setup --yes # one-time setup
+walls setup                  # one-time setup
 ```
 
 **Run it:**
@@ -256,7 +256,7 @@ claude                              # alias: srun --pty walls run -- claude
 2. Leave the box. `walls net log --summary` shows the host that was refused. Open `walls permissions`, go to Network, the list of hosts: `example.org` is there as a row to tick. Tick it to show the confirmation screen and answer No.
 3. Start Claude with the alias and ask the question on the slide. It answers from `/walls/info` and names the `walls` command for GitHub instead of trying.
 
-Before the talk: run `srun --pty walls setup` and log Claude in for the demo folder, so that no installation or login happens on stage. Have a recorded copy of the session in case the queue is slow.
+Before the talk: run `walls setup` and log Claude in for the demo folder, so that no installation or login happens on stage. Have a recorded copy of the session in case the queue is slow.
 :::
 
 <!-- ## Files

@@ -26,7 +26,7 @@ from . import provision as P
 from . import hostenv
 from . import walled as W
 from .launch import (NO_PRIVATE_PID, NO_PRIVATE_PID_RELAY, RELAY_SHARED_PID, Launch, LaunchError, build_command, check_image, check_writable, execute,
-                     mount_problem, own_keyring, private_pid_supported, seed_record)
+                     mount_problem, own_keyring, seed_record)
 
 _FOLDER_HELP = "Apply to the folder DIR instead of the current folder."
 _GLOBAL_HELP = "Apply globally instead of to the current folder."
@@ -273,7 +273,7 @@ def run(ctx: click.Context, ro: Sequence[str], rw: Sequence[str],
     chosen_here = "network" in _load_raw().get("folders", {}).get(C.folder_key(cwd), {}).get("apptainer", {})
     if _network_unset(_load_raw()) and not chosen_here and not dry_run:
         click.echo("walls: note: the network of boxes was never chosen, so this box reaches everything you reach "
-                   "from this machine. 'walls setup' at a terminal asks (or: 'walls setup --network packages').", err=True)
+                   "from this machine. To limit it: 'walls setup --network packages'.", err=True)
     for w in warnings:
         click.echo(_shown(f"walls: warning: {w}"), err=True)
     if launch.path_alone and (dry_run or _first_time_told(launch)):
@@ -1270,11 +1270,11 @@ def _fail_box(exc: LaunchError, command: str) -> None:
     _fail(msg)
 
 
-def _setup_pull(cfg: C.Config, yes: bool) -> None:
-    """Offer to pull ``image.source``, for a setup whose default image is missing.
+def _setup_pull(cfg: C.Config) -> None:
+    """Pull ``image.source``, for a setup whose default image is missing.
 
     The pulled image becomes the global default if the configured default
-    image is a different one.  Nothing is offered if ``image.source`` was
+    image is a different one.  Nothing is pulled if ``image.source`` was
     pulled before and the default merely points elsewhere.
     """
     src, name = cfg["image"]["source"], cfg["image"]["source_name"]
@@ -1286,8 +1286,7 @@ def _setup_pull(cfg: C.Config, yes: bool) -> None:
         click.echo(f"The default image {I.image_path(cfg, None)} is missing (images you have: {', '.join(have)}).")
     else:
         click.echo("No image has been pulled yet.")
-    if not (yes or click.confirm(f"Pull {src} to {target}?", default=True)):
-        return
+    click.echo(f"Pulling {src} to {target}. This takes some minutes.")
     try:
         cmd = I.pull_command(cfg, src, name)
     except LaunchError as exc:
@@ -1313,124 +1312,56 @@ def _at_terminal() -> bool:
     return sys.stdin.isatty() and sys.stdout.isatty()
 
 
-def _setup_alias(flag: Optional[bool], yes: bool) -> bool:
-    """Offer the shell function ``claude``, which starts Claude Code in a box as a Slurm job; whether it is there.
+def _setup_function(name: str, flag: Optional[bool]) -> bool:
+    """Put the shell function *name*, ``claude`` or ``git``, into ``~/.bashrc``.
 
-    It goes into ``~/.bashrc`` after a yes at a terminal (the default is
-    no), and without a question with ``--yes`` or ``--alias``.  Lines of
-    walls' own that are there with other content, which a person may have
-    changed, are replaced only after a yes or with ``--alias``.  An alias
-    ``claude`` of the person's own is never touched.
+    Lines of walls' own that are there with other content, which a person
+    may have changed, are replaced only when *flag* (``--alias``,
+    ``--git-guard``) says so.  An alias of that name of the person's own
+    is never touched.
+
+    Returns
+    -------
+    bool
+        Whether it is there now.
     """
     from . import shellalias as A
 
+    option = {"claude": "--alias", "git": "--git-guard"}[name]
     if flag is False or os.environ.get("WALLS_BOX"):
         return False
-    if not A.available():
-        if flag:
+    if not (A.available() if name == "claude" else A.guard_available()):
+        if flag and name == "claude":
             click.echo("The function 'claude' was not added: there is no srun here, so no Slurm job to start it in.")
         return False
-    asked = flag is None and not yes and _at_terminal()
-    if flag is None and not yes and not asked:
-        return False                       # nobody to ask, and nothing said: the shell's file is left alone
-    wanted = A.block()
+    wanted = A.block() if name == "claude" else A.git_block()
     path = A.rcfile()
     if path is None:
         click.echo("\nTo start Claude Code in a box by typing 'claude', put these lines into the file your shell "
-                   "reads when it starts (walls writes them itself only for bash):\n\n" + wanted)
+                   "reads when it starts (walls writes them itself only for bash):\n\n" + wanted
+                   if name == "claude" else
+                   "\nThe function 'git', which refuses git commands that would run a box's settings and hooks, was "
+                   "not added: it is for bash only.")
         return False
     try:
-        now = A.state(path, wanted)
+        now = A.state(path, wanted, name)
         if now == "alias":
-            click.echo(f"\n{path} has an alias 'claude' of your own, which is used before a function: left as it is.")
+            click.echo(f"{path} has an alias '{name}' of your own, which is used before a function: left as it is.")
             return False
         if now == "same":
             return True
-        if now == "other" and not flag and not asked:
-            click.echo(f"\n{path} has walls' function 'claude' with other lines than this version writes: left "
-                       "as it is. 'walls setup --alias' writes it anew.")
+        if now == "other" and not flag:
+            click.echo(f"{path} has walls' function '{name}' with other lines than this version writes: left "
+                       f"as it is. 'walls setup {option}' writes it anew.")
             return True
-        if asked:
-            click.echo("\nwalls can add a function 'claude' to your shell, so that typing 'claude' on the front end "
-                       "starts Claude Code\nin a box, as a Slurm job of its own. After that 'claude' no longer "
-                       "starts a Claude Code installed outside\nwalls ('command claude' still does). "
-                       + ("The lines in the file now differ from these (you may have changed them):"
-                          if now == "other" else "These lines would be added:") + "\n\n" + wanted)
-            if not click.confirm(f"Replace the lines in {path}?" if now == "other" else f"Add them to {path}?",
-                                 default=False):
-                click.echo("Not added. To add it later: walls setup --alias")
-                return now == "other"
-            while True:
-                time = click.prompt("Longest time of the job Claude runs in", default=A.TIME).strip()
-                memory = click.prompt("Memory of the job", default=A.MEMORY).strip()
-                account = click.prompt("Slurm account to charge (Enter: your default account)", default="",
-                                       show_default=False).strip()
-                try:
-                    wanted = A.block(time, memory, account)
-                    break
-                except A.AliasError as exc:
-                    click.echo(f"{exc} Once more:")
         A.write(path, wanted)
     except A.AliasError as exc:
-        click.echo(f"\nThe function 'claude' was not added: {exc}")
+        click.echo(f"The function '{name}' was not added: {exc}")
         return False
-    click.echo(f"added the function 'claude' to {path}: in a new shell (or after 'source {path}') typing "
-               "'claude' starts Claude Code in a box, as a Slurm job.")
-    return True
-
-
-def _setup_git_guard(flag: Optional[bool], yes: bool) -> bool:
-    """Offer the shell function ``git``, which guards walled repositories on the host; whether it is there.
-
-    As with the function ``claude``: into ``~/.bashrc`` after a yes at a
-    terminal (the default is no), without a question with ``--yes`` or
-    ``--git-guard``.  Lines of walls' own that differ are replaced only
-    after a yes or with ``--git-guard``; an alias ``git`` of the person's
-    own is never touched.
-    """
-    from . import shellalias as A
-
-    if flag is False or not A.guard_available():
-        return False
-    asked = flag is None and not yes and _at_terminal()
-    if flag is None and not yes and not asked:
-        return False                       # nobody to ask, and nothing said: the shell's file is left alone
-    wanted = A.git_block()
-    path = A.rcfile()
-    if path is None:
-        click.echo("\nTo have git refuse what would run a box's settings and hooks in a walled repository, put the "
-                   "lines that 'walls setup --git-guard' writes for bash into the file your shell reads (walls "
-                   "writes them itself only for bash).")
-        return False
-    try:
-        now = A.state(path, wanted, "git")
-        if now == "alias":
-            click.echo(f"\n{path} has an alias 'git' of your own, which is used before a function: left as it is.")
-            return False
-        if now == "same":
-            return True
-        if now == "other" and not flag and not asked:
-            click.echo(f"\n{path} has walls' function 'git' with other lines than this version writes: left "
-                       "as it is. 'walls setup --git-guard' writes it anew.")
-            return True
-        if asked:
-            click.echo("\nA box can write .git/config and .git/hooks of a repository in its folder, and git on this "
-                       "host runs what they\nname. walls can add a function 'git' to your shell that, in such a "
-                       "repository, refuses the commands that\nwould do so (pull, fetch, push, commit, checkout "
-                       "and the like) and names 'walls push' and 'walls fetch'.\nstatus, log, diff, show, blame and "
-                       "branch still work there. Elsewhere git is as before; 'command git'\ngoes past it. "
-                       "It is a help against a slip, not a wall."
-                       + (" The lines in the file now differ from this version's." if now == "other" else ""))
-            if not click.confirm(f"Replace the lines in {path}?" if now == "other" else f"Add it to {path}?",
-                                 default=False):
-                click.echo("Not added. To add it later: walls setup --git-guard")
-                return now == "other"
-        A.write(path, wanted)
-    except A.AliasError as exc:
-        click.echo(f"\nThe function 'git' was not added: {exc}")
-        return False
-    click.echo(f"added the function 'git' to {path}: in a new shell (or after 'source {path}') git refuses, in a "
-               "repository a box can write, what would run the box's settings and hooks.")
+    does = ("typing 'claude' starts Claude Code in a box, as a Slurm job." if name == "claude" else
+            "in a repository a box can write, git refuses what would run the box's settings and hooks.")
+    click.echo(f"added the function '{name}' to {path}: {does} To leave it out: delete its lines there, and run "
+               f"setup with {option.replace('--', '--no-')}.")
     return True
 
 
@@ -1465,54 +1396,23 @@ def _network_unset(raw: C.Config) -> bool:
     return "network" not in raw.get("apptainer", {})
 
 
-def _own_process_list(cfg: C.Config, private_pid: Optional[bool]) -> str:
-    """Why a box with a limited network cannot start here and where it can, or "" when it can."""
-    if private_pid is False or not cfg["apptainer"]["private_pid"]:
-        return ("Setup with a limited network must run without --no-private-pid, on a compute node. Run:\n"
-                "    srun --pty walls setup\n"
-                "(A box with a limited network needs a process list of its own; with --no-private-pid, or "
-                "apptainer.private_pid false, it would share the host's.)")
-    if private_pid_supported() is False:
-        return ("Setup must run on a compute node, not on the front end. Run:\n"
-                "    srun --pty walls setup\n"
-                "(This host cannot give a box with a limited network what it needs: a process list of "
-                "its own.)")
-    return ""
+def _setup_network(new: bool, flag: Optional[str]) -> None:
+    """Set how much of the network boxes may use, when that was never chosen (or *flag* says it).
 
-
-def _setup_network(new: bool, flag: Optional[str], yes: bool, ask: bool = True) -> None:
-    """Choose how much of the network boxes may use, when that was never chosen (or *flag* says it).
-
-    A new setup is limited by default.  One made by an earlier walls
-    version is asked too, with "keep it as it is" as the default, and is
-    not changed without a person or a flag.
+    A new setup is limited to Claude's service and packages.  One made by
+    an earlier walls version is not changed without the flag.
     """
     from . import presets as PR
 
     raw = _load_raw()
-    unset = _network_unset(raw)
     choice = flag
-    if choice is None and not unset:
+    if choice is None and not _network_unset(raw):
         return
-    if choice is None and _at_terminal() and not yes and ask:
-        click.echo("\nHow much of the network may Claude use in a box?\n"
-                   "  1. Only Anthropic's service, which Claude needs to work. No packages, no web pages.\n"
-                   "  2. Also Python and conda packages (PyPI, conda-forge, bioconda). Still no web pages, "
-                   "no GitHub.\n"
-                   + ("  3. No limits: Claude reaches everything you reach from this machine, also programs of "
-                      "yours\n     that listen on it (a Jupyter server, for example). This is how it is now.\n"
-                      "With 1 or 2, start walls on a compute node from then on (srun --pty walls run)."
-                      if not new else ""))
-        valid = ["1", "2"] + ([] if new else ["3"])
-        answer = click.prompt("Choose", type=click.Choice(valid), default="2" if new else "3", show_choices=True)
-        choice = {"1": "own", "2": "packages", "3": "all"}[answer]
     if choice is None and new:
         choice = "packages"
     if choice is None:
-        click.echo("\nThe network of boxes was never chosen: Claude reaches everything you reach from this "
-                   "machine. Left as it is."
-                   + (" To limit it: 'walls setup' at a terminal asks, or 'walls setup --network packages'."
-                      if ask else " To limit it, run setup on a compute node."))
+        click.echo("The network of boxes was never chosen: Claude reaches everything you reach from this "
+                   "machine. Left as it is. To limit it: 'walls setup --network packages'.")
         return
     wanted = _NETWORK_CHOICES[choice]
     if wanted is None:
@@ -1537,84 +1437,67 @@ def _setup_network(new: bool, flag: Optional[str], yes: bool, ask: bool = True) 
 
 
 @walls.command()
-@click.option("--yes", "-y", is_flag=True,
-              help="Do not ask before pulling the image, and add the shell functions 'claude' and 'git' to "
-                   "~/.bashrc without asking.")
 @click.option("--no-image", is_flag=True, help="Skip pulling an image.")
 @click.option("--no-claude", is_flag=True, help="Do not say how Claude Code is installed.")
 @click.option("--network", "network", type=click.Choice(list(_NETWORK_CHOICES)), default=None,
-              help="How much of the network boxes may use, without being asked: own (Claude's own service only), "
-                   "packages (also download Python and conda packages) or all (no limits).")
+              help="How much of the network boxes may use: own (Claude's own service only), "
+                   "packages (also download Python and conda packages; a new setup has this) or all (no limits).")
 @click.option("--alias/--no-alias", "alias", default=None,
-              help="Add the shell function 'claude' to ~/.bashrc (it starts Claude Code in a box as a Slurm job), "
-                   "or leave the file alone, without being asked. --alias also writes it anew.")
+              help="The shell function 'claude' in ~/.bashrc, which starts Claude Code in a box as a Slurm job: "
+                   "write it anew, or do not add it.")
 @click.option("--git-guard/--no-git-guard", "git_guard", default=None,
-              help="Add the shell function 'git' to ~/.bashrc (in a repository a box can write it refuses the git "
-                   "commands that would run the box's settings and hooks), or leave the file alone, without "
-                   "being asked. --git-guard also writes it anew.")
-@_PRIVATE_PID_OPTION
-def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], alias: Optional[bool],
-          git_guard: Optional[bool], private_pid: Optional[bool]) -> None:
+              help="The shell function 'git' in ~/.bashrc, which in a repository a box can write refuses the git "
+                   "commands that would run the box's settings and hooks: write it anew, or do not add it.")
+def setup(no_image: bool, no_claude: bool, network: Optional[str], alias: Optional[bool],
+          git_guard: Optional[bool]) -> None:
     """One-time setup: folders, settings, network, image, Claude.
 
-    Everything is kept in ~/.walls (or $WALLS_HOME).
+    Setup asks nothing, and it can run on a cluster front end. Running it
+    again does no harm: what is there already is left as it is. Everything
+    is kept in ~/.walls (or $WALLS_HOME), but for the two shell functions.
 
-    Setup asks how much of the network Claude may use, when that was never
-    chosen. Without a terminal or with --yes, a new setup gets 'packages'
-    and an earlier one is left as it is; --network says it outright.
-    Change it later with 'walls net allow' and 'walls net remove'.
+    In a new setup, Claude reaches its own service and Python and conda
+    packages; --network says otherwise. Change it later with 'walls net
+    allow' and 'walls net remove'.
 
     The boxes of each folder have a home folder of their own, and Claude
     Code is installed and logged in for each folder at its first start
     there.
 
-    On a host with Slurm, setup offers to add a shell function 'claude' to
+    On a host with Slurm, setup adds a shell function 'claude' to
     ~/.bashrc: typing 'claude' then starts Claude Code in a box, as a
-    Slurm job of its own. At a terminal it asks first (Enter: no), and
-    then for the job's time, memory and account; with --yes or --alias it
-    is added without a question, with 7 days and 8G; --no-alias leaves
-    the file alone.
+    Slurm job of its own, with 7 days and 8G. --no-alias leaves it out.
 
-    Setup also offers a shell function 'git' for ~/.bashrc. A box can
+    Setup also adds a shell function 'git' to ~/.bashrc. A box can
     write .git/config and .git/hooks of a repository in its folder, and
     git on the host runs what they name. In such a repository the
     function refuses the commands that would (pull, fetch, push, commit,
     checkout and the like) and names 'walls push' and 'walls fetch';
     status, log, diff, show, blame and branch are run with hooks and the
     like switched off. 'command git' goes past it. It is a help against
-    a slip and no wall: it is there in interactive bash only. Asked at a
-    terminal (Enter: no), added without a question with --yes or
-    --git-guard; --no-git-guard leaves the file alone.
+    a slip and no wall: it is there in interactive bash only.
+    --no-git-guard leaves it out.
+
+    A program cannot change the shell it was started from: the functions
+    are there in a new terminal, or after 'source ~/.bashrc'.
     """
     raw = _load_raw()
     cfg = C.effective(raw)
     new = not C.config_path().exists()
-    unset = _network_unset(raw)
-    limited = network in ("own", "packages") or (
-        network is None and (new or unset or cfg["apptainer"]["network"] == "relay"))
-    own_list = _own_process_list(cfg, private_pid)
-    if own_list and limited:
-        # said before anything is asked or written: with a limited network no box starts on this host
-        if new or network:
-            _fail(own_list + "\nNothing was set up."
-                  + (" Not on a cluster at all? See 'walls setup --help', option --network."
-                     if new and not network else ""))
-        click.echo(own_list)
     for p in P.ensure_dirs(cfg):
         click.echo(f"created {p}")
-    # the network first, the file after: a setup that is left at the question is still a new one next time
-    _setup_network(new, network, yes, ask=not own_list)
+    _setup_network(new, network)
     if new:
         raw = _load_raw()
         raw.setdefault("image", {}).setdefault("default", cfg["image"]["default"])
         C.save_raw(raw)
         click.echo(f"created {C.config_path()}")
     cfg = C.effective(_load_raw())
-    typed = _setup_alias(alias, yes)
-    _setup_git_guard(git_guard, yes)
+    claude_function = _setup_function("claude", alias)
+    git_function = _setup_function("git", git_guard)
 
     if not no_image and not I.image_path(cfg, None).exists():
-        _setup_pull(cfg, yes)
+        _setup_pull(cfg)
         cfg = C.effective(_load_raw())  # the pull may have changed the default image
     img = I.image_path(cfg, None)
     if not img.exists():
@@ -1622,13 +1505,21 @@ def setup(yes: bool, no_image: bool, no_claude: bool, network: Optional[str], al
                    "another with 'walls image use NAME --global' (see 'walls image list').")
 
     if not no_claude:
-        click.echo("Claude Code is installed for each folder at its first start there: 'walls run -- claude' in the "
-                   "folder asks. (Or 'walls claude install' in the folder.)")
-    start = "claude" if typed else ("srun --pty " if shutil.which("srun") else "") + "walls run -- claude"
+        click.echo("Claude Code is installed for each folder at its first start there.")
+    start = "claude" if claude_function else ("srun --pty " if shutil.which("srun") else "") + "walls run -- claude"
     click.echo("\nDone.\n"
                f"Start Claude in a project:   cd your-project\n"
                f"                             {start}\n"
                "What Claude may reach, and what it was refused:   walls net list     walls net log --summary")
+    if claude_function or git_function:
+        from . import shellalias as A
+
+        path = A.rcfile()
+        if path is not None and not A.read_at_login():
+            click.echo(f"\nA login does not seem to read {path}, so the functions would be missing after it. Put this "
+                       f"line into {A.login_file()}:\n    [ -f ~/.bashrc ] && . ~/.bashrc")
+        if path is not None:
+            click.echo(f"\nA new terminal knows the functions. In this one, run this first:\n    source {path}")
 
 
 @walls.command()

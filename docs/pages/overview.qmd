@@ -38,13 +38,21 @@ pixi add walls
 
 ## Quick start
 
-The one-time setup command creates the `~/.walls` folder, asks how much of the network Claude may use and pulls the default Linux image. Run it on a compute node:
+Run the one-time setup, on the front end if you are on a cluster:
 
 ```bash
-srun --pty walls setup
+walls setup
 ```
 
-Now you can `cd` to the folder you want to work in and start Claude there, or a shell:
+It asks nothing. It creates the `~/.walls` folder, limits the network to what Claude needs and Python and conda packages ([Network](#network)), pulls the default Linux image, and adds two functions to your `~/.bashrc`: `claude`, which starts Claude Code in a box as a Slurm job ([Claude Code](#claude-code)), and `git`, which protects you in folders a box can write ([Walled git repos](#walled-git-repos)). At the end it shows the command that makes the functions known in the terminal you are in; a new terminal has them by itself. If your shell is not bash, setup shows the lines of `claude` for you to put into your shell's file instead. Running it again changes nothing that is there already.
+
+On a cluster you can now `cd` to the folder you want to work in and type:
+
+```bash
+claude
+```
+
+Without the function, or for a shell in a box:
 
 ```bash
 srun --pty walls run -- claude   # Claude Code in a box; the folder is at the same path
@@ -59,7 +67,7 @@ See the [CLI reference](cli.html) for all subcommands and options.
 
 ## Claude Code
 
-`walls` is made to run Claude Code safely. On a cluster, `walls setup` offers to add a shell function `claude` to your `~/.bashrc`, so that typing `claude` on the front end starts Claude Code in a box, as a Slurm job of its own:
+`walls` is made to run Claude Code safely. On a cluster, `walls setup` adds a shell function `claude` to your `~/.bashrc`, so that typing `claude` on the front end starts Claude Code in a box, as a Slurm job of its own:
 
 ```bash
 # >>> walls: claude in a box >>>
@@ -93,7 +101,7 @@ claude() {
 # <<< walls: claude in a box <<<
 ```
 
-At a terminal setup shows the lines and asks first (Enter means no), then asks for the job's longest time, its memory and the Slurm account to charge. `walls setup --yes` adds it without asking, with 7 days, 8G and your default account; `walls setup --alias` adds it or writes it anew at any time, and `--no-alias` leaves the file alone. After that, `claude` no longer starts a Claude Code that is installed outside walls; `command claude` still does. Setup does not touch the file when it has an alias `claude` of your own (an alias is used before a function), and for another shell than bash it shows the lines and writes nothing. To be rid of the function, delete the lines between the two markers.
+The job gets 7 days, 8G for each CPU and your default Slurm account, or the one in `SLURM_ACCOUNT`. To have other values always, change them in the lines; setup keeps lines you changed. `walls setup --no-alias` leaves the function out. After that, `claude` no longer starts a Claude Code that is installed outside walls; `command claude` still does. Setup does not touch the file when it has an alias `claude` of your own (an alias is used before a function), and for another shell than bash it shows the lines and writes nothing. To be rid of the function, delete the lines between the two markers.
 
 To give the job other options, put them first, then `--`, then what is for Claude:
 
@@ -105,7 +113,7 @@ claude --continue                   # no srun options: as before
 
 Any option of `srun` can stand there, and it comes before the function's own time, memory and account. Without a `--`, or when the first word is not an option (`claude mcp add NAME -- COMMAND`), everything goes to Claude. If arguments for Claude begin with an option and have a `--` of their own, put another `--` first: `claude -- -p -- "text"`. In a job, no new job is started and the `srun` options are not used; in a box, everything goes to the box's `claude`.
 
-If you added the function with an earlier walls, `walls setup` leaves it as it is, and `walls setup --alias` writes it anew, with 7 days, 8G and your default account. Run plain `walls setup` at a terminal to be asked for these again.
+`walls setup` leaves a function that is there as it is, also when an earlier walls wrote it. `walls setup --alias` writes it anew, with 7 days, 8G and your default account.
 
 In a repository you cloned, the function first asks two questions, each once for a folder (`walls claude prepare` asks again). Enter means yes:
 
@@ -214,7 +222,7 @@ The box has the folder's mounts but no network. The branch is merged if it is th
 
 The box needs neither the network nor a login for this, so it also works for a private repository. `walls fetch` needs the push clone, so run `walls push --setup URL` once first. It does not bring the commits of submodules, and git never merges on the host: the merge is made in a box, where a conflict can be solved.
 
-So that you do not run git in a walled repository by habit, `walls setup` offers to add a shell function `git` to `~/.bashrc` (`walls setup --git-guard` adds it later, `--no-git-guard` never). In a repository that lies in a place a box can write, it refuses the commands that would run the box's settings and hooks, and names the walls command to use:
+So that you do not run git in a walled repository by habit, `walls setup` adds a shell function `git` to `~/.bashrc` (`--no-git-guard` leaves it out, `--git-guard` writes it anew). In a repository that lies in a place a box can write, it refuses the commands that would run the box's settings and hooks, and names the walls command to use:
 
 ```
 $ git pull
@@ -503,17 +511,9 @@ Folders that `walls moved --replace` put aside (their names end in `.before-move
 
 ## Network
 
-`walls setup` asks how much of the network Claude may use in a box, and limits it for a new setup:
+A new setup limits the network of boxes: Claude reaches its own service, which it needs to work, and Python and conda packages (PyPI, conda-forge, bioconda). It reaches no web pages and no GitHub; setup says how to let boxes read from it ([Read-only GitHub](#read-only-github)). `walls setup --network own` leaves out the packages too, and `--network all` sets no limits.
 
-```
-How much of the network may Claude use in a box?
-  1. Only Anthropic's service, which Claude needs to work. No packages, no web pages.
-  2. Also Python and conda packages (PyPI, conda-forge, bioconda). Still no web pages, no GitHub.
-```
-
-Enter takes 2. Neither includes GitHub: setup says how to let boxes read from it ([Read-only GitHub](#read-only-github)).
-
-Either way a box reaches only the hosts on a list. Hosts for common work come in presets, so you do not have to know their names:
+With a limited network a box reaches only the hosts on a list. Hosts for common work come in presets, so you do not have to know their names:
 
 ```bash
 walls net list                # what boxes reach now, by preset
@@ -554,7 +554,7 @@ Three things to know before you allow something:
 - **A folder has its own hosts, on top of those for all folders.** `walls net allow` and `walls permissions` allow a host for boxes started in the current folder; `walls net allow --global` and `walls setup` for boxes of all folders. Between folders this is a wall: each has a box home of its own, so a box of one folder cannot leave something for a box of another. A folder you mount read-write into both joins them.
 - **A box chooses what it asks for.** `walls net log --summary` says what walls knows about each refused host and names a command only for presets. Claude can be misled by text it reads (a web page, a README, a package). Before you allow a site it asks for, check that you know the site and why the work needs it: `walls net allow` asks first for a host that walls does not know.
 
-If walls was set up before version 0.4.7, nothing was changed: a box still has the whole network of its host, including every service that listens on the host's `localhost`, and every start says so in one line. `walls setup` asks once, or say it outright:
+If walls was set up before version 0.4.7, nothing was changed: a box still has the whole network of its host, including every service that listens on the host's `localhost`, and every start says so in one line. To limit it:
 
 ```bash
 walls setup --network packages    # own | packages | all

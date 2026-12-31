@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from walls import cli
 from walls import shellalias as A
 from walls import walled as W
 from walls.cli import walls
@@ -121,35 +120,29 @@ def test_elsewhere_and_past_the_function_git_is_as_before(home: Path, tmp_path: 
     assert bash(tmp_path, "git commit --quiet --allow-empty -m x").returncode == 0
 
 
-def setup(monkeypatch, *args: str, input: str | None = None, terminal: bool = False):
-    monkeypatch.setattr(cli, "_at_terminal", lambda: terminal)
-    return CliRunner().invoke(walls, ["setup", "--no-image", "--no-claude", "--network", "own", *args], input=input)
+def setup(*args: str):
+    return CliRunner().invoke(walls, ["setup", "--no-image", "--no-claude", "--network", "own", *args], input="")
 
 
-def test_setup_adds_the_function_once_asks_at_a_terminal_and_leaves_an_alias(home: Path, monkeypatch) -> None:
+def test_setup_adds_the_function_once_and_leaves_an_alias(home: Path) -> None:
     rc = home / ".bashrc"
     rc.write_text("export EDITOR=vi\n")
-    out = setup(monkeypatch)                                           # nobody to ask, nothing said
-    assert out.exit_code == 0 and A.GIT_BEGIN not in rc.read_text()
-    out = setup(monkeypatch, input="\n", terminal=True)                # asked: Enter is no
-    assert "It is a help against a slip, not a wall." in out.output and "Not added." in out.output
-    assert A.GIT_BEGIN not in rc.read_text()
-    out = setup(monkeypatch, "--yes")
+    out = setup()
     assert out.exit_code == 0 and "added the function 'git' to" in out.output
     text = rc.read_text()
     assert text.startswith("export EDITOR=vi\n\n" + A.GIT_BEGIN) and text.endswith(A.GIT_END + "\n")
     assert A.BEGIN not in text                                         # the function claude is its own matter
-    setup(monkeypatch, "--yes")
+    setup()
     assert rc.read_text() == text                                      # only once
     assert subprocess.run(["bash", "-n", str(rc)]).returncode == 0
     rc.write_text(text.replace("return 1\n}", "return 2\n}"))          # changed by hand: kept, unless said
-    out = setup(monkeypatch, "--yes")
+    out = setup()
     assert "left as it is. 'walls setup --git-guard' writes it anew." in out.output and "return 2" in rc.read_text()
-    setup(monkeypatch, "--git-guard")
+    setup("--git-guard")
     assert rc.read_text() == text
     rc.write_text("alias git='git --no-pager'\n")
-    out = setup(monkeypatch, "--yes")
+    out = setup()
     assert "has an alias 'git' of your own" in out.output and A.GIT_BEGIN not in rc.read_text()
     rc.write_text("")
-    setup(monkeypatch, "--yes", "--no-git-guard")
+    setup("--no-git-guard")
     assert rc.read_text() == ""

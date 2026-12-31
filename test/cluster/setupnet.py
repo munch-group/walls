@@ -5,7 +5,7 @@
 
 DIR is a fresh folder made by ``setup.sh`` (a configuration with an image
 and no network setting, as an earlier walls version leaves it).  The
-script runs ``walls setup --network packages --yes`` and ``walls claude
+script runs ``walls setup --network packages`` and ``walls claude
 install``, which works in a box under the relay, and then tries the presets: pixi
 with ``conda``, git with ``github`` (refused first, allowed by name, then
 working), and what ``walls net log --summary`` says.  Only public packages
@@ -46,8 +46,8 @@ def report(title, ok, detail=""):
 code, out, err = box("true")
 report("before setup a start says that the network was never chosen", "was never chosen" in err, err[-300:])
 
-code, out, err = walls("setup", "--network", "packages", "--yes")
-report("walls setup --network packages --yes: the relay with claude, python and conda",
+code, out, err = walls("setup", "--network", "packages", "--no-alias", "--no-git-guard")
+report("walls setup --network packages: the relay with claude, python and conda",
        code == 0 and "Claude reaches only Claude Code itself" in out, out[-500:] + err[-300:])
 
 code, out, err = walls("claude", "install")

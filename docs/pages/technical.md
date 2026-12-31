@@ -356,7 +356,7 @@ run them in a box too.
 
 A setup made by walls 0.4.7 or later limits the network with the relay
 (below). Without that (`apptainer.network = host`, which is what an
-earlier setup has until `walls setup` asks) the network is not walled in.
+earlier setup has until `walls setup --network packages`) the network is not walled in.
 A box then shares the network namespace of its host, so a program in it
 has the network reach you have there:
 

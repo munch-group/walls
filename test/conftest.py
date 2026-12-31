@@ -65,16 +65,8 @@ def _the_input_of_a_test_ends(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _setup_does_not_probe_the_host(monkeypatch):
-    """`walls setup` asks the host whether a box can have its own process list; a test says so itself."""
-    from walls import cli
-
-    monkeypatch.setattr(cli, "private_pid_supported", lambda: True)
-
-
-@pytest.fixture(autouse=True)
 def _setup_leaves_the_shell_alone(monkeypatch):
-    """`walls setup` offers a shell function where there is Slurm; a test of that says so itself."""
+    """`walls setup` writes shell functions into ~/.bashrc; a test of that says so itself."""
     from walls import shellalias
 
     monkeypatch.setattr(shellalias, "available", lambda: False)

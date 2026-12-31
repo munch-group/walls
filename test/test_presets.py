@@ -210,14 +210,9 @@ def test_a_change_of_the_mode_says_what_it_gives(env: dict) -> None:
 # --- walls setup: how much of the network ------------------------------------------
 
 @pytest.fixture
-def no_box(monkeypatch):
+def no_box():
     """Setup without an image or an installer: only what it writes is looked at."""
-    from walls import cli
-
-    monkeypatch.setattr(cli, "private_pid_supported", lambda: True)
-    return lambda *args, input=None, terminal=False: (
-        monkeypatch.setattr(cli, "_at_terminal", lambda: terminal),
-        run("setup", "--no-image", "--no-claude", *args, input=input))[1]
+    return lambda *args: run("setup", "--no-image", "--no-claude", *args, input="")
 
 
 def network() -> tuple:
@@ -226,30 +221,27 @@ def network() -> tuple:
 
 
 def test_a_new_setup_is_limited_without_being_asked(env: dict, no_box) -> None:
-    out = no_box("--yes")
+    out = no_box()
     assert out.exit_code == 0, out.output
     mode, allow = network()
     assert mode == "relay" and set(allow) == {e for n in ("claude", "python", "conda") for e in PR.PRESETS[n].entries}
     assert "github.com:443" not in allow and "Claude reaches only Claude Code itself, Python packages" in out.output and "walls net log --summary" in out.output
     assert "apptainer" in C.load_raw() and "How much" not in out.output
-    again = no_box("--yes")                                          # chosen now: not touched, not mentioned
+    again = no_box()                                          # chosen now: not touched, not mentioned
     assert network() == (mode, allow) and "network" not in again.output.lower().replace("no network", "")
 
 
-def test_a_person_is_asked_once_and_told_about_github(env: dict, no_box) -> None:
-    out = no_box(input="\n", terminal=True)                          # the default; GitHub takes no question
+def test_a_new_setup_says_what_is_open_and_about_github(env: dict, no_box) -> None:
+    out = no_box()
     assert out.exit_code == 0, out.output
-    assert "How much of the network may Claude use in a box?" in out.output
-    assert "3." not in out.output.split("Choose")[0]                 # no limits is not offered to a new setup
     assert "walls config set github.read public --global" in out.output and "net allow github" not in out.output
     assert "walls push" in out.output and "walls run -- claude" in out.output.split("Done.")[1]
     mode, allow = network()
     assert mode == "relay" and "pypi.org:443" in allow and "github.com:443" not in allow
-    assert "How much" not in no_box(terminal=True).output            # not asked again
 
 
 def test_the_choices(env: dict, no_box) -> None:
-    out = no_box(input="1\n", terminal=True)
+    out = no_box("--network", "own")
     mode, allow = network()
     assert mode == "relay" and set(allow) == set(PR.PRESETS["claude"].entries), out.output
     # the flag says it outright, also later and without a person
@@ -259,16 +251,14 @@ def test_the_choices(env: dict, no_box) -> None:
     assert no_box("--network", "everything").exit_code != 0
 
 
-def test_an_earlier_setup_is_asked_with_keep_as_the_default_and_not_changed_unasked(env: dict, no_box,
+def test_an_earlier_setup_is_not_changed_without_the_flag(env: dict, no_box,
                                                                                      monkeypatch) -> None:
     assert run("config", "set", "mounts.workdir", "/work", "--global").exit_code == 0      # a file, no network key
-    quiet = no_box("--yes")
+    quiet = no_box()
     assert "was never chosen" in quiet.output and "Left as it is" in quiet.output
     assert "apptainer" not in C.load_raw() and network()[0] == "host"
-    kept = no_box(input="\n", terminal=True)
-    assert "3. No limits" in kept.output and "This is how it is now" in kept.output
-    assert network()[0] == "host" and C.load_raw()["apptainer"]["network"] == "host"      # chosen now, in writing
-    assert "How much" not in no_box(terminal=True).output
+    assert no_box("--network", "all").exit_code == 0 and C.load_raw()["apptainer"]["network"] == "host"
+    assert "was never chosen" not in no_box().output                 # chosen now, in writing
     # and a start says one line while it is unset
     monkeypatch.setattr("walls.launch.find_apptainer", lambda cfg, *a, **k: "/usr/bin/apptainer")       # also where there is none
     monkeypatch.setattr("walls.cli.execute", lambda *a, **k: 0)
@@ -277,7 +267,7 @@ def test_an_earlier_setup_is_asked_with_keep_as_the_default_and_not_changed_unas
     assert "was never chosen" not in run("run", "--workdir", "/work", "--dry-run").output
 
 
-def test_setup_installs_under_the_relay_and_says_where_to_go_on_a_front_end(env: dict, monkeypatch) -> None:
+def test_setup_runs_on_a_front_end_and_claude_installs_under_the_relay(env: dict, monkeypatch) -> None:
     from walls import cli, images as IM, provision as P
 
     image = env["home"] / ".walls/images/ubuntu.sif"
@@ -289,18 +279,8 @@ def test_setup_installs_under_the_relay_and_says_where_to_go_on_a_front_end(env:
         list(cfg["network"]["allow"])) or {"net_bin": "/n/bin", "net_run": "/n/run"})
     monkeypatch.setattr(P, "install_claude", lambda cfg, **kw: ran.append(kw) or 0)
     monkeypatch.setattr(P, "claude_installed", lambda cfg, user=None: bool(ran))
-    monkeypatch.setattr(cli, "private_pid_supported", lambda: False)             # a front end
-    out = run("setup", "--yes")
-    # said before anything is asked or written, and the setup is still a new one afterwards
-    assert out.exit_code != 0 and "srun --pty walls setup" in out.output and not ran and not started
-    assert not C.config_path().exists() and "How much" not in out.output and "Pull" not in out.output
-    assert "Nothing was set up." in out.output and "created" not in out.output and not (env["home"] / ".walls/homes").exists()
-    assert run("setup", "--network", "own").exit_code != 0 and not C.config_path().exists()
-    monkeypatch.setattr(cli, "private_pid_supported", lambda: True)              # a compute node
-    flag = run("setup", "--yes", "--no-private-pid")
-    assert flag.exit_code != 0 and "would share the host's" in flag.output and "does not let" not in flag.output
-    assert not C.config_path().exists()
-    out = run("setup", "--yes")
+    monkeypatch.setattr("walls.launch.private_pid_supported", lambda: False)     # a front end: setup starts no box
+    out = run("setup")
     assert out.exit_code == 0 and not ran and not started, out.output             # installed in a folder, not by setup
     C.save_raw({**C.load_raw(), "mounts": {"workdir": "/work"}})
     out = run("claude", "install")
@@ -325,31 +305,6 @@ def test_every_subcommand_named_in_a_text_or_a_page_exists() -> None:
             assert sub in groups[group], f"{path.name}: walls {group} {sub}"
     assert {("net", "allow"), ("net", "remove"), ("net", "list"), ("net", "log"), ("config", "set"),
             ("claude", "install")} <= seen
-
-
-def test_a_setup_left_at_the_question_is_still_new(env: dict, no_box, monkeypatch) -> None:
-    import click
-
-    def gone(*args, **kw):                                           # Ctrl-C, or the terminal is gone
-        raise click.Abort()
-
-    with monkeypatch.context() as m:
-        m.setattr(click, "prompt", gone)
-        out = no_box(terminal=True)
-    assert out.exit_code != 0 and "How much" in out.output and not C.config_path().exists()
-    again = no_box(input="\n\n", terminal=True)
-    assert "3." not in again.output.split("Choose")[0] and network()[0] == "relay"
-    assert C.load_raw()["image"]["default"]
-
-
-def test_an_earlier_setup_on_a_front_end_is_told_and_not_asked(env: dict, no_box, monkeypatch) -> None:
-    from walls import cli
-
-    assert run("config", "set", "mounts.workdir", "/work", "--global").exit_code == 0
-    monkeypatch.setattr(cli, "private_pid_supported", lambda: False)
-    out = no_box(terminal=True)
-    assert out.exit_code == 0 and "srun --pty walls setup" in out.output and "How much" not in out.output
-    assert network()[0] == "host" and "apptainer" not in C.load_raw()
 
 
 def test_a_single_host_that_takes_uploads_is_asked_for(env: dict) -> None:

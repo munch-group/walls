@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from walls import cli
 from walls import shellalias as A
 from walls.cli import walls
 
@@ -34,23 +33,23 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return home
 
 
-def setup(monkeypatch, *args: str, input: str | None = None, terminal: bool = False):
-    monkeypatch.setattr(cli, "_at_terminal", lambda: terminal)
-    return CliRunner().invoke(walls, ["setup", "--no-image", "--no-claude", "--network", "own", *args], input=input)
+def setup(*args: str):
+    return CliRunner().invoke(walls, ["setup", "--no-image", "--no-claude", "--network", "own", *args], input="")
 
 
-def test_yes_adds_the_function_without_asking_and_only_once(home: Path, monkeypatch) -> None:
+def test_setup_adds_the_function_without_asking_and_only_once(home: Path) -> None:
     rc = home / ".bashrc"
     rc.write_text("export EDITOR=vi")                                 # no newline at its end
-    out = setup(monkeypatch, "--yes")
+    out = setup()
     assert out.exit_code == 0, out.output
     text = rc.read_text()
     assert text.startswith("export EDITOR=vi\n\n" + A.BEGIN + "\n") and text.endswith(A.END + "\n")
     assert "srun -t 7-00:00:00 " in text and "mem=(--mem-per-cpu 8G)" in text and " -A " not in text
-    assert f"added the function 'claude' to {rc}" in out.output and "Add them to" not in out.output
+    assert f"added the function 'claude' to {rc}" in out.output and "--no-alias" in out.output
     assert out.output.split("Done.")[1].split("\n")[2].strip() == "claude"       # how to start it, from now on
-    again = setup(monkeypatch, "--yes")
+    again = setup()
     assert rc.read_text() == text and "added the function" not in again.output   # there already: nothing said
+    assert f"source {rc}" in out.output and f"source {rc}" in again.output
     assert subprocess.run(["bash", "-n", str(rc)]).returncode == 0               # bash takes the file
 
 
@@ -109,52 +108,54 @@ def test_options_for_srun_stand_before_two_dashes(home: Path, tmp_path: Path, ty
     assert in_box[0] == "claude" and ("--" in in_box) == ("-- " in typed + " " and "'fix" not in typed)
 
 
-def test_a_person_is_asked_with_no_as_the_default_and_for_the_job(home: Path, monkeypatch) -> None:
+def test_lines_a_person_changed_are_kept_unless_told(home: Path) -> None:
     rc = home / ".bashrc"
-    out = setup(monkeypatch, input="\n", terminal=True)
-    assert "These lines would be added:" in out.output and "claude() {" in out.output and "Add them to" in out.output
-    assert "Not added. To add it later: walls setup --alias" in out.output and not rc.exists()
-    assert "walls run -- claude" in out.output.split("Done.")[1]
-    # yes, then a time Slurm would not take: all three are asked once more
-    out = setup(monkeypatch, input="y\n$(reboot)\n\n\n12:00:00\n16G\nmy-project\n", terminal=True)
-    assert "is not a time as Slurm writes it" in out.output and "reboot" not in rc.read_text()
-    assert "srun -t 12:00:00 " in rc.read_text() and "mem=(--mem-per-cpu 16G)" in rc.read_text()
-    assert " -A my-project \\\n" in rc.read_text()
-    # other lines than this version writes: with --yes left as they are, with --alias written anew
-    out = setup(monkeypatch, "--yes")
+    rc.write_text(A.block("12:00:00", "16G", "my-project"))
+    out = setup()
     assert "left as it is. 'walls setup --alias' writes it anew." in out.output and "12:00:00" in rc.read_text()
-    out = setup(monkeypatch, input="\n", terminal=True)
-    assert "Replace the lines in" in out.output and "12:00:00" in rc.read_text()
-    out = setup(monkeypatch, "--alias")
+    setup("--alias")
     assert "7-00:00:00" in rc.read_text() and rc.read_text().count(A.BEGIN) == 1
+
+
+def test_a_login_that_does_not_read_the_file_is_said(home: Path) -> None:
+    said = "A login does not seem to read"
+    out = setup()
+    assert said in out.output and f"line into {home}/.bash_profile" in out.output
+    (home / ".profile").write_text("# . ~/.bashrc\n")
+    out = setup()
+    assert said in out.output and f"line into {home}/.profile" in out.output
+    (home / ".profile").write_text("[ -f ~/.bashrc ] && . ~/.bashrc\n")
+    assert said not in setup().output
+    (home / ".bash_profile").write_text("export A=1\n")                           # bash reads this one and no other
+    assert said in setup().output
 
 
 def test_where_it_is_not_added(home: Path, monkeypatch) -> None:
     rc = home / ".bashrc"
-    assert setup(monkeypatch).exit_code == 0 and not rc.exists()                 # nobody to ask, nothing said
-    assert setup(monkeypatch, "--yes", "--no-alias").exit_code == 0 and not rc.exists()
+    out = setup("--no-alias")
+    assert out.exit_code == 0 and not rc.exists() and "source" not in out.output
     monkeypatch.setenv("WALLS_BOX", "1")                                         # in a box
-    assert setup(monkeypatch, "--yes").exit_code == 0 and not rc.exists()
+    assert setup().exit_code == 0 and not rc.exists()
     monkeypatch.delenv("WALLS_BOX")
     rc.write_text("alias claude='srun --pty walls run -- claude'\n")                 # an alias of the person's own
-    out = setup(monkeypatch, "--yes")
+    out = setup()
     assert "has an alias 'claude' of your own" in out.output and A.BEGIN not in rc.read_text()
     rc.unlink()
     monkeypatch.setenv("SHELL", "/bin/zsh")                                      # another shell: shown, not written
-    out = setup(monkeypatch, "--yes")
+    out = setup()
     assert "claude() {" in out.output and "only for bash" in out.output and not rc.exists()
     monkeypatch.setenv("SHELL", "/bin/bash")
     monkeypatch.setattr(A, "available", lambda: False)                           # no Slurm here
-    out = setup(monkeypatch, "--alias")
+    out = setup("--alias")
     assert "there is no srun here" in out.output and not rc.exists()
 
 
-def test_a_bashrc_that_is_a_link_stays_one(home: Path, tmp_path: Path, monkeypatch) -> None:
+def test_a_bashrc_that_is_a_link_stays_one(home: Path, tmp_path: Path) -> None:
     real = tmp_path / "dotfiles" / "bashrc"
     real.parent.mkdir()
     real.write_text("# mine\n")
     (home / ".bashrc").symlink_to(real)
-    assert setup(monkeypatch, "--yes").exit_code == 0
+    assert setup().exit_code == 0
     assert (home / ".bashrc").is_symlink() and A.BEGIN in real.read_text() and real.read_text().startswith("# mine\n\n")
 
 
