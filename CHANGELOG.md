@@ -2,6 +2,10 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## Unreleased
+
+- **The questions of `claude` in a new clone say less, and show that they work.** Setting up `walls push` fetches the repository, which can take a while for a large one: a line "Fetching the repository..." grows a dot every two seconds until it is done. What was said after each yes is gone.
+
 ## 0.8.0 (2026-12-31)
 
 - **The two questions of `claude` in a new clone are one line each.** Enter now means yes for reading the repository on GitHub too, unless a box had the folder before. What a yes gives a box is in the documentation: `gh` in the box can then read everything your login can.

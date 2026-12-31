@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import time
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -100,6 +101,11 @@ def test_a_new_clone_is_asked_for_both_and_only_once(made: List[str]) -> None:
     assert made == [LABS] and f"a clone of {LABS}." in out.output and "A box could write" not in out.output
     assert "Do you want to allow boxes in this folder to read lab/tool on GitHub? [Y/n]" in out.output
     assert own()["github"] == {"read": "list", "repos": ["lab/tool"]}
+    assert [line.rstrip() for line in out.output.splitlines() if line] == [  # the questions, and what takes time
+        f"This folder is a clone of {LABS}.",
+        "Do you want to set up 'walls push' and 'walls fetch' for it? [Y/n]:",
+        "Fetching the repository... done.",
+        "Do you want to allow boxes in this folder to read lab/tool on GitHub? [Y/n]:"]
     again = prepare("--once")
     assert again.exit_code == 0 and again.output == ""
     assert "this folder has what a clone needs" in prepare().output
@@ -138,6 +144,16 @@ def test_a_setup_that_fails_is_said_and_asked_again(made: List[str], monkeypatch
         assert out.exit_code == 0                                            # Claude starts all the same
         assert "Not set up: could not fetch" in out.output and "walls push --setup git@gitlab" in out.output
         assert "on GitHub" not in out.output
+
+
+def test_dots_are_added_while_it_takes(capsys: pytest.CaptureFixture[str]) -> None:
+    with cli._dots("Fetching", every=0.01):
+        time.sleep(0.3)
+    line = capsys.readouterr().out
+    assert line.startswith("Fetching....") and line.endswith(". done.\n") and line.count("\n") == 1
+    with pytest.raises(KeyboardInterrupt), cli._dots("Fetching"):
+        raise KeyboardInterrupt
+    assert capsys.readouterr().out == "Fetching...\n"
 
 
 def test_ctrl_c_stops_the_start(made: List[str]) -> None:

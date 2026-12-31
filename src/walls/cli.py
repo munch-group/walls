@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import re
 import shlex
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from . import selfcheck
 
@@ -1872,6 +1874,28 @@ def _from_a_box(walled_before: bool) -> str:
             if walled_before else "")
 
 
+@contextlib.contextmanager
+def _dots(what: str, every: float = 2.0) -> Iterator[None]:
+    """Print "*what*..." while the block runs, one more dot every *every* seconds, and " done." if it went well."""
+    over = threading.Event()
+
+    def add() -> None:
+        while not over.wait(every):
+            click.echo(".", nl=False)
+
+    click.echo(f"{what}...", nl=False)
+    adding = threading.Thread(target=add, daemon=True)
+    adding.start()
+    ended = ""
+    try:
+        yield
+        ended = " done."
+    finally:                                    # the line is ended after a failure and Ctrl-C, too
+        over.set()
+        adding.join()
+        click.echo(ended)
+
+
 def _offer_push(folder: str, address: str, walled_before: bool) -> bool:
     """Ask whether to set up `walls push` for *address*, and do it; whether there was something to ask."""
     from . import cloned as CL
@@ -1883,11 +1907,11 @@ def _offer_push(folder: str, address: str, walled_before: bool) -> bool:
     if click.confirm("Do you want to set up 'walls push' and 'walls fetch' for it?", default=not walled_before):
         try:
             U.check_git()
-            U.setup(folder, address)
+            with _dots("Fetching the repository"):
+                U.setup(folder, address)
         except U.PushError as exc:              # asked again at the next start
             click.echo(f"Not set up: {exc}\nTo do it later: walls push --setup {address}", err=True)
             return True
-        click.echo("Set up. To push: walls push BRANCH. To get what others pushed: walls fetch --complete")
     CL.note_asked(folder, "push")
     return True
 
@@ -1924,8 +1948,6 @@ def _offer_github(folder: str, address: str, walled_before: bool) -> bool:
             return True
     _edit(lambda raw, _folder: change.edit(folder, login)(raw), folder)
     CL.note_asked(folder, "github")
-    click.echo(_shown(f"Boxes started in this folder from now on read {', '.join(change.values['github.repos'])} on "
-                      "GitHub. To take it back: walls permissions, the screen GitHub."))
     return True
 
 
