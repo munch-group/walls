@@ -26,6 +26,7 @@ dependencies = [
 Homepage = "https://github.com/munch-group/walls"
 Repository = "https://github.com/munch-group/walls"
 Documentation = "https://munch-group.org/walls"
+Issues = "https://github.com/munch-group/walls/issues"
 
 [project.scripts]
 walls = "walls.cli:walls"

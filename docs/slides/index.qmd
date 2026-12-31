@@ -159,7 +159,7 @@ alias claude="srun --pty walls run -- claude"
 
 **Install and setup:**
 ```bash
-pip install walls            # or conda / pixi
+pixi global install -c conda-forge -c munch-group walls
 walls setup                  # one-time setup
 ```
 

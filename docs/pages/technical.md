@@ -193,7 +193,7 @@ every folder Python loads modules from lie outside all places a box can
 write, and that no read-write mount lies inside its installation.
 Installed with pixi global, conda or `pip install --user`, that holds.
 Installed in a project's own environment, walls refuses to start a box
-once that project has been walled.
+in that project, and `walls setup` typed there says so.
 
 Start walls as `walls`, not as `python -m walls`: with `-m`, Python puts
 the current folder first on its module path. walls refuses when it finds

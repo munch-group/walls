@@ -4,7 +4,7 @@ aliases:
   - ../index.html
 ---
 
-`walls` is a tool made for the [GenomeDK](https://genome.au.dk) SLURM cluster that "walls off" the current folder from the remaining file system so Claude Code (or any other command) cannot write to files in other folders. It does this by launching an [Apptainer](https://apptainer.org) container where only the current folder is writable. Your home is replaced by `~/.walls/home`, shared by every container, holding the dedicated Claude Code installation and login. `/tmp` is private to the containers of one folder and is not the host's `/tmp`. Nothing else is mounted and host processes are neither visible nor signalable. `walls` makes an effort to be as transparent as possible:
+`walls` is a tool made for the [GenomeDK](https://genome.au.dk) SLURM cluster that "walls off" the current folder from the remaining file system so Claude Code (or any other command) cannot write to files in other folders. It does this by launching an [Apptainer](https://apptainer.org) container where only the current folder is writable. Your home is replaced by a box home that belongs to the folder, kept under `~/.walls/homes`, with a Claude Code installation and login of its own. `/tmp` is private to the containers of one folder and is not the host's `/tmp`. Nothing else is mounted and host processes are neither visible nor signalable. `walls` makes an effort to be as transparent as possible:
 
 - The folder you started in has the same permissions as it has on the host.
 - The folders in your `PATH` are mounted read-only unless they mask paths in the container. So most installed packages and tools work as expected (as long as glibc and other libraries in the Linux image are at least as new as those on the host).
@@ -13,28 +13,33 @@ aliases:
 
 ## Installation
 
+Install walls once, for all your projects, and not in the environment of a project (`pixi add`, or a virtual environment in the project folder): a box can write the project folder and could change walls there, so walls starts no box in a folder that holds its own installation.
+
 ::: {.panel-tabset}
 
-## pip
+## pixi
 
 ```bash
-pip install walls
+pixi global install -c conda-forge -c munch-group walls
 ```
 
 ## conda
 
 ```bash
-conda install -c munch-group walls
+conda install -c conda-forge -c munch-group walls
 ```
 
-## pixi
+## pip
 
 ```bash
-pixi workspace channel add munch-group
-pixi add walls
+pip install --user walls
 ```
 
 :::
+
+With pixi, `walls` is there in every new terminal. In a conda environment it is there only while the environment is active. The function `claude` that `walls setup` adds works without that; for the other `walls` commands, activate the environment first.
+
+Something does not work, or is hard to understand? Write it at <https://github.com/munch-group/walls/issues>, with what `walls check` prints. Everyone can read that page, and the output names your folders: take out what others should not see.
 
 ## Quick start
 
@@ -59,7 +64,7 @@ srun --pty walls run -- claude   # Claude Code in a box; the folder is at the sa
 srun --pty walls run             # a bash shell in a box
 ```
 
-The first time you start `claude` in a folder, walls offers to install Claude Code for that folder, and Claude asks you to log in. Each folder has a box home of its own, with its own Claude Code, login and conversations, so nothing a box writes there reaches the boxes of your other folders. (`walls home list` shows the homes and their sizes, and `walls home remove` deletes the home of a folder you are done with.)
+The first time you start `claude` in a folder, walls offers to install Claude Code for that folder, and Claude asks you to log in. Each folder has a box home of its own, with its own Claude Code, login and conversations, so nothing a box writes there reaches the boxes of your other folders. (`walls home list` shows the homes, with `--size` also how large they are, and `walls home remove` deletes the home of a folder you are done with.)
 
 walls refuses to wall in `/` or your whole home folder, and never gives a container write access to its own supporting folders.
 
@@ -76,7 +81,7 @@ claude() {
         command claude "$@"
         return
     fi
-    local arg sep="" mem=(--mem-per-cpu 8G) opts=()
+    local arg sep="" walls=walls mem=(--mem-per-cpu 8G) opts=()
     case "$1" in -*)                          # claude SRUN-OPTIONS -- CLAUDE-ARGUMENTS
         for arg in "$@"; do
             if [ "$arg" = "--" ]; then sep=1; break; fi
@@ -89,17 +94,20 @@ claude() {
         done
         shift
     fi
-    walls claude prepare --once || return     # in a new clone: offers walls push, and GitHub to read
+    command -v walls >/dev/null 2>&1 || walls=/home/you/miniforge3/envs/tools/bin/walls
+    "$walls" claude prepare --once || return  # in a new clone: offers walls push, and GitHub to read
     if [ -n "$SLURM_JOB_ID" ]; then           # in a job already: a box, without a job of its own
         [ ${#opts[@]} -eq 0 ] || echo "claude: in a job already, so not used: ${opts[*]}" >&2
-        walls run -- claude "$@"
+        "$walls" run -- claude "$@"
     else
         srun -t 7-00:00:00 ${mem[@]+"${mem[@]}"} \
-            -J "claude-$(basename "$PWD")-$(date +%F-%H:%M:%S)" ${opts[@]+"${opts[@]}"} --pty walls run -- claude "$@"
+            -J "claude-$(basename "$PWD")-$(date +%F-%H:%M:%S)" ${opts[@]+"${opts[@]}"} --pty "$walls" run -- claude "$@"
     fi
 }
 # <<< walls: claude in a box <<<
 ```
+
+The line with `command -v` names the `walls` that ran the setup, for a terminal where its environment is not active.
 
 The job gets 7 days, 8G for each CPU and your default Slurm account, or the one in `SLURM_ACCOUNT`. To have other values always, change them in the lines; setup keeps lines you changed. `walls setup --no-alias` leaves the function out. After that, `claude` no longer starts a Claude Code that is installed outside walls; `command claude` still does. Setup does not touch the file when it has an alias `claude` of your own (an alias is used before a function), and for another shell than bash and zsh it writes nothing. To be rid of the function, delete the lines between the two markers.
 

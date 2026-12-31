@@ -5,6 +5,9 @@ Written by hand: add the notes of a change here with the change.
 ## Unreleased
 
 - **The questions of `claude` in a new clone say less, and show that they work.** Setting up `walls push` fetches the repository, which can take a while for a large one: a line "Fetching the repository..." grows a dot every two seconds until it is done. What was said after each yes is gone.
+- **Fixed: `claude` in a new terminal said `walls: command not found`** when walls is installed in a conda or virtual environment that is not active there. The function now falls back to the `walls` that ran the setup. To get this, run `walls setup --alias`, which writes the function anew with the standard time, memory and account.
+- **`walls setup` refuses in a project that walls itself is installed in**, and says how to install it. No box could be started there. The documentation told pixi users to install it that way (`pixi add walls`); it now says `pixi global install`.
+- **Documentation:** where to report a problem, and that each folder has a box home of its own.
 
 ## 0.8.0 (2026-12-31)
 

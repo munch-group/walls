@@ -42,6 +42,9 @@ except OSError:  # pragma: no cover - the folder is gone
 #: False only in walls' own unit tests, which run from the repository.
 ENFORCED = True
 
+#: How to install walls for all of a person's folders.
+INSTALL = "pixi global install -c conda-forge -c munch-group walls"
+
 HINT = ("Install walls outside the folders you wall (pixi global, conda, or pip install --user). "
         "To run it from here all the same, as when developing walls itself: "
         "'walls config set install.allow_writable true'" + " (for boxes of this folder; with --global for all folders).")
@@ -144,6 +147,13 @@ def parts_of_the_installation() -> List[Tuple[str, str]]:
         found.append(("the walls command", os.path.abspath(sys.argv[0])))
     found += [("the module path entry", entry) for entry in module_path()]
     return [(what, path) for what, path in dict.fromkeys(found) if path]
+
+
+def installed_in(place: Callable[[str], Optional[str]]) -> Optional[str]:
+    """The place a box can write that walls is installed in, or None (*place* as for `install_problem`)."""
+    if not ENFORCED:
+        return None
+    return next((where for _what, path in parts_of_the_installation() for where in [place(path)] if where), None)
 
 
 def install_problem(place: Callable[[str], Optional[str]], read_write: Sequence[str] = (),

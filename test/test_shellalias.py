@@ -33,6 +33,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("WALLS_BOX", raising=False)
     monkeypatch.chdir(proj)
     monkeypatch.setattr(A, "available", lambda: True)
+    monkeypatch.setattr(A, "own_command", lambda: "")
     return home
 
 
@@ -112,6 +113,44 @@ def test_options_for_srun_stand_before_two_dashes(home: Path, tmp_path: Path, ty
     assert ("not used" in in_job.stderr) == (typed.startswith("-") and " --" in typed and not typed.startswith("-- "))
     in_box = run(WALLS_BOX="1").stdout.split("|")
     assert in_box[0] == "claude" and ("--" in in_box) == ("-- " in typed + " " and "'fix" not in typed)
+
+
+@pytest.mark.parametrize("shell", [["bash", "--norc"], ["zsh", "-f"]], ids=["bash", "zsh"])
+def test_walls_is_found_when_its_environment_is_not_active(home: Path, tmp_path: Path, monkeypatch, shell: List[str]) -> None:
+    if not shutil.which(shell[0]):
+        pytest.skip(f"no {shell[0]} here")
+    bin, conda, usual = tmp_path / "bin", tmp_path / "my env's" / "bin", tmp_path / "usual"
+    for folder, name, says in ((bin, "srun", "srun"), (conda, "walls", "conda"), (usual, "walls", "usual")):
+        folder.mkdir(parents=True)
+        (folder / name).write_text(f'#!/bin/sh\n{PREPARED}echo {says} "$@"\n')
+        (folder / name).chmod(0o755)
+    monkeypatch.setattr(A, "own_command", lambda: str(conda / "walls"))
+    assert setup().exit_code == 0
+    assert "Added" not in setup().output                                          # the same at a second setup
+
+    def typed(path: str, **env: str) -> str:
+        return subprocess.run([*shell, "-c", f"source '{home}/.bashrc'; cd /tmp; claude hi"],
+                              env={"PATH": f"{path}:/usr/bin:/bin", "HOME": str(home), **env},
+                              capture_output=True, text=True).stdout.strip()
+
+    assert typed(f"{bin}").endswith(f"--pty {conda}/walls run -- claude hi")
+    assert typed(f"{bin}", SLURM_JOB_ID="7") == "conda run -- claude hi"
+    assert typed(f"{bin}:{usual}").endswith("--pty walls run -- claude hi")       # one on PATH comes first
+    assert typed(f"{bin}:{usual}", SLURM_JOB_ID="7") == "usual run -- claude hi"
+
+
+def test_the_command_that_is_running_is_the_one_named(tmp_path: Path, monkeypatch) -> None:
+    for name in ("a", "b"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "walls").write_text("#!/bin/sh\n")
+        (tmp_path / name / "walls").chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path / "b"))
+    monkeypatch.setattr(sys, "argv", [str(tmp_path / "a" / "walls"), "setup"])
+    assert A.own_command() == str(tmp_path / "a" / "walls")
+    monkeypatch.setattr(sys, "argv", ["/x/walls/__main__.py", "setup"])           # python -m walls
+    assert A.own_command() == str(tmp_path / "b" / "walls")
+    monkeypatch.setenv("PATH", "/nowhere")
+    assert A.own_command() == ""
 
 
 def test_lines_a_person_changed_are_kept_unless_told(home: Path) -> None:

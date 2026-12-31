@@ -117,6 +117,26 @@ def test_the_folder_a_command_is_typed_in_does_not_count_when_the_box_gets_anoth
     assert out.exit_code == 0 and "a folder a box can write to" not in out.output, out.output
 
 
+def test_setup_with_walls_in_the_project_says_how_to_install_it_and_sets_nothing_up(env, monkeypatch):
+    from click.testing import CliRunner
+    from walls.cli import walls
+
+    def setup():
+        return CliRunner().invoke(walls, ["setup", "--no-image"])
+
+    installed = [("the walls package", str(env["proj"] / ".pixi" / "envs" / "default" / "walls"))]
+    monkeypatch.setattr(selfcheck, "parts_of_the_installation", lambda: installed)
+    out = setup()
+    assert out.exit_code == 1 and "the folder you are in" in out.output and selfcheck.INSTALL in out.output
+    assert not C.config_path().exists()
+    monkeypatch.chdir(env["home"])                                      # never walled, so this counts for nothing
+    installed[0] = ("the walls package", str(env["home"] / ".local" / "lib" / "walls"))
+    assert setup().exit_code == 0
+    installed[0] = ("the walls package", str(env["other"] / "env" / "lib"))
+    out = setup()
+    assert out.exit_code == 1 and "a folder a box can write" in out.output and "in your home folder" not in out.output
+
+
 # --- at the start of the command ---------------------------------------------------
 
 def run_walls(env, args, cwd, python_args=(), pythonpath=SRC):

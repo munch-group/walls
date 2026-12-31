@@ -21,7 +21,9 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import shutil
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -151,7 +153,19 @@ def checked(time: str, memory: str, account: str) -> None:
         raise AliasError(f"'{account}' is not the name of a Slurm account.")
 
 
-def block(time: str = TIME, memory: str = MEMORY, account: str = "") -> str:
+def own_command() -> str:
+    """The full path of the ``walls`` command that is running, or empty when it cannot be told.
+
+    walls in a conda or virtual environment is on ``PATH`` only while that
+    is active, which it is not in a new terminal.
+    """
+    started = sys.argv[0] if sys.argv else ""
+    found = started if os.path.basename(started) == "walls" and os.path.isfile(started) else shutil.which("walls")
+    path = os.path.abspath(found) if found else ""
+    return path if path.isprintable() else ""
+
+
+def block(time: str = TIME, memory: str = MEMORY, account: str = "", command: str = "") -> str:
     """The marked lines for the shell's file.
 
     Parameters
@@ -163,9 +177,13 @@ def block(time: str = TIME, memory: str = MEMORY, account: str = "") -> str:
     account
         The Slurm account it is charged to; empty for the default one, or
         the one in ``SLURM_ACCOUNT``.
+    command
+        The full path of ``walls`` (see `own_command`), used in a shell
+        that has none on its ``PATH``; empty to leave that out.
     """
     checked(time, memory, account)
     charged = f" -A {account}" if account else ""
+    elsewhere = [f"    command -v walls >/dev/null 2>&1 || walls={shlex.quote(command)}"] if command else []
     return "\n".join([
         BEGIN,
         "# Written by 'walls setup'. 'walls setup --alias' writes it anew; delete these lines to be rid of it.",
@@ -174,7 +192,7 @@ def block(time: str = TIME, memory: str = MEMORY, account: str = "") -> str:
         '        command claude "$@"',
         '        return',
         '    fi',
-        f'    local arg sep="" mem=(--mem-per-cpu {memory}) opts=()',
+        f'    local arg sep="" walls=walls mem=(--mem-per-cpu {memory}) opts=()',
         '    case "$1" in -*)                          # claude SRUN-OPTIONS -- CLAUDE-ARGUMENTS',
         '        for arg in "$@"; do',
         '            if [ "$arg" = "--" ]; then sep=1; break; fi',
@@ -187,13 +205,14 @@ def block(time: str = TIME, memory: str = MEMORY, account: str = "") -> str:
         '        done',
         '        shift',
         '    fi',
-        '    walls claude prepare --once || return     # in a new clone: offers walls push, and GitHub to read',
+        *elsewhere,
+        '    "$walls" claude prepare --once || return  # in a new clone: offers walls push, and GitHub to read',
         '    if [ -n "$SLURM_JOB_ID" ]; then           # in a job already: a box, without a job of its own',
         '        [ ${#opts[@]} -eq 0 ] || echo "claude: in a job already, so not used: ${opts[*]}" >&2',
-        '        walls run -- claude "$@"',
+        '        "$walls" run -- claude "$@"',
         '    else',
         f'        srun -t {time} ${{mem[@]+"${{mem[@]}}"}}{charged} \\',
-        '            -J "claude-$(basename "$PWD")-$(date +%F-%H:%M:%S)" ${opts[@]+"${opts[@]}"} --pty walls run -- claude "$@"',
+        '            -J "claude-$(basename "$PWD")-$(date +%F-%H:%M:%S)" ${opts[@]+"${opts[@]}"} --pty "$walls" run -- claude "$@"',
         '    fi',
         '}',
         END,

@@ -1324,6 +1324,38 @@ def _in_home(path: Path) -> str:
         return str(path)
 
 
+def _setup_installation(cfg: C.Config) -> None:
+    """Refuse a setup of a walls that no box can be started with where it is typed.
+
+    That is a walls in the environment of the project in the current
+    folder (``pixi add walls``), or in a folder boxes have been given: a
+    box there could change walls, so every start would be refused.  A
+    current folder that is never walled, such as the home folder, does not
+    count.
+    """
+    from . import hostenv, selfcheck
+    from .launch import check_writable
+
+    if cfg["install"]["allow_writable"]:
+        return
+    here = Path(os.path.realpath(os.getcwd()))
+    try:
+        check_writable(here, cfg, Path(os.path.realpath(Path.home())), "walled folder")
+        also = [here]
+    except LaunchError:
+        also = []
+    where = selfcheck.installed_in(hostenv.checker(also, cwd=False))
+    if where is None:
+        return
+    is_here = where == str(here)
+    _fail(f"walls is installed in {where}, " + ("the folder you are in" if is_here else "a folder a box can write")
+          + ". A box there could change walls itself, so walls starts none. Install walls outside your projects "
+          "and run 'walls setup' again:"
+          + f"\n  {selfcheck.INSTALL}\n"
+          + ("To use this one for other folders only, run 'walls setup' in your home folder. " if is_here else "")
+          + "Nothing was set up.")
+
+
 def _setup_function(name: str, flag: Optional[bool]) -> bool:
     """Put the shell function *name*, ``claude`` or ``git``, into the shell's file.
 
@@ -1346,7 +1378,7 @@ def _setup_function(name: str, flag: Optional[bool]) -> bool:
         if flag and name == "claude":
             click.echo("The function 'claude' was not added: there is no srun here, so no Slurm job to start it in.")
         return False
-    wanted = A.block() if name == "claude" else A.git_block()
+    wanted = A.block(command=A.own_command()) if name == "claude" else A.git_block()
     path = A.rcfile(name)
     if path is None:
         if name == "claude" or flag:
@@ -1487,6 +1519,7 @@ def setup(no_image: bool, network: Optional[str], alias: Optional[bool],
     raw = _load_raw()
     cfg = C.effective(raw)
     new = not C.config_path().exists()
+    _setup_installation(C.effective(raw, os.getcwd()))
     P.ensure_dirs(cfg)
     _setup_network(new, network)
     if new:
