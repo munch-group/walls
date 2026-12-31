@@ -412,7 +412,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h2 class="anchored" data-anchor-id="the-network">The network</h2>
 <section id="what-is-open" class="level3">
 <h3 class="anchored" data-anchor-id="what-is-open">What is open</h3>
-<p>A setup made by walls 0.4.7 or later limits the network with the relay (below). Without that (<code>apptainer.network = host</code>, which is what an earlier setup has until <code>walls setup</code> asks) the network is not walled in. A box then shares the network namespace of its host, so a program in it has the network reach you have there:</p>
+<p>A setup made by walls 0.4.7 or later limits the network with the relay (below). Without that (<code>apptainer.network = host</code>, which is what an earlier setup has until <code>walls setup --network packages</code>) the network is not walled in. A box then shares the network namespace of its host, so a program in it has the network reach you have there:</p>
 <ul>
 <li>the internet, directly or through the site’s proxy,</li>
 <li>other machines of the site,</li>
