@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import signal
+import subprocess
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -52,6 +55,23 @@ def run(cmd: List[str]) -> int:
     """
     Path(cmd[-2]).parent.mkdir(parents=True, exist_ok=True)
     return supervise(cmd, env=hostenv.build("image"))
+
+
+def run_quietly(cmd: List[str]) -> Tuple[int, str]:
+    """Run *cmd* like `run`, but without any terminal, and return its exit code and what it printed."""
+    Path(cmd[-2]).parent.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.Popen(cmd, env=hostenv.build("image"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        said = proc.communicate()[0]
+    except BaseException:                      # Ctrl-C: it is not in the terminal's group, so it is told here
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except OSError:
+            pass
+        proc.wait()
+        raise
+    return proc.returncode, said.decode("utf-8", "replace")
 
 
 def human_size(n: int) -> str:

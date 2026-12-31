@@ -838,12 +838,12 @@ a slip and no wall: it is there in interactive bash only.
 --no-git-guard leaves it out.
 
 A program cannot change the shell it was started from: the functions
-are there in a new terminal, or after the command setup shows.
+are there in a new terminal, or after 'source \~/.bashrc' (for zsh:
+'source \~/.zshrc').
 
 | Option | |
 |---|---|
 | `--no-image` | Skip pulling an image. |
-| `--no-claude` | Do not say how Claude Code is installed. |
 | <code>--network [own&#124;packages&#124;all]</code> | How much of the network boxes may use: own (Claude's own service only), packages (also download Python and conda packages; a new setup has this) or all (no limits). |
 | `--alias / --no-alias` | The shell function 'claude' in \~/.bashrc or \~/.zshrc, which starts Claude Code in a box as a Slurm job: write it anew, or do not add it. |
 | `--git-guard / --no-git-guard` | The shell function 'git' in \~/.bashrc, which in a repository a box can write refuses the git commands that would run the box's settings and hooks: write it anew, or do not add it. |

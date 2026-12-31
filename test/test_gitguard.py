@@ -121,14 +121,14 @@ def test_elsewhere_and_past_the_function_git_is_as_before(home: Path, tmp_path: 
 
 
 def setup(*args: str):
-    return CliRunner().invoke(walls, ["setup", "--no-image", "--no-claude", "--network", "own", *args], input="")
+    return CliRunner().invoke(walls, ["setup", "--no-image", "--network", "own", *args], input="")
 
 
 def test_setup_adds_the_function_once_and_leaves_an_alias(home: Path) -> None:
     rc = home / ".bashrc"
     rc.write_text("export EDITOR=vi\n")
     out = setup()
-    assert out.exit_code == 0 and "added the function 'git' to" in out.output
+    assert out.exit_code == 0 and "Added the function 'git' to ~/.bashrc." in out.output
     text = rc.read_text()
     assert text.startswith("export EDITOR=vi\n\n" + A.GIT_BEGIN) and text.endswith(A.GIT_END + "\n")
     assert A.BEGIN not in text                                         # the function claude is its own matter

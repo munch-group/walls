@@ -71,6 +71,7 @@ def _setup_leaves_the_shell_alone(monkeypatch):
 
     monkeypatch.setattr(shellalias, "available", lambda: False)
     monkeypatch.setattr(shellalias, "guard_available", lambda: False)
+    monkeypatch.setattr(shellalias, "running_shell", lambda: "")
 
 
 @pytest.fixture(autouse=True)

@@ -212,7 +212,7 @@ def test_a_change_of_the_mode_says_what_it_gives(env: dict) -> None:
 @pytest.fixture
 def no_box():
     """Setup without an image or an installer: only what it writes is looked at."""
-    return lambda *args: run("setup", "--no-image", "--no-claude", *args, input="")
+    return lambda *args: run("setup", "--no-image", *args, input="")
 
 
 def network() -> tuple:
@@ -225,17 +225,15 @@ def test_a_new_setup_is_limited_without_being_asked(env: dict, no_box) -> None:
     assert out.exit_code == 0, out.output
     mode, allow = network()
     assert mode == "relay" and set(allow) == {e for n in ("claude", "python", "conda") for e in PR.PRESETS[n].entries}
-    assert "github.com:443" not in allow and "Claude reaches only Claude Code itself, Python packages" in out.output and "walls net log --summary" in out.output
+    assert "github.com:443" not in allow and "Claude reaches only its own service and Python and conda packages." in out.output
     assert "apptainer" in C.load_raw() and "How much" not in out.output
     again = no_box()                                          # chosen now: not touched, not mentioned
     assert network() == (mode, allow) and "network" not in again.output.lower().replace("no network", "")
 
 
-def test_a_new_setup_says_what_is_open_and_about_github(env: dict, no_box) -> None:
+def test_a_new_setup_holds_no_github(env: dict, no_box) -> None:
     out = no_box()
-    assert out.exit_code == 0, out.output
-    assert "walls config set github.read public --global" in out.output and "net allow github" not in out.output
-    assert "walls push" in out.output and "walls run -- claude" in out.output.split("Done.")[1]
+    assert out.exit_code == 0 and "walls run -- claude" in out.output, out.output
     mode, allow = network()
     assert mode == "relay" and "pypi.org:443" in allow and "github.com:443" not in allow
 

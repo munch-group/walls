@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import List
 
@@ -36,7 +37,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def setup(*args: str):
-    return CliRunner().invoke(walls, ["setup", "--no-image", "--no-claude", "--network", "own", *args], input="")
+    return CliRunner().invoke(walls, ["setup", "--no-image", "--network", "own", *args], input="")
 
 
 def test_setup_adds_the_function_without_asking_and_only_once(home: Path) -> None:
@@ -47,11 +48,11 @@ def test_setup_adds_the_function_without_asking_and_only_once(home: Path) -> Non
     text = rc.read_text()
     assert text.startswith("export EDITOR=vi\n\n" + A.BEGIN + "\n") and text.endswith(A.END + "\n")
     assert "srun -t 7-00:00:00 " in text and "mem=(--mem-per-cpu 8G)" in text and " -A " not in text
-    assert f"added the function 'claude' to {rc}" in out.output and "--no-alias" in out.output
-    assert out.output.split("Done.")[1].split("\n")[2].strip() == "claude"       # how to start it, from now on
+    said = ["Network: Claude reaches only its own service.", "Added the function 'claude' to ~/.bashrc."]
+    end = "Open a new terminal, go to your project and type: claude"
+    assert [line for line in out.output.splitlines() if "ogin does not" not in line and "image" not in line] == [*said, end]
     again = setup()
-    assert rc.read_text() == text and "added the function" not in again.output   # there already: nothing said
-    assert f"source {rc}" in out.output and f"source {rc}" in again.output
+    assert rc.read_text() == text and "Added the function" not in again.output and end in again.output   # there already: nothing said
     assert subprocess.run(["bash", "-n", str(rc)]).returncode == 0               # bash takes the file
 
 
@@ -123,12 +124,12 @@ def test_lines_a_person_changed_are_kept_unless_told(home: Path) -> None:
 
 
 def test_a_login_that_does_not_read_the_file_is_said(home: Path) -> None:
-    said = "A login does not seem to read"
+    said = "Your login does not read ~/.bashrc"
     out = setup()
-    assert said in out.output and f"line into {home}/.bash_profile" in out.output
+    assert said in out.output and "line to ~/.bash_profile" in out.output
     (home / ".profile").write_text("# . ~/.bashrc\n")
     out = setup()
-    assert said in out.output and f"line into {home}/.profile" in out.output
+    assert said in out.output and "line to ~/.profile" in out.output
     (home / ".profile").write_text("[ -f ~/.bashrc ] && . ~/.bashrc\n")
     assert said not in setup().output
     (home / ".bash_profile").write_text("export A=1\n")                           # bash reads this one and no other
@@ -138,7 +139,7 @@ def test_a_login_that_does_not_read_the_file_is_said(home: Path) -> None:
 def test_where_it_is_not_added(home: Path, monkeypatch) -> None:
     rc = home / ".bashrc"
     out = setup("--no-alias")
-    assert out.exit_code == 0 and not rc.exists() and "source" not in out.output
+    assert out.exit_code == 0 and not rc.exists() and "walls run -- claude" in out.output
     monkeypatch.setenv("WALLS_BOX", "1")                                         # in a box
     assert setup().exit_code == 0 and not rc.exists()
     monkeypatch.delenv("WALLS_BOX")
@@ -146,9 +147,9 @@ def test_where_it_is_not_added(home: Path, monkeypatch) -> None:
     out = setup()
     assert "has an alias 'claude' of your own" in out.output and A.BEGIN not in rc.read_text()
     rc.unlink()
-    monkeypatch.setenv("SHELL", "/usr/bin/fish")                                 # another shell: shown, not written
+    monkeypatch.setenv("SHELL", "/usr/bin/fish")                                 # another shell
     out = setup()
-    assert "claude() {" in out.output and "only for bash" in out.output and not rc.exists()
+    assert "claude() {" not in out.output and "for bash and zsh only" in out.output and not rc.exists()
     monkeypatch.setenv("SHELL", "/bin/bash")
     monkeypatch.setattr(A, "available", lambda: False)                           # no Slurm here
     out = setup("--alias")
@@ -162,10 +163,34 @@ def test_zsh_gets_the_function_claude_in_its_own_file(home: Path, tmp_path: Path
     out = setup()
     rc = home / ".zshrc"
     assert out.exit_code == 0 and rc.read_text() == A.block() and not (home / ".bashrc").exists(), out.output
-    assert f"source {rc}" in out.output and "A login does not" not in out.output and "it is for bash only" in out.output
+    assert "to ~/.zshrc." in out.output and "Your login does not" not in out.output and "'git'" not in out.output
     monkeypatch.setenv("ZDOTDIR", str(tmp_path))
     setup()
     assert (tmp_path / ".zshrc").read_text() == A.block()
+
+
+def test_a_login_shell_of_the_site_s_that_starts_bash_is_bash(home: Path, monkeypatch) -> None:
+    for shell, name in (("/usr/local/bin/bash-login-check", "bash"), ("/bin/zsh-5.9", "zsh"), ("/bin/tcsh", "tcsh"),
+                        ("/usr/bin/nologin", ""), ("", "")):
+        monkeypatch.setenv("SHELL", shell)
+        assert A.shell() == name
+    monkeypatch.setenv("SHELL", "/bin/zsh")
+    monkeypatch.setattr(A, "running_shell", lambda: "bash")                      # typed in bash all the same
+    assert A.shell() == "bash" and A.rcfile() == home / ".bashrc"
+
+
+@pytest.mark.skipif(not Path("/proc/self/stat").exists(), reason="needs /proc")
+def test_the_shell_walls_was_typed_in(tmp_path: Path) -> None:
+    say = tmp_path / "say"
+    code = "import sys; sys.path.insert(0, sys.argv[1]); from walls import shellalias as A; print('found', A.running_shell())"
+    src = Path(A.__file__).parent.parent
+    say.write_text(f'{sys.executable} -c "{code}" {src}\n')
+    typed = subprocess.run(["bash", "--norc"], input=say.read_text() + "true\n", capture_output=True, text=True)
+    assert typed.stdout == "found bash\n", typed.stderr
+    # a script does not count: the shell it was started from does
+    if shutil.which("zsh"):
+        typed = subprocess.run(["zsh", "-f"], input=f"bash {say}\ntrue\n", capture_output=True, text=True)
+        assert typed.stdout == "found zsh\n", typed.stderr
 
 
 def test_a_bashrc_that_is_a_link_stays_one(home: Path, tmp_path: Path) -> None:

@@ -44,7 +44,7 @@ Run the one-time setup, on the front end if you are on a cluster:
 walls setup
 ```
 
-It asks nothing. It creates the `~/.walls` folder, limits the network to what Claude needs and Python and conda packages ([Network](#network)), pulls the default Linux image, and adds two functions to your `~/.bashrc` (for zsh: only `claude`, to `~/.zshrc`): `claude`, which starts Claude Code in a box as a Slurm job ([Claude Code](#claude-code)), and `git`, which protects you in folders a box can write ([Walled git repos](#walled-git-repos)). At the end it shows the command that makes the functions known in the terminal you are in; a new terminal has them by itself. For another shell than bash and zsh, setup shows the lines of `claude` for you to put into your shell's file instead. Running it again changes nothing that is there already.
+It asks nothing. It creates the `~/.walls` folder, limits the network to what Claude needs and Python and conda packages ([Network](#network)), pulls the default Linux image, and adds two functions to your `~/.bashrc` (for zsh: only `claude`, to `~/.zshrc`): `claude`, which starts Claude Code in a box as a Slurm job ([Claude Code](#claude-code)), and `git`, which protects you in folders a box can write ([Walled git repos](#walled-git-repos)). Open a new terminal to have the functions, or run `source ~/.bashrc` (for zsh: `source ~/.zshrc`) in the one you are in. For other shells setup adds none. Running it again changes nothing that is there already.
 
 On a cluster you can now `cd` to the folder you want to work in and type:
 
@@ -101,7 +101,7 @@ claude() {
 # <<< walls: claude in a box <<<
 ```
 
-The job gets 7 days, 8G for each CPU and your default Slurm account, or the one in `SLURM_ACCOUNT`. To have other values always, change them in the lines; setup keeps lines you changed. `walls setup --no-alias` leaves the function out. After that, `claude` no longer starts a Claude Code that is installed outside walls; `command claude` still does. Setup does not touch the file when it has an alias `claude` of your own (an alias is used before a function), and for another shell than bash and zsh it shows the lines and writes nothing. To be rid of the function, delete the lines between the two markers.
+The job gets 7 days, 8G for each CPU and your default Slurm account, or the one in `SLURM_ACCOUNT`. To have other values always, change them in the lines; setup keeps lines you changed. `walls setup --no-alias` leaves the function out. After that, `claude` no longer starts a Claude Code that is installed outside walls; `command claude` still does. Setup does not touch the file when it has an alias `claude` of your own (an alias is used before a function), and for another shell than bash and zsh it writes nothing. To be rid of the function, delete the lines between the two markers.
 
 To give the job other options, put them first, then `--`, then what is for Claude:
 
@@ -511,7 +511,7 @@ Folders that `walls moved --replace` put aside (their names end in `.before-move
 
 ## Network
 
-A new setup limits the network of boxes: Claude reaches its own service, which it needs to work, and Python and conda packages (PyPI, conda-forge, bioconda). It reaches no web pages and no GitHub; setup says how to let boxes read from it ([Read-only GitHub](#read-only-github)). `walls setup --network own` leaves out the packages too, and `--network all` sets no limits.
+A new setup limits the network of boxes: Claude reaches its own service, which it needs to work, and Python and conda packages (PyPI, conda-forge, bioconda). It reaches no web pages and no GitHub; boxes can be allowed to read from it ([Read-only GitHub](#read-only-github)). Jobs that Claude submits to Slurm get no network. `walls setup --network own` leaves out the packages too, and `--network all` sets no limits.
 
 With a limited network a box reaches only the hosts on a list. Hosts for common work come in presets, so you do not have to know their names:
 

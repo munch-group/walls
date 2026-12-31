@@ -5,8 +5,9 @@ Written by hand: add the notes of a change here with the change.
 ## 0.8.0 (2026-12-31)
 
 - **The two questions of `claude` in a new clone are one line each.** Enter now means yes for reading the repository on GitHub too, unless a box had the folder before. What a yes gives a box is in the documentation: `gh` in the box can then read everything your login can.
-- **Changed behaviour: `walls setup` runs on a cluster front end and asks nothing.** It makes a new setup with the safe choices: a network limited to Claude's service and packages, the default image, and the shell functions `claude` and `git` in `~/.bashrc`. The options `--network`, `--no-alias` and `--no-git-guard` choose otherwise. An alias of your own and lines you changed are left alone, and setup says so when a login does not read `~/.bashrc`. `--yes` and `--private-pid` are gone, as there is nothing left for them to do. It ends with the command that makes the functions known in the terminal you are in.
+- **Changed behaviour: `walls setup` runs on a cluster front end and asks nothing.** It makes a new setup with the safe choices: a network limited to Claude's service and packages, the default image, and the shell functions `claude` and `git` in `~/.bashrc`. The options `--network`, `--no-alias` and `--no-git-guard` choose otherwise. An alias of your own and lines you changed are left alone, and setup says so when a login does not read `~/.bashrc`. `--yes`, `--private-pid` and `--no-claude` are gone, as there is nothing left for them to do. It prints a line for each thing it did, and what the image download prints only when it fails.
 - **New: `walls setup` adds the function `claude` for zsh too**, to `~/.zshrc`. The function `git` is still for bash only.
+- **Fixed: `walls setup` did not know bash where the login shell is a program of the site's** that starts it, such as `bash-login-check`. It now looks at the shell it was typed in.
 
 ## 0.7.0 (2026-12-30)
 

@@ -67,13 +67,47 @@ def guard_available() -> bool:
     return bool(shutil.which("git")) and not os.environ.get("WALLS_BOX")
 
 
+#: The shells walls looks for; it writes functions for the first two.
+_SHELLS = ("bash", "zsh", "fish", "tcsh", "csh", "ksh", "dash", "sh")
+
+
+def running_shell() -> str:
+    """The shell walls was typed in: the nearest one above this process that a person types into, or empty.
+
+    One that runs a script or a command (``bash install.sh``, ``sh -c``)
+    is passed over.  Read from ``/proc``, so found on Linux only.
+    """
+    pid = os.getppid()
+    while pid > 1:
+        try:
+            args = Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", "replace").rstrip("\0").split("\0")
+            stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+            pid = int(stat.rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            return ""
+        name = os.path.basename(args[0]).lstrip("-")
+        if name in _SHELLS and all(arg.startswith("-") and (arg.startswith("--") or "c" not in arg)
+                                   for arg in args[1:]):
+            return name
+    return ""
+
+
 def shell() -> str:
-    """The name of the person's login shell, such as ``bash``."""
-    return os.path.basename(os.environ.get("SHELL", ""))
+    """The name of the person's shell, such as ``bash``, or empty.
+
+    That is the one walls was typed in, else the login shell in ``SHELL``.
+    A site can have a login shell of its own that starts bash
+    (``/usr/local/bin/bash-login-check``): the name in it counts.
+    """
+    found = running_shell()
+    if found in ("bash", "zsh"):
+        return found
+    words = re.split(r"[^a-z]+", os.path.basename(os.environ.get("SHELL", "")))
+    return found or next((name for name in _SHELLS if name in words), "")
 
 
 def rcfile(name: str = "claude") -> Optional[Path]:
-    """The file the login shell reads when it starts, for the function *name*; None where walls writes none.
+    """The file the person's shell reads when it starts, for the function *name*; None where walls writes none.
 
     ``~/.bashrc`` for bash.  For zsh ``.zshrc`` in ``ZDOTDIR`` or the home
     folder, for ``claude`` only: the lines of ``git`` are for bash.

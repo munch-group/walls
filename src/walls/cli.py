@@ -1281,25 +1281,27 @@ def _setup_pull(cfg: C.Config) -> None:
     target = I.image_path(cfg, name)
     if target.exists():
         return
-    have = [n for n, _, _ in I.list_images(cfg)]
-    if have:
-        click.echo(f"The default image {I.image_path(cfg, None)} is missing (images you have: {', '.join(have)}).")
-    else:
-        click.echo("No image has been pulled yet.")
-    click.echo(f"Pulling {src} to {target}. This takes some minutes.")
     try:
         cmd = I.pull_command(cfg, src, name)
+        own_keyring()
     except LaunchError as exc:
         _fail(str(exc))
-    click.echo("$ " + " ".join(cmd))
-    if _image_run(cfg, cmd) != 0:
-        _fail("image pull failed. The image comes over the network, which may work at a second try: run "
+    click.echo("Fetching the Linux image...", nl=False)
+    rc = -1
+    try:
+        rc, said = I.run_quietly(cmd)
+    finally:
+        click.echo(" done." if rc == 0 else "")          # the line is ended after Ctrl-C, too
+    if rc != 0:
+        for line in said.splitlines()[-15:]:
+            click.echo("  " + _shown(line), err=True)
+        _fail("the image could not be fetched. It comes over the network, which may work at a second try: run "
               "'walls setup' again")
     if target != I.image_path(cfg, None):
         raw = _load_raw()
         C.set_value(raw, "image.default", name, None)
         C.save_raw(raw)
-        click.echo(f"default image: {name}")
+        click.echo(f"The default image is now {name}.")
 
 
 #: ``walls setup --network``: what each choice puts on the list (the presets), or None for no limits.
@@ -1310,6 +1312,14 @@ _NETWORK_CHOICES: Dict[str, Optional[tuple]] = {"own": ("claude",), "packages": 
 def _at_terminal() -> bool:
     """A person can be asked: standard input and output are a terminal."""
     return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def _in_home(path: Path) -> str:
+    """*path* as a person writes it, with ``~`` for the home folder."""
+    try:
+        return f"~/{path.relative_to(Path.home())}"
+    except ValueError:
+        return str(path)
 
 
 def _setup_function(name: str, flag: Optional[bool]) -> bool:
@@ -1337,31 +1347,27 @@ def _setup_function(name: str, flag: Optional[bool]) -> bool:
     wanted = A.block() if name == "claude" else A.git_block()
     path = A.rcfile(name)
     if path is None:
-        click.echo("\nTo start Claude Code in a box by typing 'claude', put these lines into the file your shell "
-                   "reads when it starts (walls writes them itself only for bash and zsh):\n\n" + wanted
-                   if name == "claude" else
-                   "\nThe function 'git', which refuses git commands that would run a box's settings and hooks, was "
-                   "not added: it is for bash only.")
+        if name == "claude" or flag:
+            click.echo(f"The function '{name}' was not added: walls writes it for bash "
+                       + ("and zsh only." if name == "claude" else "only."))
         return False
+    file = _in_home(path)
     try:
         now = A.state(path, wanted, name)
         if now == "alias":
-            click.echo(f"{path} has an alias '{name}' of your own, which is used before a function: left as it is.")
+            click.echo(f"{file} has an alias '{name}' of your own, which is used before a function: left as it is.")
             return False
         if now == "same":
             return True
         if now == "other" and not flag:
-            click.echo(f"{path} has walls' function '{name}' with other lines than this version writes: left "
+            click.echo(f"{file} has walls' function '{name}' with other lines than this version writes: left "
                        f"as it is. 'walls setup {option}' writes it anew.")
             return True
         A.write(path, wanted)
     except A.AliasError as exc:
         click.echo(f"The function '{name}' was not added: {exc}")
         return False
-    does = ("typing 'claude' starts Claude Code in a box, as a Slurm job." if name == "claude" else
-            "in a repository a box can write, git refuses what would run the box's settings and hooks.")
-    click.echo(f"added the function '{name}' to {path}: {does} To leave it out: delete its lines there, and run "
-               f"setup with {option.replace('--', '--no-')}.")
+    click.echo(f"Added the function '{name}' to {file}.")
     return True
 
 
@@ -1417,7 +1423,7 @@ def _setup_network(new: bool, flag: Optional[str]) -> None:
     wanted = _NETWORK_CHOICES[choice]
     if wanted is None:
         _edit(C.set_value, None, "apptainer.network", "host")
-        click.echo("network: no limits (apptainer.network = host). To limit it later: walls setup --network packages")
+        click.echo("Network: no limits.")
         return
     have = PR.normal(C.effective(raw)["network"]["allow"])
     adding = [e for name in wanted for e in PR.PRESETS[name].entries if e not in have]
@@ -1426,19 +1432,13 @@ def _setup_network(new: bool, flag: Optional[str]) -> None:
     if adding:
         _edit(C.add_values, None, "network.allow", adding)
     others = [e for e in have if not any(e in PR.PRESETS[name].entries for name in wanted)]
-    click.echo("Network: Claude reaches only " + ", ".join(PR.PRESETS[name].label for name in wanted)
-               + (_shown(", and what was on the list before: " + ", ".join(others)) if others else "")
-               + ".\n  Jobs that Claude submits to Slurm get no network.")
-    if not all(e in have for e in PR.GITHUB_SENDS) and C.effective(raw)["github"]["read"] == "off":
-        click.echo("\nGitHub is not included. Claude can be allowed to read from it, without being able to upload:\n"
-                   "    walls config set github.read public --global    (public repositories, no login)\n"
-                   "or in 'walls permissions', on the screen GitHub, where your own repositories can be chosen too.\n"
-                   "To publish your work: 'walls push', run outside the box.")
+    click.echo("Network: Claude reaches only its own service"
+               + (" and Python and conda packages" if choice == "packages" else "")
+               + (_shown(", and what was on the list before: " + ", ".join(others)) if others else "") + ".")
 
 
 @walls.command()
 @click.option("--no-image", is_flag=True, help="Skip pulling an image.")
-@click.option("--no-claude", is_flag=True, help="Do not say how Claude Code is installed.")
 @click.option("--network", "network", type=click.Choice(list(_NETWORK_CHOICES)), default=None,
               help="How much of the network boxes may use: own (Claude's own service only), "
                    "packages (also download Python and conda packages; a new setup has this) or all (no limits).")
@@ -1448,7 +1448,7 @@ def _setup_network(new: bool, flag: Optional[str]) -> None:
 @click.option("--git-guard/--no-git-guard", "git_guard", default=None,
               help="The shell function 'git' in ~/.bashrc, which in a repository a box can write refuses the git "
                    "commands that would run the box's settings and hooks: write it anew, or do not add it.")
-def setup(no_image: bool, no_claude: bool, network: Optional[str], alias: Optional[bool],
+def setup(no_image: bool, network: Optional[str], alias: Optional[bool],
           git_guard: Optional[bool]) -> None:
     """One-time setup: folders, settings, network, image, Claude.
 
@@ -1479,22 +1479,21 @@ def setup(no_image: bool, no_claude: bool, network: Optional[str], alias: Option
     --no-git-guard leaves it out.
 
     A program cannot change the shell it was started from: the functions
-    are there in a new terminal, or after the command setup shows.
+    are there in a new terminal, or after 'source ~/.bashrc' (for zsh:
+    'source ~/.zshrc').
     """
     raw = _load_raw()
     cfg = C.effective(raw)
     new = not C.config_path().exists()
-    for p in P.ensure_dirs(cfg):
-        click.echo(f"created {p}")
+    P.ensure_dirs(cfg)
     _setup_network(new, network)
     if new:
         raw = _load_raw()
         raw.setdefault("image", {}).setdefault("default", cfg["image"]["default"])
         C.save_raw(raw)
-        click.echo(f"created {C.config_path()}")
     cfg = C.effective(_load_raw())
     claude_function = _setup_function("claude", alias)
-    git_function = _setup_function("git", git_guard)
+    _setup_function("git", git_guard)
 
     if not no_image and not I.image_path(cfg, None).exists():
         _setup_pull(cfg)
@@ -1504,22 +1503,16 @@ def setup(no_image: bool, no_claude: bool, network: Optional[str], alias: Option
         click.echo(f"The default image {img} is missing: fetch it with 'walls image pull', or choose "
                    "another with 'walls image use NAME --global' (see 'walls image list').")
 
-    if not no_claude:
-        click.echo("Claude Code is installed for each folder at its first start there.")
-    start = "claude" if claude_function else ("srun --pty " if shutil.which("srun") else "") + "walls run -- claude"
-    click.echo("\nDone.\n"
-               f"Start Claude in a project:   cd your-project\n"
-               f"                             {start}\n"
-               "What Claude may reach, and what it was refused:   walls net list     walls net log --summary")
-    if claude_function or git_function:
+    if claude_function:
         from . import shellalias as A
 
-        path = A.rcfile()
-        if path is not None and not A.read_at_login():
-            click.echo(f"\nA login does not seem to read {path}, so the functions would be missing after it. Put this "
-                       f"line into {A.login_file()}:\n    [ -f ~/.bashrc ] && . ~/.bashrc")
-        if path is not None:
-            click.echo(f"\nA new terminal knows the functions. In this one, run this first:\n    source {path}")
+        if not A.read_at_login():
+            click.echo(f"Your login does not read ~/.bashrc. Add this line to {_in_home(A.login_file())}: "
+                       "[ -f ~/.bashrc ] && . ~/.bashrc")
+        click.echo("Open a new terminal, go to your project and type: claude")
+    else:
+        start = ("srun --pty " if shutil.which("srun") else "") + "walls run -- claude"
+        click.echo(f"Go to your project and type: {start}")
 
 
 @walls.command()

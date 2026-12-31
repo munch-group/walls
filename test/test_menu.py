@@ -119,7 +119,7 @@ def test_rows_that_do_something_are_set_apart_and_say_what_they_do(env: dict) ->
 
 
 def test_the_network_screens_show_what_holds(env: dict) -> None:
-    CliRunner().invoke(walls, ["setup", "--no-image", "--no-claude", "--network", "packages"])
+    CliRunner().invoke(walls, ["setup", "--no-image", "--network", "packages"])
     CliRunner().invoke(walls, ["net", "allow", "example.org", "--yes"])
     out = menu(MAIN["network"]).output
     assert "only the hosts on the list: claude, python, conda, 1 host(s) added by hand" in out
@@ -505,7 +505,7 @@ def test_the_question_before_a_host_is_allowed_says_what_it_risks(env: dict, mon
 
 
 def test_hosts_for_all_folders_are_shown_and_not_changed_in_the_menu(env: dict) -> None:
-    CliRunner().invoke(walls, ["setup", "--no-image", "--no-claude", "--network", "own"])        # for all folders
+    CliRunner().invoke(walls, ["setup", "--no-image", "--network", "own"])        # for all folders
     CliRunner().invoke(walls, ["net", "allow", "example.org", "--yes", "--global"])
     out = hosts().output
     fixed = [ln for ln in out.splitlines() if "set for all folders" in ln and "[x]" in ln]

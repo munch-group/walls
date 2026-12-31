@@ -48,7 +48,7 @@ report("before setup a start says that the network was never chosen", "was never
 
 code, out, err = walls("setup", "--network", "packages", "--no-alias", "--no-git-guard")
 report("walls setup --network packages: the relay with claude, python and conda",
-       code == 0 and "Claude reaches only Claude Code itself" in out, out[-500:] + err[-300:])
+       code == 0 and "Claude reaches only its own service" in out, out[-500:] + err[-300:])
 
 code, out, err = walls("claude", "install")
 homes = os.path.join(home, "homes")

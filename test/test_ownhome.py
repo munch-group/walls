@@ -97,12 +97,11 @@ def run(*args: str, input: str = ""):
     return CliRunner().invoke(walls, list(args), input=input)
 
 
-def test_setup_installs_nothing_and_says_when_claude_is_installed(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_setup_installs_no_claude(env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     ran = []
     monkeypatch.setattr(P, "install_claude", lambda cfg, **kw: ran.append(cfg["paths"]["home"]) or 0)
     out = run("setup", "--no-image", "--network", "all")
     assert out.exit_code == 0 and not ran, out.output
-    assert "Claude Code is installed for each folder at its first start there" in out.output
     assert (env["walls"] / "homes").is_dir() and not (env["walls"] / "home").exists()
     assert oct((env["walls"] / "homes").stat().st_mode & 0o777) == "0o700"
 
