@@ -95,20 +95,24 @@ def test_only_the_file_itself_is_read(env: Dict[str, Path], monkeypatch: pytest.
 
 def test_a_new_clone_is_asked_for_both_and_only_once(made: List[str]) -> None:
     clone_of(LABS)
-    out = prepare("--once", input="\ny\n")                                   # Enter is yes for a new clone
+    out = prepare("--once", input="\n\n")                                    # Enter is yes for a new clone
     assert out.exit_code == 0, out.output
     assert made == [LABS] and f"a clone of {LABS}." in out.output and "A box could write" not in out.output
-    assert "gh can then read everything your login can read" in out.output
+    assert "Do you want to allow boxes in this folder to read lab/tool on GitHub? [Y/n]" in out.output
     assert own()["github"] == {"read": "list", "repos": ["lab/tool"]}
     again = prepare("--once")
     assert again.exit_code == 0 and again.output == ""
     assert "this folder has what a clone needs" in prepare().output
 
 
-def test_no_is_remembered_and_enter_is_no_for_github(made: List[str]) -> None:
+def test_no_is_remembered_and_nothing_more_is_said(made: List[str]) -> None:
     clone_of(LABS)
-    out = prepare("--once", input="n\n\n")
+    out = prepare("--once", input="n\nn\n")
     assert out.exit_code == 0 and made == [] and own() == {}
+    assert [line for line in out.output.splitlines() if line] == [
+        f"This folder is a clone of {LABS}.",
+        "Do you want to set up 'walls push' and 'walls fetch' for it? [Y/n]: n",
+        "Do you want to allow boxes in this folder to read lab/tool on GitHub? [Y/n]: n"]
     assert prepare("--once").output == ""
     out = prepare(input="y\ny\n")                                            # by hand: asked again
     assert made == [LABS] and own()["github"]["read"] == "list"

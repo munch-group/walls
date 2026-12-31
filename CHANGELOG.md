@@ -2,6 +2,10 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## Unreleased
+
+- **The two questions of `claude` in a new clone are one line each.** Enter now means yes for reading the repository on GitHub too, unless a box had the folder before. What a yes gives a box is in the documentation: `gh` in the box can then read everything your login can.
+
 ## 0.7.0 (2026-12-30)
 
 - **Security: `walls push` could be led into another repository of yours.** A box can write `.git` in its folder, and the check that nothing in it leads out of the folder missed some ways: links deeper in `.git/objects` and `.git/refs`, a link in place of `.git/reftable`, an `alternates` file that leads to a second one, and a `refStorage` setting with an address. `walls push` would then have offered commits of the other repository, in the list it shows before it asks. All of these are refused now, for submodules and for `walls fetch` too.

@@ -107,10 +107,10 @@ Any option of `srun` can stand there, and it comes before the function's own tim
 
 If you added the function with an earlier walls, `walls setup` leaves it as it is, and `walls setup --alias` writes it anew, with 7 days, 8G and your default account. Run plain `walls setup` at a terminal to be asked for these again.
 
-In a repository you cloned, the function first asks two questions, each once for a folder (`walls claude prepare` asks again):
+In a repository you cloned, the function first asks two questions, each once for a folder (`walls claude prepare` asks again). Enter means yes:
 
 - **Set up `walls push` and `walls fetch`** with the address the repository was cloned from (see [Walled git repos](#walled-git-repos)). They run outside the box with your own keys.
-- **Let boxes of this folder read the repository on GitHub**, with your `gh` login, which never enters a box. This is asked only where boxes reach a list of hosts (`apptainer.network = relay`) and cannot read the repository with your login yet. It adds the repository to the folder's `github.repos`. Enter means no, because `gh` in the box can then read everything your login can.
+- **Let boxes of this folder read the repository on GitHub**, with your `gh` login, which never enters a box. This is asked only where boxes reach a list of hosts (`apptainer.network = relay`) and cannot read the repository with your login yet. It adds the repository to the folder's `github.repos`. `gh` in the box can then read everything your login can, also in other repositories; nothing can be uploaded (see [Read-only GitHub](#read-only-github)).
 
 The address comes from `.git/config`, which a box can write. If a box had the folder before, walls says so, and Enter means no for both: check that the address is the repository you mean.
 

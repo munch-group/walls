@@ -1984,7 +1984,7 @@ def claude_prepare(once: bool) -> None:
 
 def _from_a_box(walled_before: bool) -> str:
     """What to say about an address that a box could have written."""
-    return (" A box could write this folder before, and so this address: check that it is the repository you mean."
+    return ("A box could write this folder before, and so this address: check that it is the repository you mean.\n"
             if walled_before else "")
 
 
@@ -1995,10 +1995,8 @@ def _offer_push(folder: str, address: str, walled_before: bool) -> bool:
 
     if U.is_set_up(folder):
         return False
-    click.echo(f"\nThis folder is a clone of {address}.{_from_a_box(walled_before)}\n"
-               "walls can set up 'walls push' and 'walls fetch' for it. You run them outside the box; they use your "
-               "own keys, which no box gets.")
-    if click.confirm("Set them up with this address?", default=not walled_before):
+    click.echo(f"\nThis folder is a clone of {address}.\n{_from_a_box(walled_before)}", nl=False)
+    if click.confirm("Do you want to set up 'walls push' and 'walls fetch' for it?", default=not walled_before):
         try:
             U.check_git()
             U.setup(folder, address)
@@ -2006,8 +2004,6 @@ def _offer_push(folder: str, address: str, walled_before: bool) -> bool:
             click.echo(f"Not set up: {exc}\nTo do it later: walls push --setup {address}", err=True)
             return True
         click.echo("Set up. To push: walls push BRANCH. To get what others pushed: walls fetch --complete")
-    else:
-        click.echo("Not set up. To do it later: walls push --setup URL")
     CL.note_asked(folder, "push")
     return True
 
@@ -2016,7 +2012,6 @@ def _offer_github(folder: str, address: str, walled_before: bool) -> bool:
     """Ask whether boxes of *folder* may read its repository on GitHub, and set it; whether there was something to ask."""
     from . import cloned as CL
     from . import ghread
-    from . import menu as M
 
     repo = CL.on_github(address)
     change = CL.reading(_load_raw(), folder, repo) if repo else None
@@ -2027,12 +2022,9 @@ def _offer_github(folder: str, address: str, walled_before: bool) -> bool:
                           "See 'walls permissions', the screen GitHub."))
         CL.note_asked(folder, "github")
         return True
-    after = C.effective_after(_load_raw(), change.edit(folder), folder)
-    click.echo(_shown(f"\nwalls can let the boxes of this folder read {repo} on GitHub.{_from_a_box(walled_before)}"))
-    for line in M._github_brings(after, True):
-        click.echo("  " + line)
-    if not click.confirm("Let them read it?", default=False):
-        click.echo("Not changed. To do it later: walls claude prepare")
+    click.echo("\n" + _from_a_box(walled_before), nl=False)
+    if not click.confirm(_shown(f"Do you want to allow boxes in this folder to read {repo} on GitHub?"),
+                         default=not walled_before):
         CL.note_asked(folder, "github")
         return True
     login = ""
