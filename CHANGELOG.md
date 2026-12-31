@@ -2,7 +2,7 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## Unreleased
+## 0.8.1 (2026-12-31)
 
 - **The questions of `claude` in a new clone say less, and show that they work.** Setting up `walls push` fetches the repository, which can take a while for a large one: a line "Fetching the repository..." grows a dot every two seconds until it is done. What was said after each yes is gone.
 - **Fixed: `claude` in a new terminal said `walls: command not found`** when walls is installed in a conda or virtual environment that is not active there. The function now falls back to the `walls` that ran the setup. To get this, run `walls setup --alias`, which writes the function anew with the standard time, memory and account.
