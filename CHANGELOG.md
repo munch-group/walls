@@ -2,7 +2,7 @@
 
 Written by hand: add the notes of a change here with the change.
 
-## Unreleased
+## 0.8.2 (2027-01-01)
 
 - **Fixed: a yes to reading a repository on GitHub could stop `claude` from starting**, when `gh` had no login. walls now looks for the login first, and offers to log in.
 - **The conda package brings `git` and `gh`.** walls uses them for `walls push`, `walls fetch` and reading GitHub, and a box that reads GitHub has `gh`. They do not take the place of your own. With pip, the ones on your `PATH` are used as before.
