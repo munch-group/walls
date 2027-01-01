@@ -656,6 +656,13 @@ def build_command(
             for e in path_append
         ]
 
+    from . import ghread
+
+    # After everything of the host's PATH: a gh of the user's own comes first.
+    gh = hostenv.own_program("gh") if ghread.in_force(cfg) and not job else None
+    if gh:
+        path_in_box = [*path_in_box, ghread.GH_IN_BOX]
+
     # --- aliases and prompt -----------------------------------------------
     import_all = cfg["shell"]["import_aliases"]
     want_aliases = import_all or cfg["shell"]["import_color_aliases"]
@@ -768,6 +775,10 @@ def build_command(
         argv += ["--bind", f"{slurm_bin}:/walls/slurm/bin:ro"]
     if slurm_run:
         argv += ["--bind", f"{slurm_run}:/walls/slurm/run:ro"]
+    if gh:                                  # one file, which needs nothing beside it
+        source = os.path.realpath(gh)
+        _plain(Path(source), "the gh that comes with walls")
+        argv += ["--bind", f"{source}:{ghread.GH_IN_BOX}/gh:ro"]
     # rw wins over ro for the same path; parents are bound before children so
     # that a nested mount is not hidden by its parent's mount.  In "host" mode
     # the walled folder joins this set too, after its read-only scaffold above.
@@ -800,7 +811,6 @@ def build_command(
 
         argv += ["--bind", f"{net_run}:{R.RUN_IN_BOX}:ro", "--bind", f"{net_bin}:{R.BIN_IN_BOX}:ro"]
         handed.update(R.BOX_ENV)
-    from . import ghread
 
     if ghread.in_force(cfg) and not job:
         # Nothing the box sees may hold the GitHub login, no variable passed in may carry a token

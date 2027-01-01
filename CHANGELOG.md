@@ -4,7 +4,8 @@ Written by hand: add the notes of a change here with the change.
 
 ## Unreleased
 
-- **Fixed: a yes to reading a repository on GitHub could stop `claude` from starting**, when `gh` had no login. walls now looks for the login first. Without one it says once what to run (`gh auth login`), and asks when there is a login.
+- **Fixed: a yes to reading a repository on GitHub could stop `claude` from starting**, when `gh` had no login. walls now looks for the login first, and offers to log in.
+- **The conda package brings `git` and `gh`.** walls uses them for `walls push`, `walls fetch` and reading GitHub, and a box that reads GitHub has `gh`. They do not take the place of your own. With pip, the ones on your `PATH` are used as before.
 - **walls no longer asks for your GitHub user name**: it asks GitHub whose login `gh` has.
 - **The questions in a clone no longer say that a box could write the folder before.** Enter still means no then, but for GitHub not when `walls push` is set up with the same address.
 - **`walls setup --alias` ends with "Open a new terminal for this to take effect."**

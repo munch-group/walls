@@ -175,6 +175,10 @@ def enabled(cfg: Dict[str, Any]) -> bool:
     return cfg.get("github", {}).get("read", "off") != "off"
 
 
+#: Where the folder with walls' own gh is in a box that reads GitHub.
+GH_IN_BOX = "/walls/gh"
+
+
 def in_force(cfg: Dict[str, Any]) -> bool:
     """Whether it counts for a box: ``public`` counts with the relay only, as ``network.allow`` does.
 
@@ -391,16 +395,36 @@ def written_by_a_box(checked: Dict[str, str], cfg: Dict[str, Any], writable: Seq
 
 
 def _gh_as_named(cfg: Dict[str, Any], environ: Dict[str, str]) -> str:
-    """The ``gh`` that gives the token (``github.gh``, or ``gh`` on the host PATH), its links not followed."""
+    """The ``gh`` that gives the token, its links not followed: ``github.gh``, else the one walls brings, else ``gh`` on PATH."""
     import shutil
 
+    from . import hostenv
+
     name = cfg.get("github", {}).get("gh", "auto")
-    found = shutil.which("gh", path=environ.get("PATH", "")) if name == "auto" else name
+    found = (hostenv.own_program("gh") or shutil.which("gh", path=environ.get("PATH", ""))) if name == "auto" else name
     if not found or not os.path.isfile(found) or not os.access(found, os.X_OK):
         raise SetupError("github.read is on, but no gh was found to take the GitHub login from. Install gh "
                          "and log in on the host ('gh auth login'), or set github.gh to its path, or set "
                          "github.token_file.")
     return os.path.abspath(found)
+
+
+def log_in(cfg: Dict[str, Any], environ: Dict[str, str]) -> bool:
+    """Run ``gh auth login`` at the terminal; whether it says that it worked.
+
+    For a configuration without obstacles only (`ghstate.look`): the gh is
+    then one that no box can write.  The login is kept in gh's file and not
+    in a keyring, which the relay could not read.
+    """
+    from . import hostenv
+
+    source, _checked = login_source(cfg, environ)
+    env = {**hostenv.build("git"), "GH_CONFIG_DIR": source["gh_config"]}
+    try:
+        return subprocess.run([source["gh"], "auth", "login", "--hostname", "github.com", "--git-protocol", "https",
+                               "--web", "--insecure-storage"], cwd="/", env=env).returncode == 0
+    except OSError:
+        return False
 
 
 def box_env(run_in_box: str) -> Dict[str, str]:
@@ -1400,7 +1424,7 @@ def read_token(settings: Dict[str, Any]) -> str:
             raise SetupError("gh did not give the GitHub login (gh auth token)") from None
         if proc.returncode != 0:
             raise SetupError("gh has no GitHub login for github.com on this host, or keeps it in a keyring walls "
-                             "cannot reach. Log in with 'gh auth login --insecure-storage', or set "
+                             "cannot reach. Run 'walls claude prepare' in your clone, or 'gh auth login --insecure-storage', or set "
                              "github.token_file. To start without GitHub: 'walls config set github.read off'.")
         text = proc.stdout.decode("ascii", "replace").strip()
     if not re.fullmatch(r"[A-Za-z0-9_]{20,255}", text):

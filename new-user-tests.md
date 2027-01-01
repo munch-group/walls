@@ -1,6 +1,6 @@
 # Testing walls as a new user
 
-For walls 0.8.1. Part A installs walls in an empty home folder, as a colleague would, without touching your own setup. Part B tries a fresh clone in your own account. Run everything on the cluster front end, outside any walls box.
+For the version after 0.8.1, which brings its own `git` and `gh`. What was found with 0.8.1 is at the end. Part A installs walls in an empty home folder, as a colleague would, without touching your own setup. Part B tries a fresh clone in your own account. Run everything on the cluster front end, outside any walls box.
 
 Finish part A before inviting colleagues. Part B can come later.
 
@@ -40,7 +40,7 @@ exit
 
 - [ ] `echo $HOME` ends in `/walls-newuser`. If not, stop: the rest would change your own setup.
 - [ ] `command -v` shows both `srun` and `apptainer`.
-- [ ] `walls --version` says 0.8.1. If it says 0.8.0, wait a few minutes and run `pixi global update walls`.
+- [ ] `walls --version` says the new version. If it says 0.8.1, wait a few minutes and run `pixi global update walls`.
 - [ ] `walls setup` asks nothing.
 - [ ] It ends with these two lines:
 
@@ -80,14 +80,49 @@ Quit Claude. In the same folder, still as the new user:
 
 ```bash
 walls check
+srun --pty walls check
+```
+
+- [ ] On the front end no line says `FAIL`. "host processes" warns that boxes cannot start there.
+- [ ] `srun --pty walls check` says `ok` for "host processes".
+
+### A5. A clone, without a GitHub login
+
+Still as the new user, who has no `gh` of their own:
+
+```bash
+cd
+command -v gh
+git clone https://github.com/munch-group/geneinfo.git
+cd geneinfo
+claude
+```
+
+- [ ] `command -v gh` shows nothing, or one that belongs to the system.
+- [ ] Question 1, on `walls push` and `walls fetch`: press Enter. It ends with "done."
+- [ ] Question 2, on reading the repository on GitHub: press Enter.
+- [ ] "You are not logged in to GitHub here. Log in now?": press Enter. `gh` may ask whether git is to use this login; then it shows a code and an address. Open the address in the browser on your own computer and type the code.
+- [ ] No user name is asked for, and Claude starts (after the installation and login for this folder).
+
+At Claude's prompt:
+
+```
+! command -v gh
+! gh repo view munch-group/geneinfo
+```
+
+- [ ] The first shows `/walls/gh/gh`.
+- [ ] The second shows the repository.
+
+Quit Claude and leave the new user:
+
+```bash
 exit
 ```
 
-- [ ] No line says `FAIL`. (In 0.8.1 the front end fails "host processes", where boxes cannot start; `srun --pty walls check` must not.)
+The login is in `~/walls-newuser/.config/gh/hosts.yml`, as text. Whoever has that file can use your GitHub account.
 
 ## Part B: a fresh clone in your own account
-
-The empty home has no `gh` login, so this part uses your own account.
 
 ### B1. Upgrade
 
@@ -99,8 +134,8 @@ walls --version
 walls setup --alias
 ```
 
-- [ ] `walls --version` says 0.8.1.
-- [ ] `walls setup --alias` says that it added the function `claude`.
+- [ ] `walls --version` says the new version.
+- [ ] `walls setup --alias` says that it added the function `claude`, and ends with "Open a new terminal for this to take effect."
 
 `--alias` sets the time, memory and account of the job back to the defaults.
 
@@ -118,7 +153,7 @@ claude
 The `git reset` puts the clone one commit behind, for B4. Run it before the first `claude`: after that, the function `git` refuses it in this folder.
 
 - [ ] Question 1, on `walls push` and `walls fetch`: press Enter. "Fetching the repository..." appears and ends with "done."
-- [ ] Question 2, on reading the repository on GitHub: press Enter. Nothing more is said. It is not asked if your settings already let boxes read this repository.
+- [ ] Question 2, on reading the repository on GitHub: press Enter. If you are not logged in to `gh`, walls offers the login; otherwise nothing more is said. It is not asked if your settings already let boxes read this repository.
 
 ### B3. Read GitHub from the box
 
@@ -157,7 +192,7 @@ claude
 
 These folders are no longer needed once you are done:
 
-- `~/walls-newuser`: everything from part A, including an image that may take a few GB
+- `~/walls-newuser`: everything from part A, including an image that may take a few GB, and a GitHub login (see A5)
 - `geneinfo-test`: the clone from part B
 
 walls also keeps a box home and a push clone for `geneinfo-test` under `~/.walls`. Once the folder is gone, `walls prune` finds them and asks before it deletes anything.
@@ -167,3 +202,12 @@ walls also keeps a box home and a push clone for `geneinfo-test` under `~/.walls
 Write down what looked odd or was hard to understand, with the command and what it printed:
 
 -
+
+## Found with 0.8.1 (2027-01-01)
+
+Run up to and including B2. It worked, but for these, which are changed since:
+
+- A4: `walls check` on the front end said `FAIL` for "host processes". It is a warning there now.
+- B1: `walls setup --alias` ended with "Open a new terminal, go to your project and type: claude".
+- B2: without `gh`, reading GitHub was not offered. With a `gh` that was not logged in, walls asked for a user name, and then `claude` did not start.
+- B2: the line "A box could write this folder before, and so this address" is gone.

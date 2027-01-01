@@ -97,6 +97,8 @@ class Reading:
     why_not: str = ""
     #: What is missing before boxes can read with a login: ``gh`` (no such program) or ``login`` (gh has none); or empty.
     missing: str = ""
+    #: The folder's settings let its boxes read the repository already: only the login is missing.
+    allowed: bool = False
 
     def edit(self, folder: str, login: str = "") -> Any:
         """The change, as a function of the dictionary of the config file."""
@@ -123,7 +125,9 @@ def reading(raw: C.Config, folder: str, repo: str) -> Optional[Reading]:
     mode, login = github["read"], github["login"]
     owner, _, name = repo.partition("/")
     if mode in ("own", "list") and G.Scope(mode, login, list(github["repos"])).covers(owner, name):
-        return None
+        if GS.look(cfg, folder).obstacles or github["token_file"] or _logged_in(cfg):
+            return None
+        return Reading(repo, missing="login", allowed=True)
     repos: List[str] = [repo]
     if mode == "list":
         repos = [*github["repos"], repo]
@@ -148,6 +152,14 @@ def reading(raw: C.Config, folder: str, repo: str) -> Optional[Reading]:
         else:
             out.missing = "login"
     return out
+
+
+def _logged_in(cfg: C.Config) -> bool:
+    """Whether there is a token (see `token`)."""
+    try:
+        return bool(token(cfg))
+    except (G.SetupError, OSError):
+        return False
 
 
 def token(cfg: C.Config) -> str:

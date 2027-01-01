@@ -22,8 +22,10 @@ folder.
 
 from __future__ import annotations
 
+import glob
 import os
 import shlex
+import sys
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import walled
@@ -213,11 +215,29 @@ def ignored(environ: Optional[Dict[str, str]] = None) -> List[str]:
                   and n not in ("APPTAINER_NAME", "APPTAINER_CONTAINER", "SINGULARITY_NAME", "SINGULARITY_CONTAINER"))
 
 
+#: Programs the conda package of walls brings along: ``walls push`` needs a recent git, and gh has the GitHub login.
+BROUGHT = ("git", "gh")
+
+
+def own_program(name: str) -> Optional[str]:
+    """The program *name* of walls' own environment, when walls is a conda package there; else None.
+
+    The package depends on the programs of `BROUGHT`, and ``pixi global
+    install walls`` puts none but ``walls`` on ``PATH``.  For a walls from
+    pip, ``sys.prefix`` may be the system's ``/usr`` or an environment with
+    an old git: what is on ``PATH`` counts there.
+    """
+    if name not in BROUGHT or not glob.glob(os.path.join(glob.escape(sys.prefix), "conda-meta", "walls-[0-9]*.json")):
+        return None
+    path = os.path.join(sys.prefix, "bin", name)
+    return path if os.path.isfile(path) and os.access(path, os.X_OK) else None
+
+
 def find(name: str, also: Sequence[os.PathLike | str] = (), environ: Optional[Dict[str, str]] = None) -> str:
     """Return the absolute path of the host program *name*.
 
     A name without a slash is looked up through the ``PATH`` that `build`
-    makes; a candidate that is reached through a place a box can write (a
+    makes, after walls' own environment (`own_program`); a candidate that is reached through a place a box can write (a
     link in a folder on ``PATH``) is passed over.  A name with a slash is
     taken as it is and refused if it lies in such a place.
 
@@ -237,6 +257,9 @@ def find(name: str, also: Sequence[os.PathLike | str] = (), environ: Optional[Di
         if not (os.path.isfile(path) and os.access(path, os.X_OK)):
             raise HostProgramError(f"{walled.printable(name)} is not a program")
         return path
+    own = own_program(name)
+    if own and not place(own):
+        return own
     usable, _ = safe_path(environ.get("PATH", ""), place)
     passed: List[str] = []
     for folder in usable.split(os.pathsep):

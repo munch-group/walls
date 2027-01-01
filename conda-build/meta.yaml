@@ -26,6 +26,9 @@ requirements:
     {% for dep in pyproject.get("project").get("dependencies") %}
     - {{ dep.split(';')[0].lower() }}
     {% endfor %}  
+    # programs walls runs from its own environment (hostenv.BROUGHT); pip users have their own
+    - git >=2.45.1     # the security release walls push asks for
+    - gh >=2.40        # has 'auth login --insecure-storage'
 
 channels:  # channels for your library dependencies
   - conda-forge

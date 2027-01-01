@@ -264,16 +264,43 @@ def test_without_a_github_login_it_is_said_once_and_asked_when_there_is_one(
         program.chmod(0o755)
     subprocess.run([GIT, "init", "--quiet", "."], check=True)
     subprocess.run([GIT, "config", "remote.origin.url", LABS], check=True)
-    out = prepare("--once", input="n\n")
-    assert out.exit_code == 0 and "To let boxes in this folder read lab/tool on GitHub, log in" in out.output, out.output
-    assert ("pixi global install gh" in out.output) == (gh is None) and "  gh auth login" in out.output
-    assert "[Y/n]" not in out.output.split("To let boxes")[1] and own() == {}
+    said = "log in now?" if gh else "pixi global install gh"
+    answers = "y\nn\n" if gh else ""                                             # yes to reading, no to the login
+    out = prepare("--once", input="n\n" + answers)
+    assert out.exit_code == 0 and said in out.output.replace("Log in", "log in") and own() == {}, out.output
     assert prepare("--once").output == ""                                        # said once
-    assert "gh auth login" in prepare(input="n\n").output                        # by hand: again
+    assert said in prepare(input="n\n" + answers).output.replace("Log in", "log in")      # by hand: again
     program.write_text("#!/bin/sh\necho gho_0123456789012345678901234567890123\n")
     program.chmod(0o755)
     out = prepare("--once", input="y\n")
     assert "read lab/tool on GitHub? [Y/n]" in out.output and own()["github"]["repos"] == ["lab/tool"], out.output
+
+
+GH = """#!/bin/sh
+echo "$@" >> "$HOME/ran"
+case "$2" in
+  token) [ -e "$GH_CONFIG_DIR/in" ] && echo gho_0123456789012345678901234567890123 ;;
+  login) [ -e "$HOME/works" ] && touch "$GH_CONFIG_DIR/in" ;;
+esac
+"""
+
+
+def test_a_yes_leads_to_the_login(env: Dict[str, Path], made: List[str], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    monkeypatch.setattr(CL, "token", TOKEN)
+    (env["tmp"] / "tools" / "gh").write_text(GH)
+    settings(apptainer={"network": "relay"})
+    clone_of(LABS)
+    out = prepare("--once", input="n\ny\ny\n")
+    assert "the login to GitHub did not work" in out.output and own() == {}, out.output
+    (env["home"] / "works").touch()
+    out = prepare("--once", input="y\n\n")                                       # asked again; Enter logs in
+    assert "Not changed" not in out.output and own()["github"]["repos"] == ["lab/tool"], out.output
+    ran = (env["home"] / "ran").read_text()
+    assert "auth login --hostname github.com --git-protocol https --web --insecure-storage\n" in ran
+    (env["home"] / ".config" / "gh" / "in").unlink()                             # logged out later: boxes do not start
+    out = prepare(input="n\ny\n")
+    assert "Do you want to allow" not in out.output and "Log in now? [Y/n]" in out.output, out.output
+    assert "Log in" not in prepare(input="n\n").output
 
 
 def test_an_address_the_push_clone_has_is_no_longer_in_doubt(made: List[str], monkeypatch: pytest.MonkeyPatch) -> None:

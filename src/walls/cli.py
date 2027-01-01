@@ -1950,8 +1950,8 @@ def _offer_push(folder: str, address: str, walled_before: bool) -> bool:
 def _offer_github(folder: str, address: str, walled_before: bool, once: bool) -> bool:
     """Ask whether boxes of *folder* may read its repository on GitHub, and set it; whether there was something to say.
 
-    With *once*, that a GitHub login is missing is said one time only; the
-    question comes when there is one.
+    Without a login in gh, a yes leads to the login.  With *once*, who did
+    not want to log in, or has no gh, is asked again only when there is a login.
     """
     from . import cloned as CL
     from . import ghread
@@ -1960,14 +1960,12 @@ def _offer_github(folder: str, address: str, walled_before: bool, once: bool) ->
     change = CL.reading(_load_raw(), folder, repo) if repo else None
     if change is None:
         return False
-    if change.missing:
-        if not (once and CL.was_asked(folder, "no-login")):
-            click.echo(_shown(f"\nTo let boxes in this folder read {repo} on GitHub, log in to GitHub with its program gh, "
-                              "then start claude again:"))
-            if change.missing == "gh":
-                click.echo("  pixi global install gh")
-            click.echo("  gh auth login --insecure-storage")
-            CL.note_asked(folder, "no-login")
+    if change.missing and once and CL.was_asked(folder, "no-login"):
+        return True
+    if change.missing == "gh":
+        click.echo(_shown(f"\nTo let boxes in this folder read {repo} on GitHub, install GitHub's program gh, then start "
+                          "claude again:\n  pixi global install gh     (or: conda install -c conda-forge gh)"))
+        CL.note_asked(folder, "no-login")
         return True
     if change.why_not:
         click.echo(_shown(f"\nBoxes of this folder cannot be let read {repo} on GitHub now: {change.why_not}. "
@@ -1975,11 +1973,20 @@ def _offer_github(folder: str, address: str, walled_before: bool, once: bool) ->
         CL.note_asked(folder, "github")
         return True
     click.echo()
-    if not click.confirm(_shown(f"Do you want to allow boxes in this folder to read {repo} on GitHub?"),
-                         default=not walled_before or CL.confirmed(folder, address)):
+    if not change.allowed and not click.confirm(
+            _shown(f"Do you want to allow boxes in this folder to read {repo} on GitHub?"),
+            default=not walled_before or CL.confirmed(folder, address)):
         CL.note_asked(folder, "github")
         return True
     cfg = _cfg(folder)
+    if change.missing:
+        if not click.confirm("You are not logged in to GitHub here. Log in now?", default=True):
+            click.echo("Not changed. To be asked again: walls claude prepare")
+            CL.note_asked(folder, "no-login")
+            return True
+        if not ghread.log_in(cfg, dict(os.environ)):            # asked again at the next start
+            click.echo("Not changed: the login to GitHub did not work.", err=True)
+            return True
     login = cfg["github"]["login"]
     try:
         found = CL.account(cfg)

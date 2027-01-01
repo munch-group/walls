@@ -389,3 +389,31 @@ def test_a_link_on_the_way_to_gh_counts_also_when_it_leads_out_again(env: dict) 
     cfg = C.effective(C.load_raw(), os.getcwd())
     said = [o.said for o in GS.look(cfg, os.getcwd(), "own").obstacles]
     assert any("the gh that gives the GitHub login" in s for s in said), said
+
+
+def test_the_gh_that_comes_with_walls_is_used_and_put_into_the_box(env, monkeypatch) -> None:
+    from walls import hostenv
+
+    prefix = env["tmp"] / "walls-env"
+    (prefix / "bin").mkdir(parents=True)
+    (prefix / "conda-meta").mkdir()
+    for name in ("git", "gh", "ss"):
+        (prefix / "bin" / name).write_text("#!/bin/sh\n")
+        (prefix / "bin" / name).chmod(0o755)
+    monkeypatch.setattr(hostenv.sys, "prefix", str(prefix))
+
+    def box(read: str, job: bool = False) -> str:
+        cfg = C.effective({"apptainer": {"network": "relay"}, "github": {"read": read, "login": "alice"}}, os.getcwd())
+        cfg["mounts"]["workdir"] = "/work"
+        launch = L.build_command(cfg, env["proj"], apptainer="apptainer", aliases=[], host_prompt="", user="u", job=job)
+        return " ".join(launch.argv) + launch.rcfile_text
+
+    bind = f"{prefix}/bin/gh:/walls/gh/gh:ro"
+    assert hostenv.own_program("gh") is None and bind not in box("own")          # walls is no conda package there
+    (prefix / "conda-meta" / "walls-0.9.0-py_0.json").write_text("{}")
+    assert hostenv.find("git") == str(prefix / "bin" / "git") and hostenv.own_program("ss") is None
+    assert G.login_source(C.effective({}), dict(os.environ))[0]["gh"] == str(prefix / "bin" / "gh")
+    assert bind in box("own") and box("own").count("/walls/gh") == 2             # the mount, and PATH
+    assert bind in box("public") and "/walls/gh" not in box("off") and "/walls/gh" not in box("own", job=True)
+    (prefix / "bin" / "git").unlink()
+    assert hostenv.find("git") != str(prefix / "bin" / "git")
