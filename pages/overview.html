@@ -282,6 +282,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 <p>With pixi, <code>walls</code> is there in every new terminal. In a conda environment it is there only while the environment is active. The function <code>claude</code> that <code>walls setup</code> adds works without that; for the other <code>walls</code> commands, activate the environment first.</p>
+<p>With pixi and conda, walls brings its own <code>git</code> and <code>gh</code> (GitHub’s program). It uses them for <code>walls push</code>, <code>walls fetch</code> and <a href="#read-only-github">reading GitHub</a>, and they are updated with walls. With pixi they do not take the place of your own. Settings in the system’s <code>/etc/gitconfig</code> do not hold for walls’ git. With pip, walls uses the ones on your <code>PATH</code>: <code>walls push</code> asks for a git with the security fixes of May 2024, and <code>gh</code> is needed only to read GitHub with your login.</p>
 <p>Something does not work, or is hard to understand? Write it at <a href="https://github.com/munch-group/walls/issues" class="uri">https://github.com/munch-group/walls/issues</a>, with what <code>walls check</code> prints. Everyone can read that page, and the output names your folders: take out what others should not see.</p>
 </section>
 <section id="quick-start" class="level2">
@@ -342,9 +343,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>In a repository you cloned, the function first asks two questions, each once for a folder (<code>walls claude prepare</code> asks again). Enter means yes:</p>
 <ul>
 <li><strong>Set up <code>walls push</code> and <code>walls fetch</code></strong> with the address the repository was cloned from (see <a href="#walled-git-repos">Walled git repos</a>). They run outside the box with your own keys. walls fetches the repository for this, which can take a while for a large one.</li>
-<li><strong>Let boxes of this folder read the repository on GitHub</strong>, with your <code>gh</code> login, which never enters a box. This is asked only where boxes reach a list of hosts (<code>apptainer.network = relay</code>) and cannot read the repository with your login yet. It adds the repository to the folder’s <code>github.repos</code>. <code>gh</code> in the box can then read everything your login can, also in other repositories; nothing can be uploaded (see <a href="#read-only-github">Read-only GitHub</a>). To take it back, use the screen GitHub of <code>walls permissions</code>.</li>
+<li><strong>Let boxes of this folder read the repository on GitHub</strong>, with your <code>gh</code> login, which never enters a box. This is asked only where boxes reach a list of hosts (<code>apptainer.network = relay</code>) and cannot read the repository with your login yet. It adds the repository to the folder’s <code>github.repos</code>. <code>gh</code> in the box can then read everything your login can, also in other repositories; nothing can be uploaded (see <a href="#read-only-github">Read-only GitHub</a>). The login is that of GitHub’s program <code>gh</code>, which is separate from the key or password <code>git</code> uses: if you are not logged in, walls offers to do that after your yes: you get a code to type on GitHub’s page in your browser. To take it back, use the screen GitHub of <code>walls permissions</code>.</li>
 </ul>
-<p>The address comes from <code>.git/config</code>, which a box can write. If a box had the folder before, walls says so, and Enter means no for both: check that the address is the repository you mean.</p>
+<p>The address comes from <code>.git/config</code>, which a box can write. If a box had the folder before, Enter means no (<code>[y/N]</code>): check that the address is the repository you mean. Enter means yes for GitHub again once <code>walls push</code> is set up with the same address.</p>
 <p>Replace the last <code>claude</code> of the <code>srun</code> line with <code>pixi run claude</code> to run <code>claude</code> in a pixi environment defined in the folder (setup then leaves your changed lines as they are). To run your walled <code>claude</code> under a particular Slurm account, run <code>SLURM_ACCOUNT=account-name claude</code>, or add <code>export SLURM_ACCOUNT=account-name</code> to your <code>~/.bashrc</code>. The box can read <code>SLURM_ACCOUNT</code>, so Claude can tell which account it runs under. Jobs that Claude submits from the box do not follow it: they use the account in the setting <code>slurm.account</code>.</p>
 <section id="what-claude-is-told-about-the-box" class="level3">
 <h3 class="anchored" data-anchor-id="what-claude-is-told-about-the-box">What Claude is told about the box</h3>
@@ -747,7 +748,8 @@ Go on? [y/N]:</code></pre>
 <li><p><strong>No GitHub host may be on <code>network.allow</code></strong> while <code>github.read</code> is on, nor an IP address: each would be a tunnel past the filter. Four download hosts may stay. <code>objects.</code> and <code>avatars.githubusercontent.com</code> are tunnelled as before. <code>raw.</code> and <code>release-assets.githubusercontent.com</code> need not be on the list, and are filtered also when they are: raw files are read from the repositories in the scope, and others with <code>github.public</code>; a release asset only from the address GitHub has just redirected the box to.</p></li>
 <li><p><strong>A box does not start</strong> when it would see your <code>gh</code> settings (a mount of <code>~/.config</code>, of the token file, or of the place a link in <code>~/.config/gh</code> leads to) or when <code>shell.env_pass</code> names a variable that could carry a token or another CA (<code>GH_*</code>, <code>GITHUB_*</code>, <code>SSL_CERT_FILE</code>, …).</p></li>
 <li><p><strong>A command that would stop boxes from starting is refused</strong> while <code>github.read</code> is on: a GitHub host or an IP address on <code>network.allow</code>, a variable that could carry a token, or leaving <code>apptainer.network = relay</code> with <code>own</code> or <code>list</code>. Turn <code>github.read</code> off first. With <code>--global</code> the settings for all folders are checked, and folders whose own settings are in the way are named.</p></li>
-<li><p>A <code>gh</code> that keeps its login in a desktop keyring cannot be read by walls; log in with <code>gh auth login --insecure-storage</code>, or use <code>github.token_file</code>.</p></li>
+<li><p>A <code>gh</code> that keeps its login in a desktop keyring cannot be read by walls; log in with <code>gh auth login --insecure-storage</code>, or use <code>github.token_file</code>. The login that <code>walls claude prepare</code> offers does so. It is then in a file that only you can read, <code>~/.config/gh/hosts.yml</code>.</p></li>
+<li><p>When you logged out of <code>gh</code>, boxes that read GitHub do not start: run <code>walls claude prepare</code> in the clone to log in again.</p></li>
 <li><p>A repository that was renamed or moved is refused under its old name; use the new one.</p></li>
 <li><p>The box of a Slurm job has no network, and so no GitHub either.</p></li>
 </ul>
@@ -787,7 +789,7 @@ Go on? [y/N]:</code></pre>
 <td><code>walls config set apptainer.private_pid true --global</code> (or without <code>--global</code>, when it is set for the folder)</td>
 </tr>
 <tr class="even">
-<td>No <code>gh</code> on this machine</td>
+<td>No <code>gh</code> on this machine (walls from pip)</td>
 <td>Install it and run <code>gh auth login</code>, or set <code>github.gh</code> to its path, or <code>github.token_file</code>; or choose public repositories, which need none</td>
 </tr>
 <tr class="odd">
