@@ -22,6 +22,9 @@ from . import ghread as G
 #: The modes of ``github.read`` beside ``off``.
 MODES = ("public", "own", "list")
 
+#: The obstacle of a machine without ``gh``, in a few words.
+NO_GH = "no gh was found on this machine to take your GitHub login from"
+
 
 @dataclass
 class State:
@@ -94,7 +97,7 @@ def look(cfg: C.Config, folder: Optional[str], mode: Optional[str] = None,
         try:
             _source, checked = G.login_source(cfg, environ)
         except G.SetupError as exc:
-            out.append(G.Obstacle("", str(exc), "no gh was found on this machine to take your GitHub login from"))
+            out.append(G.Obstacle("", str(exc), NO_GH))
         else:
             writable = [*([str(here)] if folder is not None else []), *map(str, mounts.rw)]
             out += G.written_by_a_box(checked, cfg, writable)

@@ -6,7 +6,8 @@ that ``walls push --setup`` needs.
 
 The address comes from ``.git/config`` of the folder, a file that a box can
 write.  So it is only ever offered: it is shown, and used after a yes.
-Where a box had the folder before, that is said, and Enter means no.  git
+Where a box had the folder before, Enter means no, unless the folder's push
+clone, which no box can write, has the same address.  git
 is not run in the folder; it reads that one file, without the files it
 includes, and an address counts only in one of the plain forms of
 `_ADDRESS`, without a password in it.
@@ -18,6 +19,7 @@ import json
 import os
 import re
 import stat
+import ssl
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,6 +29,7 @@ from . import config as C
 from . import ghread as G
 from . import ghstate as GS
 from . import push as U
+from . import relay as R
 
 _HOST = r"[A-Za-z0-9][A-Za-z0-9.-]*"
 _USER = r"(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?"
@@ -92,6 +95,8 @@ class Reading:
     needs_login: bool = False
     #: Why it cannot be done, in a few words; empty when it can.
     why_not: str = ""
+    #: What is missing before boxes can read with a login: ``gh`` (no such program) or ``login`` (gh has none); or empty.
+    missing: str = ""
 
     def edit(self, folder: str, login: str = "") -> Any:
         """The change, as a function of the dictionary of the config file."""
@@ -130,8 +135,55 @@ def reading(raw: C.Config, folder: str, repo: str) -> Optional[Reading]:
     # with a stand-in for a login that is still to be asked for
     after = GS.look(C.effective_after(raw, out.edit(folder, "" if login else "login"), folder), folder)
     if after.obstacles:
-        out.why_not = after.obstacles[0].short
+        if after.obstacles[0].short == GS.NO_GH:
+            out.missing = "gh"
+        else:
+            out.why_not = after.obstacles[0].short
+        return out
+    try:
+        token(cfg)                                  # nothing is in the way, so no box can write this gh
+    except (G.SetupError, OSError) as exc:
+        if github["token_file"]:
+            out.why_not = str(exc).rstrip(".")
+        else:
+            out.missing = "login"
     return out
+
+
+def token(cfg: C.Config) -> str:
+    """The GitHub token boxes would read with, from gh or ``github.token_file``.
+
+    It runs ``gh``: only for a configuration without obstacles (`ghstate.look`).
+
+    Raises:
+        SetupError: If there is none.
+    """
+    source, _checked = G.login_source(cfg, dict(os.environ))
+    return G.read_token({**source, "home": os.path.expanduser("~")})
+
+
+def account(cfg: C.Config) -> str:
+    """The user name the token of *cfg* belongs to, asked of GitHub.
+
+    Raises:
+        SetupError: If there is no token, or GitHub does not take it.
+        ConnectionError: If GitHub cannot be reached from here.
+    """
+    found = token(cfg)
+    try:
+        proxy, no_proxy = R.host_proxy(dict(os.environ))
+        relay = R.Relay((), R.parse_proxy(proxy) if proxy else None, no_proxy, R.own_addresses())
+        return G.fetch_login(found, relay.connect)
+    except (R.Refused, R.RelayError, OSError, ssl.SSLError) as exc:
+        raise ConnectionError(f"GitHub could not be reached ({exc})") from None
+
+
+def confirmed(folder: str, address: str) -> bool:
+    """Whether the push clone of *folder*, which no box can write, has this *address*."""
+    try:
+        return U.is_set_up(folder) and U.remote_url(U.clone_path(folder)) == address
+    except U.PushError:
+        return False
 
 
 # --------------------------------------------------------------------------
@@ -151,7 +203,10 @@ def _asked() -> Dict[str, List[str]]:
 
 
 def was_asked(folder: str, what: str) -> bool:
-    """Whether the question *what* (``push`` or ``github``) was answered for *folder* before."""
+    """Whether the question *what* (``push`` or ``github``) was answered for *folder* before.
+
+    ``no-login`` is no question: that a GitHub login is missing was said.
+    """
     before = _asked().get(folder)
     return isinstance(before, list) and what in before
 

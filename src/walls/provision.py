@@ -5,6 +5,7 @@ from __future__ import annotations
 import getpass
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any, Callable, List, NamedTuple, Optional, Sequence, Tuple
@@ -169,6 +170,10 @@ def _process_check(private_pid: bool) -> Tuple[Optional[bool], str]:
         return None, ("host processes: apptainer.private_pid is off, so a box can see all "
                       "host processes and signal your own")
     supported = private_pid_supported()
+    if supported is False and shutil.which("srun") and not os.environ.get("SLURM_JOB_ID"):
+        return None, ("host processes: boxes cannot start on this machine, as is usual for a cluster front end. They "
+                      "start in a Slurm job, as with the shell function 'claude'. To check a machine where they run: "
+                      "'srun --pty walls check'")
     if supported is False:
         return False, f"host processes: {NO_PRIVATE_PID}"
     if supported is None:

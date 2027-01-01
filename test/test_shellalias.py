@@ -158,7 +158,8 @@ def test_lines_a_person_changed_are_kept_unless_told(home: Path) -> None:
     rc.write_text(A.block("12:00:00", "16G", "my-project"))
     out = setup()
     assert "left as it is. 'walls setup --alias' writes it anew." in out.output and "12:00:00" in rc.read_text()
-    setup("--alias")
+    out = setup("--alias")
+    assert out.output.endswith("Open a new terminal for this to take effect.\n") and "go to your project" not in out.output
     assert "7-00:00:00" in rc.read_text() and rc.read_text().count(A.BEGIN) == 1
 
 
@@ -247,3 +248,27 @@ def test_values_for_the_file_are_checked() -> None:
         with pytest.raises(A.AliasError):
             A.block(time, memory, account)
     assert "-A my.proj-1" in A.block("1-12:00:00", "500M", "my.proj-1")
+
+
+def test_a_second_setup_that_fetches_the_image_still_says_how_to_start(home: Path, monkeypatch) -> None:
+    from walls import cli
+
+    setup("--no-alias")
+    monkeypatch.setattr(cli, "_setup_pull", lambda cfg: None)
+    out = CliRunner().invoke(walls, ["setup"], input="")
+    assert "Open a new terminal, go to your project and type: claude" in out.output, out.output
+
+
+def test_check_on_a_front_end_warns_and_says_where_boxes_run(monkeypatch) -> None:
+    from walls import provision as P
+
+    monkeypatch.setattr(P, "private_pid_supported", lambda: False)
+    monkeypatch.setattr(P.shutil, "which", lambda name: "/usr/bin/srun")
+    monkeypatch.delenv("SLURM_JOB_ID", raising=False)
+    ok, said = P._process_check(True)
+    assert ok is None and "srun --pty walls check" in said
+    monkeypatch.setenv("SLURM_JOB_ID", "7")                                      # a compute node has to allow it
+    assert P._process_check(True)[0] is False
+    monkeypatch.delenv("SLURM_JOB_ID")
+    monkeypatch.setattr(P.shutil, "which", lambda name: None)
+    assert P._process_check(True)[0] is False

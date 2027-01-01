@@ -1401,7 +1401,7 @@ def read_token(settings: Dict[str, Any]) -> str:
         if proc.returncode != 0:
             raise SetupError("gh has no GitHub login for github.com on this host, or keeps it in a keyring walls "
                              "cannot reach. Log in with 'gh auth login --insecure-storage', or set "
-                             "github.token_file.")
+                             "github.token_file. To start without GitHub: 'walls config set github.read off'.")
         text = proc.stdout.decode("ascii", "replace").strip()
     if not re.fullmatch(r"[A-Za-z0-9_]{20,255}", text):
         raise SetupError("the GitHub token found does not look like one")

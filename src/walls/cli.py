@@ -1356,7 +1356,7 @@ def _setup_installation(cfg: C.Config) -> None:
           + "Nothing was set up.")
 
 
-def _setup_function(name: str, flag: Optional[bool]) -> bool:
+def _setup_function(name: str, flag: Optional[bool]) -> Tuple[bool, bool]:
     """Put the shell function *name*, ``claude`` or ``git``, into the shell's file.
 
     Lines of walls' own that are there with other content, which a person
@@ -1366,43 +1366,43 @@ def _setup_function(name: str, flag: Optional[bool]) -> bool:
 
     Returns
     -------
-    bool
-        Whether it is there now.
+    tuple
+        Whether it is there now, and whether it was written just now.
     """
     from . import shellalias as A
 
     option = {"claude": "--alias", "git": "--git-guard"}[name]
     if flag is False or os.environ.get("WALLS_BOX"):
-        return False
+        return False, False
     if not (A.available() if name == "claude" else A.guard_available()):
         if flag and name == "claude":
             click.echo("The function 'claude' was not added: there is no srun here, so no Slurm job to start it in.")
-        return False
+        return False, False
     wanted = A.block(command=A.own_command()) if name == "claude" else A.git_block()
     path = A.rcfile(name)
     if path is None:
         if name == "claude" or flag:
             click.echo(f"The function '{name}' was not added: walls writes it for bash "
                        + ("and zsh only." if name == "claude" else "only."))
-        return False
+        return False, False
     file = _in_home(path)
     try:
         now = A.state(path, wanted, name)
         if now == "alias":
             click.echo(f"{file} has an alias '{name}' of your own, which is used before a function: left as it is.")
-            return False
+            return False, False
         if now == "same":
-            return True
+            return True, False
         if now == "other" and not flag:
             click.echo(f"{file} has walls' function '{name}' with other lines than this version writes: left "
                        f"as it is. 'walls setup {option}' writes it anew.")
-            return True
+            return True, False
         A.write(path, wanted)
     except A.AliasError as exc:
         click.echo(f"The function '{name}' was not added: {exc}")
-        return False
+        return False, False
     click.echo(f"Added the function '{name}' to {file}.")
-    return True
+    return True, True
 
 
 def _claude_for_this_folder(cfg: C.Config, command: Sequence[str], private_pid: Optional[bool]) -> None:
@@ -1527,10 +1527,11 @@ def setup(no_image: bool, network: Optional[str], alias: Optional[bool],
         raw.setdefault("image", {}).setdefault("default", cfg["image"]["default"])
         C.save_raw(raw)
     cfg = C.effective(_load_raw())
-    claude_function = _setup_function("claude", alias)
-    _setup_function("git", git_guard)
+    claude_function, claude_written = _setup_function("claude", alias)
+    _there, git_written = _setup_function("git", git_guard)
 
     if not no_image and not I.image_path(cfg, None).exists():
+        new = True                      # an earlier setup did not get to its end
         _setup_pull(cfg)
         cfg = C.effective(_load_raw())  # the pull may have changed the default image
     img = I.image_path(cfg, None)
@@ -1544,6 +1545,9 @@ def setup(no_image: bool, network: Optional[str], alias: Optional[bool],
         if not A.read_at_login():
             click.echo(f"Your login does not read ~/.bashrc. Add this line to {_in_home(A.login_file())}: "
                        "[ -f ~/.bashrc ] && . ~/.bashrc")
+    if not new and (claude_written or git_written):
+        click.echo("Open a new terminal for this to take effect.")
+    elif claude_function:
         click.echo("Open a new terminal, go to your project and type: claude")
     else:
         start = ("srun --pty " if shutil.which("srun") else "") + "walls run -- claude"
@@ -1896,15 +1900,9 @@ def claude_prepare(once: bool) -> None:
         return
     walled_before = W.writable_place(here, _cfg(here)) is not None
     asked = [_offer_push(here, address, walled_before) if "push" in open_ else False,
-             _offer_github(here, address, walled_before) if "github" in open_ else False]
+             _offer_github(here, address, walled_before, once) if "github" in open_ else False]
     if not once and not any(asked):
         click.echo("Nothing to offer: this folder has what a clone needs.")
-
-
-def _from_a_box(walled_before: bool) -> str:
-    """What to say about an address that a box could have written."""
-    return ("A box could write this folder before, and so this address: check that it is the repository you mean.\n"
-            if walled_before else "")
 
 
 @contextlib.contextmanager
@@ -1936,7 +1934,7 @@ def _offer_push(folder: str, address: str, walled_before: bool) -> bool:
 
     if U.is_set_up(folder):
         return False
-    click.echo(f"\nThis folder is a clone of {address}.\n{_from_a_box(walled_before)}", nl=False)
+    click.echo(f"\nThis folder is a clone of {address}.")
     if click.confirm("Do you want to set up 'walls push' and 'walls fetch' for it?", default=not walled_before):
         try:
             U.check_git()
@@ -1949,8 +1947,12 @@ def _offer_push(folder: str, address: str, walled_before: bool) -> bool:
     return True
 
 
-def _offer_github(folder: str, address: str, walled_before: bool) -> bool:
-    """Ask whether boxes of *folder* may read its repository on GitHub, and set it; whether there was something to ask."""
+def _offer_github(folder: str, address: str, walled_before: bool, once: bool) -> bool:
+    """Ask whether boxes of *folder* may read its repository on GitHub, and set it; whether there was something to say.
+
+    With *once*, that a GitHub login is missing is said one time only; the
+    question comes when there is one.
+    """
     from . import cloned as CL
     from . import ghread
 
@@ -1958,28 +1960,38 @@ def _offer_github(folder: str, address: str, walled_before: bool) -> bool:
     change = CL.reading(_load_raw(), folder, repo) if repo else None
     if change is None:
         return False
+    if change.missing:
+        if not (once and CL.was_asked(folder, "no-login")):
+            click.echo(_shown(f"\nTo let boxes in this folder read {repo} on GitHub, log in to GitHub with its program gh, "
+                              "then start claude again:"))
+            if change.missing == "gh":
+                click.echo("  pixi global install gh")
+            click.echo("  gh auth login --insecure-storage")
+            CL.note_asked(folder, "no-login")
+        return True
     if change.why_not:
         click.echo(_shown(f"\nBoxes of this folder cannot be let read {repo} on GitHub now: {change.why_not}. "
                           "See 'walls permissions', the screen GitHub."))
         CL.note_asked(folder, "github")
         return True
-    click.echo("\n" + _from_a_box(walled_before), nl=False)
+    click.echo()
     if not click.confirm(_shown(f"Do you want to allow boxes in this folder to read {repo} on GitHub?"),
-                         default=not walled_before):
+                         default=not walled_before or CL.confirmed(folder, address)):
         CL.note_asked(folder, "github")
         return True
-    login = ""
-    if change.needs_login:
-        login = click.prompt("Your GitHub user name, as gh is logged in here (kept for all folders)").strip()
-        try:
-            ghread.check_login(login)
-        except ValueError as exc:
-            login = ""
-            click.echo(f"{exc}.", err=True)
-        if not login:
-            click.echo("Not changed.")
+    cfg = _cfg(folder)
+    login = cfg["github"]["login"]
+    try:
+        found = CL.account(cfg)
+        if login and found.lower() != login.lower():
+            raise ghread.SetupError(f"gh is logged in as {found}, and github.login is {login}. If {found} is right: "
+                                    f"walls config set github.login {found} --global")
+    except (ghread.SetupError, ConnectionError) as exc:     # asked again at the next start
+        if not login or isinstance(exc, ghread.SetupError):
+            click.echo(_shown(f"Not changed: {exc}"), err=True)
             return True
-    _edit(lambda raw, _folder: change.edit(folder, login)(raw), folder)
+        found = login                                       # not reached now: the start of the box compares them
+    _edit(lambda raw, _folder: change.edit(folder, "" if login else found)(raw), folder)
     CL.note_asked(folder, "github")
     return True
 

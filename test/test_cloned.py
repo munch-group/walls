@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -14,6 +15,7 @@ from click.testing import CliRunner
 from walls import cli
 from walls import cloned as CL
 from walls import config as C
+from walls import ghread as G
 from walls import push as U
 from walls import walled as W
 from walls.cli import walls
@@ -22,6 +24,8 @@ from .test_ghstate import env, own, settings  # noqa: F401  (env is a fixture)
 
 HERS = "git@github.com:alice/tool.git"
 LABS = "https://github.com/lab/tool"
+GIT = shutil.which("git") or "git"
+TOKEN = CL.token
 
 
 def clone_of(address: str) -> None:
@@ -43,6 +47,8 @@ def made(env: Dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> List[str]:  #
     monkeypatch.setattr(U, "check_git", lambda: None)
     monkeypatch.setattr(U, "is_set_up", lambda folder: bool(done))
     monkeypatch.setattr(cli, "_at_terminal", lambda: True)
+    monkeypatch.setattr(CL, "token", lambda cfg: "a" * 40)                   # logged in
+    monkeypatch.setattr(CL, "account", lambda cfg: "alice")
     return done
 
 
@@ -98,7 +104,7 @@ def test_a_new_clone_is_asked_for_both_and_only_once(made: List[str]) -> None:
     clone_of(LABS)
     out = prepare("--once", input="\n\n")                                    # Enter is yes for a new clone
     assert out.exit_code == 0, out.output
-    assert made == [LABS] and f"a clone of {LABS}." in out.output and "A box could write" not in out.output
+    assert made == [LABS] and f"a clone of {LABS}." in out.output
     assert "Do you want to allow boxes in this folder to read lab/tool on GitHub? [Y/n]" in out.output
     assert own()["github"] == {"read": "list", "repos": ["lab/tool"]}
     assert [line.rstrip() for line in out.output.splitlines() if line] == [  # the questions, and what takes time
@@ -124,11 +130,11 @@ def test_no_is_remembered_and_nothing_more_is_said(made: List[str]) -> None:
     assert made == [LABS] and own()["github"]["read"] == "list"
 
 
-def test_an_address_a_box_could_have_written_is_said_and_enter_is_no(made: List[str]) -> None:
+def test_enter_is_no_for_an_address_a_box_could_have_written(made: List[str]) -> None:
     clone_of(LABS)
     W.add(os.getcwd(), "folder")
     out = prepare("--once", input="\n\n")
-    assert out.output.count("A box could write this folder before, and so this address") == 2
+    assert out.output.count("[y/N]") == 2 and f"a clone of {LABS}." in out.output
     assert made == [] and own() == {}
 
 
@@ -216,10 +222,64 @@ def test_what_is_in_the_way_is_said_once(made: List[str]) -> None:
     assert prepare("--once").output == ""
 
 
-def test_the_login_is_asked_for_when_it_is_not_set(made: List[str]) -> None:
+def test_the_account_is_found_out_and_not_asked_for(made: List[str], monkeypatch: pytest.MonkeyPatch) -> None:
     settings(apptainer={"network": "relay"})
     clone_of(LABS)
-    out = prepare("--once", input="n\ny\nno such name\n")
-    assert out.exit_code == 0 and "is not a GitHub user name" in out.output and "github" not in C.load_raw()
-    out = prepare("--once", input="y\nalice\n")
+    out = prepare("--once", input="n\ny\n")
+    assert out.exit_code == 0 and "user name" not in out.output
     assert C.load_raw()["github"] == {"login": "alice"} and own()["github"]["repos"] == ["lab/tool"], out.output
+
+
+@pytest.mark.parametrize("login, why, said", [
+    ("", ConnectionError("GitHub could not be reached (x)"), "Not changed: GitHub could not be reached"),
+    ("alice", ConnectionError("GitHub could not be reached (x)"), ""),           # known already: nothing to find out
+    ("alice", G.SetupError("GitHub did not accept the token (401)"), "Not changed: GitHub did not accept"),
+    ("bob", None, "gh is logged in as alice, and github.login is bob."),
+])
+def test_nothing_is_written_with_which_a_box_would_not_start(made: List[str], monkeypatch: pytest.MonkeyPatch, login: str,
+                                                             why: Exception | None, said: str) -> None:
+    def account(cfg: Any) -> str:
+        if why:
+            raise why
+        return "alice"
+
+    settings(apptainer={"network": "relay"}, **({"github": {"login": login}} if login else {}))
+    monkeypatch.setattr(CL, "account", account)
+    clone_of(LABS)
+    out = prepare("--once", input="n\ny\n")
+    assert out.exit_code == 0 and said in out.output and bool(own()) == (not said), out.output
+    assert CL.was_asked(C.folder_key(os.getcwd()), "github") == (not said)       # asked again at the next start
+
+
+@pytest.mark.parametrize("gh", [None, "exit 1"], ids=["no gh", "not logged in"])
+def test_without_a_github_login_it_is_said_once_and_asked_when_there_is_one(
+        env: Dict[str, Path], made: List[str], monkeypatch: pytest.MonkeyPatch, gh: str | None) -> None:  # noqa: F811
+    monkeypatch.setattr(CL, "token", TOKEN)
+    program = env["tmp"] / "tools" / "gh"
+    program.unlink()
+    monkeypatch.setenv("PATH", str(program.parent))                      # this machine may have a gh of its own
+    monkeypatch.setattr(U, "_git_program", lambda: GIT)
+    if gh:
+        program.write_text(f"#!/bin/sh\n{gh}\n")
+        program.chmod(0o755)
+    subprocess.run([GIT, "init", "--quiet", "."], check=True)
+    subprocess.run([GIT, "config", "remote.origin.url", LABS], check=True)
+    out = prepare("--once", input="n\n")
+    assert out.exit_code == 0 and "To let boxes in this folder read lab/tool on GitHub, log in" in out.output, out.output
+    assert ("pixi global install gh" in out.output) == (gh is None) and "  gh auth login" in out.output
+    assert "[Y/n]" not in out.output.split("To let boxes")[1] and own() == {}
+    assert prepare("--once").output == ""                                        # said once
+    assert "gh auth login" in prepare(input="n\n").output                        # by hand: again
+    program.write_text("#!/bin/sh\necho gho_0123456789012345678901234567890123\n")
+    program.chmod(0o755)
+    out = prepare("--once", input="y\n")
+    assert "read lab/tool on GitHub? [Y/n]" in out.output and own()["github"]["repos"] == ["lab/tool"], out.output
+
+
+def test_an_address_the_push_clone_has_is_no_longer_in_doubt(made: List[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    clone_of(LABS)
+    W.add(os.getcwd(), "folder")
+    made.append(LABS)                                                            # set up, with an address no box can write
+    for address, default in (("git@github.com:lab/other", "[y/N]"), (LABS, "[Y/n]")):
+        monkeypatch.setattr(U, "remote_url", lambda clone: address)
+        assert f"on GitHub? {default}" in prepare(input="n\n").output

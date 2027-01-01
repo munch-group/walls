@@ -2,6 +2,14 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## Unreleased
+
+- **Fixed: a yes to reading a repository on GitHub could stop `claude` from starting**, when `gh` had no login. walls now looks for the login first. Without one it says once what to run (`gh auth login`), and asks when there is a login.
+- **walls no longer asks for your GitHub user name**: it asks GitHub whose login `gh` has.
+- **The questions in a clone no longer say that a box could write the folder before.** Enter still means no then, but for GitHub not when `walls push` is set up with the same address.
+- **`walls setup --alias` ends with "Open a new terminal for this to take effect."**
+- **`walls check` on a cluster front end warns that boxes cannot start there**, and no longer fails. It names the command that checks a compute node.
+
 ## 0.8.1 (2026-12-31)
 
 - **The questions of `claude` in a new clone say less, and show that they work.** Setting up `walls push` fetches the repository, which can take a while for a large one: a line "Fetching the repository..." grows a dot every two seconds until it is done. What was said after each yes is gone.
