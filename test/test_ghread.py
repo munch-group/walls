@@ -620,7 +620,8 @@ class Session:
         self.gh = G.GitHub(scope, token, pki[1], self.fake.connect, client=pki[2][1],
                            note=lambda *a: self.notes.append(a))
 
-    def ask(self, host: str, target: str, answer: bytes = b"", method: str = "GET", more: str = "") -> bytes:
+    def ask(self, host: str, target: str, answer: bytes = b"", method: str = "GET", more: str = "",
+            body: str = "") -> bytes:
         self.fake.response = answer or b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"
         box, relay_end = socket.socketpair()
         t = threading.Thread(target=self.gh.handle, args=(relay_end, host), daemon=True)
@@ -628,7 +629,7 @@ class Session:
         ctx = ssl.create_default_context(cafile=str(self.pki[0] / "run" / G.BUNDLE_NAME))
         out = b""
         with ctx.wrap_socket(box, server_hostname=host) as tls:
-            tls.sendall(f"{method} {target} HTTP/1.1\r\nHost: {host}\r\n{more}\r\n".encode())
+            tls.sendall(f"{method} {target} HTTP/1.1\r\nHost: {host}\r\n{more}\r\n{body}".encode())
             while chunk := tls.recv(65536):
                 out += chunk
         t.join(5)
@@ -871,3 +872,90 @@ def test_graphql_does_not_give_it_either() -> None:
     query = json.dumps({"query": '{repository(owner:"a",name:"b"){t:tempCloneToken}}'}).encode()
     with pytest.raises(G.Refusal, match="it is a login"):
         G.check_graphql(query)
+
+
+# --- a login that expires while the box runs ---------------------------------------
+
+class Renewing(Session):
+    """A box whose login is replaced: GitHub takes ``valid`` only, and gh gives what is in ``gh``."""
+
+    def __init__(self, pki, monkeypatch: pytest.MonkeyPatch, account: str = "alice") -> None:
+        super().__init__(pki, OWN, "gho_OLD")
+        self.valid, self.from_gh, self.reads = "gho_OLD", "gho_OLD", 0
+
+        def renew() -> str:
+            self.reads += 1
+            return self.from_gh
+
+        self.gh.renew = renew
+        monkeypatch.setattr(G, "fetch_login", lambda token, onward: account)
+        connect = self.fake.connect
+
+        def answers(host: str, port: int) -> Tuple[socket.socket, bytes]:
+            ok = self.gh.token == self.valid
+            self.fake.response = (b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello" if ok
+                                  else b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 2\r\n\r\nno")
+            return connect(host, port)
+
+        self.gh.onward = answers
+
+
+def test_a_login_that_was_replaced_is_read_anew_and_the_request_sent_again(pki, monkeypatch) -> None:
+    s = Renewing(pki, monkeypatch)
+    assert s.ask("api.github.com", "/repos/alice/x").endswith(b"hello") and s.reads == 0
+    s.valid = s.from_gh = "gho_NEW"
+    for host, target in (("api.github.com", "/repos/alice/x"), ("github.com", "/alice/x.git/info/refs?service=git-upload-pack")):
+        s.gh.token = "gho_OLD"
+        assert s.ask(host, target).endswith(b"hello"), target
+    assert s.gh.token == "gho_NEW" and s.reads == 2 and not s.notes
+    query = '{"query":"query { viewer { login } }"}'                             # as 'gh repo view' asks
+    s.gh.token = "gho_OLD"
+    out = s.ask("api.github.com", "/graphql", method="POST",
+                more=f"Content-Type: application/json\r\nContent-Length: {len(query)}\r\n", body=query)
+    assert out.endswith(b"hello") and b"viewer" in s.fake.seen[-1] and b"Bearer gho_NEW" in s.fake.seen[-1]
+
+
+def test_a_refused_login_that_was_not_replaced_is_passed_on_once(pki, monkeypatch) -> None:
+    s = Renewing(pki, monkeypatch)
+    s.valid = "gho_OTHER"
+    assert s.ask("api.github.com", "/repos/alice/x").startswith(b"HTTP/1.1 401 ") and len(s.fake.seen) == 1
+    s.from_gh = "gho_WRONG"                                                      # another one, refused too
+    assert s.ask("api.github.com", "/repos/alice/x").startswith(b"HTTP/1.1 401 ") and len(s.fake.seen) == 3
+
+
+def test_the_login_of_another_account_is_not_taken(pki, monkeypatch) -> None:
+    s = Renewing(pki, monkeypatch, account="mallory")
+    s.valid = s.from_gh = "gho_NEW"
+    assert s.ask("api.github.com", "/repos/alice/x").startswith(b"HTTP/1.1 401 ")
+    assert s.gh.token == "gho_OLD" and "logged in as mallory now" in str(s.notes) and "gho_" not in str(s.notes)
+
+
+def test_the_login_is_read_anew_before_it_is_refused(pki, monkeypatch) -> None:
+    s = Renewing(pki, monkeypatch)
+    s.valid = s.from_gh = "gho_NEW"
+    s.gh._read_at -= G.RENEW_AFTER
+    assert s.ask("api.github.com", "/repos/alice/x").endswith(b"hello") and len(s.fake.seen) == 1
+    s.ask("api.github.com", "/repos/alice/x")
+    assert s.reads == 1                                                          # not for every request
+
+
+def test_gh_is_not_run_again_once_a_box_can_write_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from walls import walled as W
+
+    monkeypatch.setenv("WALLS_HOME", str(tmp_path / ".walls"))
+    (tmp_path / "tools").mkdir()
+    monkeypatch.chdir(tmp_path)
+    settings = {"walls_home": str(tmp_path / ".walls"), "checked": {"the gh": str(tmp_path / "tools" / "gh")}}
+    G._still_safe(settings)
+    W.add(tmp_path / "tools", "folder")
+    with pytest.raises(G.SetupError, match="a box can write to now"):
+        G._still_safe(settings)
+
+
+def test_gh_gets_the_proxy_to_replace_a_login_through(tmp_path: Path) -> None:
+    gh = tmp_path / "gh"
+    gh.write_text('#!/bin/sh\n[ "$https_proxy" = http://proxy:1 ] && echo gho_0123456789012345678901234567890123\n')
+    gh.chmod(0o755)
+    settings = {"gh": str(gh), "home": str(tmp_path), "gh_config": str(tmp_path),
+                "proxies": G.proxies({"https_proxy": "http://proxy:1", "SECRET": "x"})}
+    assert G.read_token(settings).startswith("gho_") and settings["proxies"] == {"https_proxy": "http://proxy:1"}

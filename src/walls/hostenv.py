@@ -84,6 +84,19 @@ class HostProgramError(Exception):
     """A host program cannot be used: not found, or in a place a box can write."""
 
 
+def current_folder() -> List[str]:
+    """The folder walls runs in, as a place a box may be given; empty when there is none or it is ``/``.
+
+    walls refuses to wall ``/``, and the job of ``walls fetch --complete``
+    runs there: counted, it would put every program of the host in doubt.
+    """
+    try:
+        here = os.path.realpath(os.getcwd())
+    except OSError:
+        return []
+    return [] if here == "/" else [here]
+
+
 def checker(also: Sequence[os.PathLike | str] = (), cwd: bool = True) -> Callable[[str], Optional[str]]:
     """A function that says in which place a box can write a path lies, if any.
 
@@ -106,10 +119,7 @@ def checker(also: Sequence[os.PathLike | str] = (), cwd: bool = True) -> Callabl
     # ("home": the one home all boxes shared before 0.6.0)
     known += [os.path.realpath(walls_home() / name) for name in ("homes", "home", "work")]
     if cwd:
-        try:
-            known.append(os.path.realpath(os.getcwd()))
-        except OSError:
-            pass
+        known += current_folder()
     known += [os.path.realpath(str(p)) for p in also]
     known = list(dict.fromkeys(known))
     roots = list(dict.fromkeys([os.path.realpath(walls_home() / "work"),

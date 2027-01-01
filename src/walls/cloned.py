@@ -171,7 +171,7 @@ def token(cfg: C.Config) -> str:
         SetupError: If there is none.
     """
     source, _checked = G.login_source(cfg, dict(os.environ))
-    return G.read_token({**source, "home": os.path.expanduser("~")})
+    return G.read_token({**source, "home": os.path.expanduser("~"), "proxies": G.proxies(dict(os.environ))})
 
 
 def account(cfg: C.Config) -> str:

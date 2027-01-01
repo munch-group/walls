@@ -175,6 +175,12 @@ def enabled(cfg: Dict[str, Any]) -> bool:
     return cfg.get("github", {}).get("read", "off") != "off"
 
 
+#: After how many seconds the relay asks gh for the token again; gh answers from its file, or replaces the login.
+RENEW_AFTER = 60.0
+
+#: How long gh may take. Stopped while it replaces a login, it can lose it: so not a short time.
+GH_TIMEOUT = 120
+
 #: Where the folder with walls' own gh is in a box that reads GitHub.
 GH_IN_BOX = "/walls/gh"
 
@@ -407,6 +413,27 @@ def _gh_as_named(cfg: Dict[str, Any], environ: Dict[str, str]) -> str:
                          "and log in on the host ('gh auth login'), or set github.gh to its path, or set "
                          "github.token_file.")
     return os.path.abspath(found)
+
+
+def proxies(environ: Dict[str, str]) -> Dict[str, str]:
+    """The proxy variables of *environ*: on a compute node gh reaches GitHub only through the site's proxy."""
+    from . import hostenv
+
+    return {name: environ[name] for name in hostenv.PROXY if environ.get(name)}
+
+
+def _still_safe(settings: Dict[str, Any]) -> None:
+    """Refuse to run gh again when its program or its files lie where a box can write by now.
+
+    They did not when this box was started, but another folder may have been walled since.
+    """
+    from . import hostenv
+
+    os.environ["WALLS_HOME"] = settings["walls_home"]       # the relay is started with an empty environment
+    place = hostenv.checker(cwd=False)
+    for what, path in settings["checked"].items():
+        if place(path):
+            raise SetupError(f"{what} lies in a folder a box can write to now")
 
 
 def log_in(cfg: Dict[str, Any], environ: Dict[str, str]) -> bool:
@@ -1069,6 +1096,10 @@ class GitHub:
         The TLS context for GitHub itself (the host's CAs).
     note
         Records a refusal: ``(target, status, reason)``.
+    renew
+        Reads the token anew.  A login of gh can be one that expires after
+        some hours: gh then replaces it, and the old one is revoked.  None
+        when there is nothing to read anew.
     """
 
     scope: Scope
@@ -1078,6 +1109,42 @@ class GitHub:
     client: ssl.SSLContext = field(default_factory=ssl.create_default_context)
     note: Callable[[str, int, str], None] = lambda target, status, reason: None
     assets: Assets = field(default_factory=Assets)
+    renew: Optional[Callable[[], str]] = None
+    _read_at: float = field(default_factory=time.monotonic)
+    _renewing: threading.Lock = field(default_factory=threading.Lock)
+
+    def _current(self) -> str:
+        """The token to use now: read anew when it was last read `RENEW_AFTER` seconds ago or more."""
+        if self.renew and time.monotonic() - self._read_at >= RENEW_AFTER and self._renewing.acquire(blocking=False):
+            try:                            # others go on with the one there is meanwhile
+                self._read()
+            finally:
+                self._renewing.release()
+        return self.token
+
+    def _renewed(self, refused: str) -> bool:
+        """After GitHub did not accept the token *refused*: whether there is another one now."""
+        if not self.renew:
+            return False
+        with self._renewing:
+            if self.token == refused:
+                self._read()
+        return self.token != refused
+
+    def _read(self) -> None:
+        """Read the token anew, and take it if it is another one of the same account."""
+        assert self.renew is not None
+        try:
+            found = self.renew()
+            if found != self.token:
+                login = fetch_login(found, self.onward)
+                if login.lower() != self.scope.login.lower():
+                    raise SetupError(f"gh is logged in as {login} now, and not as {self.scope.login}")
+                self.token = found
+        except Exception as exc:            # the old one may still do; if not, GitHub's refusal is passed on
+            said = str(exc) if isinstance(exc, SetupError) else type(exc).__name__
+            self.note("github.com:443", 401, f"the GitHub login could not be read anew: {said}")
+        self._read_at = time.monotonic()
 
     def handle(self, conn: socket.socket, host: str) -> None:
         """Serve one connection of the box to *host* (already answered 200 to its CONNECT)."""
@@ -1128,7 +1195,7 @@ class GitHub:
             self.note(f"{host}:443", 403, f"{shown[:200]}: {exc}" if shown else str(exc))
             answer(tls, 403, str(exc), host)
             return
-        auth = authorization(host, self.token) if decision.token else None
+        token = self._current() if decision.token else ""
         searched = (decision.token and host == "api.github.com" and path.startswith("/repos/")
                     and not _FILE_PAGES.match(path))
         if searched:                        # the answer is read for a token: whole, and not packed
@@ -1147,32 +1214,40 @@ class GitHub:
             return
         if decision.body == "pack" and req.headers.get("expect", "").lower() == "100-continue":
             _send_all(tls, b"HTTP/1.1 100 Continue\r\n\r\n")
-        try:
-            up = self._dial(host)
-        except Refusal as exc:
-            answer(tls, 502, str(exc), host)
-            return
-        try:
-            _send_all(up, build_request(req, host, path, query, auth, length, chunked))
-            if body is not None:
-                if body:
-                    _send_all(up, body)
-            elif decision.body == "pack":
-                if chunked:
-                    for piece in read_chunks(reader, MAX_PACK_BODY):
-                        _send_all(up, b"%x\r\n%s\r\n" % (len(piece), piece))
-                    _send_all(up, b"0\r\n\r\n")
-                else:
-                    for piece in reader.exactly(length or 0):
-                        _send_all(up, piece)
-            self._response(up, tls, host, path, decision.token, req.method, searched)
-        except Refusal as exc:
-            self.note(f"{host}:443", 403, f"{path[:200]}: {exc}")
-        finally:
+        # what the box sent is all here: it can be sent once more, if the token was replaced meanwhile
+        whole = body is not None or (decision.body != "pack" and not length and not chunked)
+        while True:
             try:
-                up.close()
-            except OSError:
-                pass
+                up = self._dial(host)
+            except Refusal as exc:
+                answer(tls, 502, str(exc), host)
+                return
+            try:
+                auth = authorization(host, token) if token else None
+                _send_all(up, build_request(req, host, path, query, auth, length, chunked))
+                if body is not None:
+                    if body:
+                        _send_all(up, body)
+                elif decision.body == "pack":
+                    if chunked:
+                        for piece in read_chunks(reader, MAX_PACK_BODY):
+                            _send_all(up, b"%x\r\n%s\r\n" % (len(piece), piece))
+                        _send_all(up, b"0\r\n\r\n")
+                    else:
+                        for piece in reader.exactly(length or 0):
+                            _send_all(up, piece)
+                if not self._response(up, tls, host, path, decision.token, req.method, searched,
+                                      refused=token if whole else ""):
+                    return
+            except Refusal as exc:
+                self.note(f"{host}:443", 403, f"{path[:200]}: {exc}")
+                return
+            finally:
+                try:
+                    up.close()
+                except OSError:
+                    pass
+            token, whole = self.token, False                # once more, and no further
 
     def _dial(self, host: str) -> ssl.SSLSocket:
         """A verified TLS connection to *host*; raises `Refusal` with the reason when there is none."""
@@ -1256,35 +1331,42 @@ class GitHub:
             _send_all(tls, data)
 
     def _response(self, up: ssl.SSLSocket, tls: ssl.SSLSocket, host: str, path: str, token: bool,
-                  method: str, searched: bool = False) -> None:
+                  method: str, searched: bool = False, refused: str = "") -> bool:
         """Pass GitHub's answer back, streamed, with its header rewritten.
 
         With *searched* a token to clone with is taken out of it (`without_clone_token`).
+
+        *refused* is the token that was sent, when the request can be sent
+        again: on a 401 it is read anew, and with another one nothing is
+        answered and the return value is True.
         """
         reader = Reader(up)
         head = self._head(reader)
         if head is None:
-            return
+            return False
         if host == "api.github.com" and _STORED_PATH.fullmatch(path):
             address = store_address(head)   # another host than those known is left to the box, and its list
             if address:
                 self._stored(tls, host, path, method, address)
-                return
+                return False
+        if refused and re.match(rb"HTTP/1\.[01] 401", head) and self._renewed(refused):
+            return True
         self.assets.learn(host, path, head)             # before the box can follow the redirect
         got = re.match(rb"HTTP/1\.[01] ([0-9]{3})", head)
         onward = raw_address(host, path, int(got[1]), token) if got else None
         if onward:
             redirect(tls, onward)
-            return
+            return False
         own = explain(host, path, int(got[1]), token, self.scope) if got else None
         if own:
             self.note(f"{host}:443", own[0], f"{path[:200]}: {own[1]}")
             answer(tls, own[0], own[1], host)
-            return
+            return False
         if searched and method != "HEAD" and got and got[1].startswith(b"2") and got[1] != b"204":
             self._searched(reader, tls, host, path, head)
-            return
+            return False
         self._stream(reader, tls, head)
+        return False
 
     def _searched(self, reader: Reader, tls: ssl.SSLSocket, host: str, path: str, head: bytes) -> None:
         """Pass an answer of the API on without a token to clone with; one that cannot be read is not passed on."""
@@ -1415,11 +1497,12 @@ def read_token(settings: Dict[str, Any]) -> str:
     if settings.get("token_file"):
         text = Path(settings["token_file"]).read_text().strip()
     else:
-        env = {"HOME": settings["home"], "GH_CONFIG_DIR": settings["gh_config"], "PATH": "/usr/bin:/bin"}
+        env = {"HOME": settings["home"], "GH_CONFIG_DIR": settings["gh_config"], "PATH": "/usr/bin:/bin",
+               **settings.get("proxies", {})}            # gh may have to replace a login that expires
         try:
             proc = subprocess.run([settings["gh"], "auth", "token", "--hostname", "github.com"], cwd="/", env=env,
                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                  timeout=20)
+                                  timeout=GH_TIMEOUT)
         except (OSError, subprocess.TimeoutExpired):
             raise SetupError("gh did not give the GitHub login (gh auth token)") from None
         if proc.returncode != 0:
@@ -1490,7 +1573,12 @@ def setup(settings: Dict[str, Any], folder: Path, onward: Callable[[str, int], T
                          f"host is {login}. Correct github.login, or log in to gh as {expected}.")
     server = make_certificates(folder / "keys", folder / "run")
     scope = Scope(settings["mode"], login, list(settings.get("repos", [])), bool(settings.get("public")))
-    return GitHub(scope, token, server, onward, note=note)
+
+    def renew() -> str:
+        _still_safe(settings)
+        return read_token(settings)
+
+    return GitHub(scope, token, server, onward, note=note, renew=renew if settings.get("checked") else None)
 
 
 def harden() -> None:

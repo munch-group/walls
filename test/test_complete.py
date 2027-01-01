@@ -188,3 +188,23 @@ def test_the_box_is_one_of_the_folder_s_own(theirs: dict, monkeypatch: pytest.Mo
     assert argv[argv.index("--network") + 1] == "none" and launch.network == "none"
     assert argv[-4:] == ["walls-fetch", U.BUNDLE, "main", "a" * 40]
     assert str(launch.cwd) == str(theirs["walled"])
+
+
+def test_the_job_runs_in_the_root_folder_and_finds_the_programs_of_the_host(theirs: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The folder walls runs in counts as one a box can write; ``/``, where the job runs, is never given to a box."""
+    from walls import launch as L
+
+    tools = theirs["tmp"] / "tools"
+    tools.mkdir()
+    (tools / "apptainer").write_text("#!/bin/sh\n")
+    (tools / "apptainer").chmod(0o755)
+    monkeypatch.setenv("WALLS_HOME", str(theirs["tmp"] / "wallshome"))
+    monkeypatch.setenv("PATH", str(tools))
+    cfg = C.effective({}, str(theirs["walled"]))
+    monkeypatch.chdir("/")
+    assert L.find_apptainer(cfg, [theirs["walled"]]) == hostenv.find("apptainer") == str(tools / "apptainer")
+    monkeypatch.chdir(tools)                                            # any other folder counts as before
+    with pytest.raises(LaunchError, match="a folder a box can write"):
+        L.find_apptainer(cfg)
+    with pytest.raises(hostenv.HostProgramError):
+        hostenv.find("apptainer")

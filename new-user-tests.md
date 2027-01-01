@@ -111,8 +111,9 @@ At Claude's prompt:
 ! gh repo view munch-group/geneinfo
 ```
 
-- [ ] The first shows `/walls/gh/gh`.
+- [ ] The first shows a `gh` in walls' own environment, `.../.pixi/envs/walls/bin/gh`, or `/walls/gh/gh`.
 - [ ] The second shows the repository.
+- [ ] It still does in a box that has been open for more than eight hours.
 
 Quit Claude and leave the new user:
 
@@ -211,3 +212,8 @@ Run up to and including B2. It worked, but for these, which are changed since:
 - B1: `walls setup --alias` ended with "Open a new terminal, go to your project and type: claude".
 - B2: without `gh`, reading GitHub was not offered. With a `gh` that was not logged in, walls asked for a user name, and then `claude` did not start.
 - B2: the line "A box could write this folder before, and so this address" is gone.
+
+## Found with 0.8.2 (2027-01-01)
+
+- A5: `gh repo view` in the box said "HTTP 401: Bad credentials". A login of a recent `gh` expires and is replaced; walls read it only when the box started. Confirmed from the times: login 12:11:39, valid for 8 hours; box started 20:09:13; refused 20:13:45.
+- B4: `walls fetch --complete` failed in its Slurm job: "the only container runtime on PATH is /usr/bin/apptainer, which is in a folder a box can write to".

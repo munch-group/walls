@@ -140,7 +140,7 @@ def find_apptainer(cfg: Config, writable: Sequence[os.PathLike | str] = ()) -> s
         box can write to.
     """
     def unsafe(path: str) -> Optional[str]:
-        return walled.writable_place(path, cfg, also=[*writable, os.getcwd()])
+        return walled.writable_place(path, cfg, also=[*writable, *hostenv.current_folder()])
 
     binary = cfg["apptainer"]["binary"]
     if binary != "auto":

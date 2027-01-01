@@ -1750,7 +1750,8 @@ def _github_settings(cfg: C.Config, probe: Any, apptainer: str) -> Optional[Dict
         raise LaunchError(obstacle.said)
     settings: Dict[str, Any] = {"mode": gh_cfg["read"], "repos": list(gh_cfg["repos"]),
                                 "public": bool(gh_cfg["public"]), "login": gh_cfg["login"],
-                                "home": os.path.expanduser("~"), **source}
+                                "home": os.path.expanduser("~"), "proxies": ghread.proxies(environ),
+                                "checked": checked, "walls_home": str(C.walls_home()), **source}
     private, said = B.pid_namespace_is_private(apptainer, probe.image, cfg["apptainer"].get("extra_args", []),
                                                env=probe.env())
     if not private:
