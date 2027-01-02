@@ -741,7 +741,7 @@ Go on? [y/N]:</code></pre>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb36"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set github.read list <span class="at">--global</span></span>
 <span id="cb36-2"><a href="#cb36-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config add github.repos <span class="st">'my-org/*'</span> <span class="st">'YOUR-LOGIN/*'</span> <span class="at">--global</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>A folder’s <code>github.repos</code> replaces the global list; it does not add to it. A box started before a change keeps the old settings.</p></li>
-<li><p><strong>Your <code>gh</code> login can write.</strong> The relay’s filter is then the only thing between a box and a write. For a second wall, make a <a href="https://github.com/settings/personal-access-tokens">fine-grained token</a> that can only read (Contents, Metadata, Issues, Pull requests and, for logs and artifacts, Actions: read-only), save it in a file of mode 0600 outside every folder a box sees, and set <code>github.token_file</code> to it. GitHub then refuses writes itself.</p></li>
+<li><p><strong>Your <code>gh</code> login can write</strong>, and it reads every repository you have access to. The relay’s filter is then the only thing between a box and a write. A <a href="#a-read-only-token">read-only token</a> is safer.</p></li>
 <li><p><strong>GraphQL is not limited to the list.</strong> Most of <code>gh</code> uses GitHub’s GraphQL interface, and the relay checks only that a query does not change anything. <code>gh</code> can therefore read every repository the login can read, not only those in <code>github.read</code>’s scope. <code>git</code> and the REST interface are limited to the scope.</p></li>
 <li><p><strong>Pages that can hold secrets are refused</strong>, also for an allowed repository: its webhooks (<code>.../hooks</code>) and what GitHub’s secret scanning found in it (<code>.../secret-scanning</code>). The token to clone with that GitHub puts into some answers (<code>temp_clone_token</code>) is written over with <code>x</code>.</p></li>
 <li><p><strong>Other people’s public repositories</strong> are refused unless <code>github.public</code> is on. They are then read without your login, for <code>pip install git+https://…</code> for example. That is code from strangers.</p></li>
@@ -753,6 +753,62 @@ Go on? [y/N]:</code></pre>
 <li><p>A repository that was renamed or moved is refused under its old name; use the new one.</p></li>
 <li><p>The box of a Slurm job has no network, and so no GitHub either.</p></li>
 </ul>
+<section id="a-read-only-token" class="level4">
+<h4 class="anchored" data-anchor-id="a-read-only-token">Safer: a read-only token</h4>
+<p>We recommend this to everyone who has private or sensitive repositories on GitHub. In place of your <code>gh</code> login, boxes then read with a token that you make for them:</p>
+<ul>
+<li>GitHub itself refuses to write with it, whatever gets past walls.</li>
+<li>It reads only the private repositories you choose. With the <code>gh</code> login, <code>gh</code> in a box can read every repository you have access to (see “GraphQL is not limited to the list” above).</li>
+<li>It has an end date, and you can delete it on GitHub at any time without logging out of <code>gh</code>.</li>
+</ul>
+<p><strong>1. Make the token</strong> on GitHub’s page for <a href="https://github.com/settings/personal-access-tokens">fine-grained tokens</a>, with “Generate new token”:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Field</th>
+<th>Choose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Resource owner</td>
+<td>The account or organization that owns the repositories</td>
+</tr>
+<tr class="even">
+<td>Expiration</td>
+<td>As short as is practical</td>
+</tr>
+<tr class="odd">
+<td>Repository access</td>
+<td>“Only select repositories”, and the ones Claude is to read</td>
+</tr>
+<tr class="even">
+<td>Repository permissions</td>
+<td>Contents, Issues and Pull requests: <strong>Read-only</strong>. For logs and artifacts also Actions: <strong>Read-only</strong>. Metadata comes by itself. Nothing with “write”</td>
+</tr>
+</tbody>
+</table>
+<p>An organization may have to approve the token before it works for its private repositories.</p>
+<p><strong>2. Save it</strong> in a file that only you can read, on the host and outside every folder a box sees. Run the first line alone, paste the token, which is not shown, and press Enter:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb37"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a><span class="bu">read</span> <span class="at">-rs</span> <span class="va">TOKEN</span></span>
+<span id="cb37-2"><a href="#cb37-2" aria-hidden="true" tabindex="-1"></a><span class="kw">(</span><span class="bu">umask</span> 077<span class="kw">;</span> <span class="bu">printf</span> <span class="st">'%s\n'</span> <span class="st">"</span><span class="va">$TOKEN</span><span class="st">"</span> <span class="op">&gt;</span> ~/.github-read-token<span class="kw">);</span> <span class="bu">unset</span> <span class="va">TOKEN</span></span>
+<span id="cb37-3"><a href="#cb37-3" aria-hidden="true" tabindex="-1"></a><span class="fu">chmod</span> 600 ~/.github-read-token</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><strong>3. Tell walls</strong> to use it, for all folders:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb38"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb38-1"><a href="#cb38-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set github.token_file ~/.github-read-token <span class="at">--global</span></span>
+<span id="cb38-2"><a href="#cb38-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set github.login YOUR-LOGIN <span class="at">--global</span>       <span class="co"># the account you made the token with</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Boxes started from now on use the token. What they may read is still set for each folder, with the question of <code>claude</code> in a new clone or in <code>walls permissions</code>. walls does not use your <code>gh</code> login any more, and does not offer to log in.</p>
+<p>What to know:</p>
+<ul>
+<li><strong>One token is for one owner.</strong> For private repositories of your own and of an organization you would need two, and walls takes one. Public repositories can be read with any token.</li>
+<li><strong>Nothing renews it.</strong> When it has expired, boxes that read GitHub do not start (“GitHub did not accept the token”). Make a new token and put it into the same file; a running box takes it up within a minute or so.</li>
+<li><strong>Some <code>gh</code> commands may not work</strong> with such a token.</li>
+<li>To go back to the <code>gh</code> login: <code>walls config unset github.token_file --global</code>. Then delete the file, and the token on GitHub.</li>
+</ul>
+</section>
 <section id="when-github-cannot-be-turned-on" class="level4">
 <h4 class="anchored" data-anchor-id="when-github-cannot-be-turned-on">When GitHub cannot be turned on</h4>
 <p><code>walls permissions</code> changes the settings of one folder. What it cannot change is put right with a command in a terminal outside the box:</p>
@@ -812,9 +868,9 @@ Go on? [y/N]:</code></pre>
 <section id="slurm-access" class="level2">
 <h2 class="anchored" data-anchor-id="slurm-access">Slurm access</h2>
 <p>By default, a box cannot reach Slurm. With <code>--slurm</code>, walls gives it controlled access:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb37"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> run <span class="at">--slurm</span> <span class="at">--</span> claude                <span class="co"># this once</span></span>
-<span id="cb37-2"><a href="#cb37-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.enabled true        <span class="co"># always, for this folder</span></span>
-<span id="cb37-3"><a href="#cb37-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.account myproject   <span class="co"># the account jobs are charged to</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb39"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb39-1"><a href="#cb39-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> run <span class="at">--slurm</span> <span class="at">--</span> claude                <span class="co"># this once</span></span>
+<span id="cb39-2"><a href="#cb39-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.enabled true        <span class="co"># always, for this folder</span></span>
+<span id="cb39-3"><a href="#cb39-3" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.account myproject   <span class="co"># the account jobs are charged to</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The box then has <code>sbatch</code>, <code>squeue</code>, <code>scancel</code>, <code>sacct</code>, <code>sinfo</code> and <code>scontrol show job</code>. They pass each request to walls outside the box, which checks it, refuses any option it does not know, and submits the job itself. A job runs in a box of its own on the compute node, with the same folders mounted as the box that submitted it, so it can write only where that box could. A job has no Slurm access of its own.</p>
 <p>The limits are deliberately small by default. Raise them per folder, on the host:</p>
 <table class="caption-top table">
@@ -873,8 +929,8 @@ Go on? [y/N]:</code></pre>
 </tr>
 </tbody>
 </table>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb38"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb38-1"><a href="#cb38-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.max_time 04:00:00</span>
-<span id="cb38-2"><a href="#cb38-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.max_mem 16G</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb40"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb40-1"><a href="#cb40-1" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.max_time 04:00:00</span>
+<span id="cb40-2"><a href="#cb40-2" aria-hidden="true" tabindex="-1"></a><span class="ex">walls</span> config set slurm.max_mem 16G</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>A box keeps the limits it was started with: a changed setting applies to boxes started after the change.</p>
 <p><code>slurm.max_jobs</code> and <code>slurm.max_submissions_per_day</code> count what the boxes of one folder have submitted, so a folder with small limits is not held up by the jobs of another. Two settings cap all your folders together, and can only be set globally:</p>
 <table class="caption-top table">
@@ -1053,13 +1109,13 @@ day_ends=2026-12-11T00:00:00+00:00</code></pre>
 <section id="submitting-jobs-that-belong-together" class="level3">
 <h3 class="anchored" data-anchor-id="submitting-jobs-that-belong-together">Submitting jobs that belong together</h3>
 <p>Where several jobs must all be accepted or none, such as a baseline and a candidate, or a job and the one that depends on it, write one <code>sbatch</code> command line per line in a file and submit the file:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb40"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb40-1"><a href="#cb40-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span> <span class="op">&gt;</span> gate.txt <span class="op">&lt;&lt;'END'</span></span>
-<span id="cb40-2"><a href="#cb40-2" aria-hidden="true" tabindex="-1"></a><span class="st"># a baseline and a candidate, and a comparison when both are done</span></span>
-<span id="cb40-3"><a href="#cb40-3" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --time=10 --mem=1G baseline.sh</span></span>
-<span id="cb40-4"><a href="#cb40-4" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --time=10 --mem=1G candidate.sh</span></span>
-<span id="cb40-5"><a href="#cb40-5" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --dependency=afterok:%1:%2 --wrap './compare.sh'</span></span>
-<span id="cb40-6"><a href="#cb40-6" aria-hidden="true" tabindex="-1"></a><span class="op">END</span></span>
-<span id="cb40-7"><a href="#cb40-7" aria-hidden="true" tabindex="-1"></a><span class="ex">sbatch</span> <span class="at">--parsable</span> <span class="at">--group</span> gate.txt</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb42"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb42-1"><a href="#cb42-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span> <span class="op">&gt;</span> gate.txt <span class="op">&lt;&lt;'END'</span></span>
+<span id="cb42-2"><a href="#cb42-2" aria-hidden="true" tabindex="-1"></a><span class="st"># a baseline and a candidate, and a comparison when both are done</span></span>
+<span id="cb42-3"><a href="#cb42-3" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --time=10 --mem=1G baseline.sh</span></span>
+<span id="cb42-4"><a href="#cb42-4" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --time=10 --mem=1G candidate.sh</span></span>
+<span id="cb42-5"><a href="#cb42-5" aria-hidden="true" tabindex="-1"></a><span class="st">sbatch --dependency=afterok:%1:%2 --wrap './compare.sh'</span></span>
+<span id="cb42-6"><a href="#cb42-6" aria-hidden="true" tabindex="-1"></a><span class="op">END</span></span>
+<span id="cb42-7"><a href="#cb42-7" aria-hidden="true" tabindex="-1"></a><span class="ex">sbatch</span> <span class="at">--parsable</span> <span class="at">--group</span> gate.txt</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <pre><code>4071
 4072
 4073</code></pre>
