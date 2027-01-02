@@ -623,7 +623,7 @@ What to know:
   ```
 
   A folder's `github.repos` replaces the global list; it does not add to it. A box started before a change keeps the old settings.
-- **Your `gh` login can write.** The relay's filter is then the only thing between a box and a write. For a second wall, make a [fine-grained token](https://github.com/settings/personal-access-tokens) that can only read (Contents, Metadata, Issues, Pull requests and, for logs and artifacts, Actions: read-only), save it in a file of mode 0600 outside every folder a box sees, and set `github.token_file` to it. GitHub then refuses writes itself.
+- **Your `gh` login can write**, and it reads every repository you have access to. The relay's filter is then the only thing between a box and a write. A [read-only token](#a-read-only-token) is safer.
 - **GraphQL is not limited to the list.** Most of `gh` uses GitHub's GraphQL interface, and the relay checks only that a query does not change anything. `gh` can therefore read every repository the login can read, not only those in `github.read`'s scope. `git` and the REST interface are limited to the scope.
 - **Pages that can hold secrets are refused**, also for an allowed repository: its webhooks (`.../hooks`) and what GitHub's secret scanning found in it (`.../secret-scanning`). The token to clone with that GitHub puts into some answers (`temp_clone_token`) is written over with `x`.
 - **Other people's public repositories** are refused unless `github.public` is on. They are then read without your login, for `pip install git+https://…` for example. That is code from strangers.
@@ -634,6 +634,49 @@ What to know:
 - When you logged out of `gh`, boxes that read GitHub do not start: run `walls claude prepare` in the clone to log in again.
 - A repository that was renamed or moved is refused under its old name; use the new one.
 - The box of a Slurm job has no network, and so no GitHub either.
+
+#### Safer: a read-only token {#a-read-only-token}
+
+We recommend this to everyone who has private or sensitive repositories on GitHub. In place of your `gh` login, boxes then read with a token that you make for them:
+
+- GitHub itself refuses to write with it, whatever gets past walls.
+- It reads only the private repositories you choose. With the `gh` login, `gh` in a box can read every repository you have access to (see "GraphQL is not limited to the list" above).
+- It has an end date, and you can delete it on GitHub at any time without logging out of `gh`.
+
+**1. Make the token** on GitHub's page for [fine-grained tokens](https://github.com/settings/personal-access-tokens), with "Generate new token":
+
+| Field | Choose |
+|---|---|
+| Resource owner | The account or organization that owns the repositories |
+| Expiration | As short as is practical |
+| Repository access | "Only select repositories", and the ones Claude is to read |
+| Repository permissions | Contents, Issues and Pull requests: **Read-only**. For logs and artifacts also Actions: **Read-only**. Metadata comes by itself. Nothing with "write" |
+
+An organization may have to approve the token before it works for its private repositories.
+
+**2. Save it** in a file that only you can read, on the host and outside every folder a box sees. Run the first line alone, paste the token, which is not shown, and press Enter:
+
+```bash
+read -rs TOKEN
+(umask 077; printf '%s\n' "$TOKEN" > ~/.github-read-token); unset TOKEN
+chmod 600 ~/.github-read-token
+```
+
+**3. Tell walls** to use it, for all folders:
+
+```bash
+walls config set github.token_file ~/.github-read-token --global
+walls config set github.login YOUR-LOGIN --global       # the account you made the token with
+```
+
+Boxes started from now on use the token. What they may read is still set for each folder, with the question of `claude` in a new clone or in `walls permissions`. walls does not use your `gh` login any more, and does not offer to log in.
+
+What to know:
+
+- **One token is for one owner.** For private repositories of your own and of an organization you would need two, and walls takes one. Public repositories can be read with any token.
+- **Nothing renews it.** When it has expired, boxes that read GitHub do not start ("GitHub did not accept the token"). Make a new token and put it into the same file; a running box takes it up within a minute or so.
+- **Some `gh` commands may not work** with such a token.
+- To go back to the `gh` login: `walls config unset github.token_file --global`. Then delete the file, and the token on GitHub.
 
 #### When GitHub cannot be turned on
 

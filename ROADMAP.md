@@ -51,4 +51,5 @@ Two weeks of daily use. A security fix, or a command or setting that changes, me
 
 ## After 1.0
 
-Git LFS, submodules inside submodules, `walls check --libs`, more presets, other versions of Slurm.
+- **A command for the read-only token**, such as `walls github token`: says which permissions to choose on GitHub, takes the token without showing it, saves it in a file only the user can read, checks it with GitHub and sets `github.token_file`. Once it is that easy, the login that `claude` offers in a new clone could recommend the token. Today the steps are in the documentation ("Safer: a read-only token").
+- Git LFS, submodules inside submodules, `walls check --libs`, more presets, other versions of Slurm.

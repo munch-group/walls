@@ -2,6 +2,10 @@
 
 Written by hand: add the notes of a change here with the change.
 
+## Unreleased
+
+- **Documentation:** how to let boxes read GitHub with a read-only token in place of the `gh` login, and why that is safer.
+
 ## 0.8.3 (2027-01-01)
 
 - **Fixed: a box lost GitHub after some hours** ("HTTP 401: Bad credentials"). A login made with a recent `gh`, such as the one walls 0.8.2 brings, expires after a while and is replaced by `gh`. walls read it once, when the box started. It now reads it anew while the box runs, and `gh` can replace it on a compute node too, through the site's proxy.
